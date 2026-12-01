@@ -632,18 +632,26 @@ run_apply --all
 DETACHED_LOG="$(printf '%s\n' "$APPLY_OUT" | grep '^Log: ' | cut -d' ' -f2- || true)"
 [[ -n "$DETACHED_LOG" ]] || { printf 'el padre no imprimió el log:\n%s\n' "$APPLY_OUT" >&2; exit 1; }
 # El hijo desacoplado crea la corrida y la termina; esperar como mucho 60 s.
+# La corrida del hijo se identifica por DIFERENCIA (directorios nuevos
+# frente a los de antes del detach), no por `latest_run_dir`: en CI las
+# etapas corren tan rápido que varias corridas caen en el mismo segundo
+# y el orden lexicográfico (`TIMESTAMP-PID`) no coincide con el orden de
+# creación —en el run 46718899264 el bucle leyó la corrida de
+# framework-no-reexec (20261201-184836-3932) en vez de la del hijo—.
+RUNS_BEFORE_LIST_FILE="$TMPDIR_TEST/runs-before.txt"
+find "$RUNS_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort > "$RUNS_BEFORE_LIST_FILE"
 DETACHED_DONE=0
+DETACHED_RUN_DIR=""
 for _ in $(seq 1 120); do
-  if [[ "$(run_count)" -gt "$RUNS_BEFORE" ]]; then
-    RUN_DIR="$(latest_run_dir)"
-    if [[ -f "$RUN_DIR/status" && "$(cat "$RUN_DIR/status")" == "done" ]]; then
-      DETACHED_DONE=1
-      break
-    fi
+  DETACHED_RUN_DIR="$(comm -13 "$RUNS_BEFORE_LIST_FILE" <(find "$RUNS_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort) | tail -n1)"
+  if [[ -n "$DETACHED_RUN_DIR" && -f "$DETACHED_RUN_DIR/status" && "$(cat "$DETACHED_RUN_DIR/status")" == "done" ]]; then
+    DETACHED_DONE=1
+    RUN_DIR="$DETACHED_RUN_DIR"
+    break
   fi
   sleep 0.5
 done
-[[ "$DETACHED_DONE" == 1 ]] || { printf 'el hijo desacoplado no terminó la corrida (corridas=%s, última=%s, estado=%s):\n%s\n' "$(run_count)" "$(latest_run_dir)" "$(cat "$(latest_run_dir)/status" 2>/dev/null)" "$(tail -20 "$DETACHED_LOG" 2>/dev/null)" >&2; exit 1; }
+[[ "$DETACHED_DONE" == 1 ]] || { printf 'el hijo desacoplado no terminó la corrida (corridas=%s, nueva=%s):\n%s\n--- corridas ---\n%s\n' "$(run_count)" "${DETACHED_RUN_DIR:-<ninguna>}" "$(tail -20 "$DETACHED_LOG" 2>/dev/null)" "$(for d in "$RUNS_DIR"/*/; do printf '%s status=%s\n' "$(basename "$d")" "$(cat "$d/status" 2>/dev/null)"; done)" >&2; exit 1; }
 [[ -s "$DETACHED_LOG" ]] || { printf 'el log desacoplado está vacío: %s\n' "$DETACHED_LOG" >&2; exit 1; }
 grep -q '^xray	.*	v26.3.37	done	' "$RUN_DIR/components.tsv" \
   || { printf 'xray no quedó done en %s:\n%s\n' "$RUN_DIR/components.tsv" "$(cat "$RUN_DIR/components.tsv" 2>/dev/null)" >&2; exit 1; }

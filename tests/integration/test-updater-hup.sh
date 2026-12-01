@@ -190,6 +190,7 @@ jq -n \
       hysteria2: {version: "app/v2.9.3", changelog: "", artifacts: {amd64: {url: ($base + "/hysteria2"), sha256: $h2_sha}}},
       "sing-box": {version: "1.12.22", changelog: "", artifacts: {amd64: {url: ($base + "/sing-box.deb"), sha256: $sb_sha}}},
       zivpn: {version: "1.4.9", changelog: "", artifacts: {amd64: {url: ($base + "/zivpn"), sha256: $zv_sha}}},
+      # slowdns apunta al artefacto v2 (su SHA difiere del binario instalado).
       slowdns: {version: "b667b0d15be0589cd89cd2f997873296ceb07ce2", changelog: "", artifacts: {amd64: {url: ($base + "/sldns-server-v2"), sha256: $slowdns_sha}}},
       "udp-custom": {version: "d7bb82abb6b36f1320bc349f36c0746b335a9ff9", changelog: "", artifacts: {amd64: {url: ($base + "/udp-custom"), sha256: $udp_sha}}},
       badvpn: {version: "1.999.130", changelog: "", ref: "1.999.130"},
