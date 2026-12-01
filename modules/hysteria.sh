@@ -53,13 +53,23 @@ hysteria_install_singbox() {
 
 hysteria_rebuild_users() {
   local config="${1:-/etc/hysteria1/config.json}" users="${2:-/etc/hysteria1/users.txt}" tmp auth
+  local singbox_bin="${HEXTUNNEL_SINGBOX_BIN:-/usr/local/bin/sing-box-hextunnel}"
   [[ -s "$config" && -f "$users" ]] || return 0
-  tmp="$(mktemp /tmp/hextunnel-hysteria-users.XXXXXX)"
+  # ACC-H2: candidato en el mismo directorio, validación con sing-box check
+  # y .backup de la versión anterior; si la validación falla, el config vivo
+  # queda intacto (antes: mktemp en /tmp + install sin .backup).
+  tmp="$(mktemp "$(dirname "$config")/.hextunnel-hysteria-users.XXXXXX")"
   auth="$(awk 'NF >= 3 {print $2}' "$users" | jq -R '{auth_str:.}' | jq -s .)"
   jq --argjson auth "$auth" '(.inbounds[] | select(.tag == "hy1-inbound") | .users)=$auth' "$config" > "$tmp"
-  /usr/local/bin/sing-box-hextunnel check -c "$tmp"
-  install -m 640 -o root -g hextunnel-hysteria "$tmp" "$config"
-  rm -f "$tmp"
+  "$singbox_bin" check -c "$tmp" || { rm -f "$tmp"; die "La reconstrucción de usuarios Hysteria v1 no pasó la validación; se conserva la configuración anterior."; }
+  chmod 640 "$tmp"
+  chown root:hextunnel-hysteria "$tmp" 2>/dev/null || true
+  if declare -F account_atomic_install >/dev/null 2>&1; then
+    account_atomic_install "$config" "$tmp"
+  else
+    cp -p -- "$config" "$config.backup"
+    mv -f -- "$tmp" "$config"
+  fi
 }
 
 hysteria_install_expiry() {

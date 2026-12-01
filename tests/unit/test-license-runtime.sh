@@ -33,7 +33,15 @@ grep -Fq 'Reseller: Reseller Norte' <<< "$status_output"
 grep -Fq "$key_expires_at" <<< "$status_output"
 grep -Fq 'solo termina por revocación' <<< "$status_output"
 
-[[ "$(HEXTUNNEL_LICENSE_STATE_DIR="$TMP" bash "$ROOT/bin/hextunnel-license" remaining)" == permanente ]]
+# MEN-L5: con un lease registrado, `remaining` mide la cuenta atrás del
+# lease (aquí ~6 h), no "permanente"; "permanente" solo sale sin lease.
+remaining_output="$(HEXTUNNEL_LICENSE_STATE_DIR="$TMP" bash "$ROOT/bin/hextunnel-license" remaining)"
+[[ "$remaining_output" =~ ^0d\ 0[56]h\ [0-9]{2}m$ ]]
+mkdir -p "$TMP/no-lease"
+cp "$TMP/activation.token" "$TMP/no-lease/activation.token"
+grep -v '^HEXTUNNEL_LEASE_EXPIRES_AT=' "$TMP/license-state.env" > "$TMP/no-lease/license-state.env"
+chmod 600 "$TMP/no-lease/license-state.env" "$TMP/no-lease/activation.token"
+[[ "$(HEXTUNNEL_LICENSE_STATE_DIR="$TMP/no-lease" bash "$ROOT/bin/hextunnel-license" remaining)" == permanente ]]
 [[ "$(HEXTUNNEL_LICENSE_STATE_DIR="$TMP" bash "$ROOT/bin/hextunnel-license" reseller)" == 'Reseller Norte' ]]
 
 for file in \
@@ -163,7 +171,17 @@ grep -Fq 'https://license.test/lease' "$TMP/curl.log"
 
 runtime_installer="$ROOT/bin/hextunnel-install-license-runtime"
 grep -Fq 'hextunnel-license-renew.timer' "$runtime_installer"
-grep -Fq 'https://ghostdeveloper.duckdns.org/install.sh' "$runtime_installer"
+# MEN-H7: el actualizador ya no descarga install.sh sin firmar; usa el
+# manifiesto firmado (URL + clave pública + firma .sig + artefacto installer).
+! grep -Fq 'duckdns.org/install.sh' "$runtime_installer"
+grep -Fq 'HEXTUNNEL_STABLE_MANIFEST_URL' "$runtime_installer"
+grep -Fq 'releases/latest/download/manifest.json' "$runtime_installer"
+grep -Fq 'manifest.json.sig' "$runtime_installer"
+grep -Fq 'openssl dgst -sha256 -verify' "$runtime_installer"
+grep -Fq -- '--arg component installer' "$runtime_installer"
+grep -Fq 'HEXTUNNEL_UPGRADE_EXPECTED_VERSION' "$runtime_installer"
+grep -Fq 'update-public.pem' "$runtime_installer"
+grep -Fq 'install.sh" upgrade' "$runtime_installer"
 grep -Fq 'HEXTUNNEL_BRANDED_MENU=1' "$runtime_installer"
 grep -Fq 'hextunnel-arm64-menu' "$runtime_installer"
 grep -Fq 'Activación: permanente' "$runtime_installer"
@@ -192,6 +210,237 @@ commit_line="$(grep -nF 'transaction_commit' "$upgrade" | cut -d: -f1)"
 validation_line="$(grep -nF 'module_validate "$module"' "$upgrade" | cut -d: -f1)"
 runtime_line="$(grep -nF 'hextunnel-install-license-runtime' "$upgrade" | tail -n1 | cut -d: -f1)"
 [[ "$commit_line" -gt "$validation_line" && "$commit_line" -gt "$runtime_line" ]]
+
+commit_line="$(grep -nF 'transaction_commit' "$upgrade" | cut -d: -f1)"
+validation_line="$(grep -nF 'module_validate "$module"' "$upgrade" | cut -d: -f1)"
+runtime_line="$(grep -nF 'hextunnel-install-license-runtime' "$upgrade" | tail -n1 | cut -d: -f1)"
+[[ "$commit_line" -gt "$validation_line" && "$commit_line" -gt "$runtime_line" ]]
+# MEN-H7: la actualización privada verifica la versión instalada contra la
+# del paquete antes de confirmar.
+grep -Fq 'expected_version' "$upgrade"
+grep -Fq 'no coincide con la del paquete' "$upgrade"
+
+# MEN-H7: cableado del manifiesto firmado (URL por defecto, caso installer,
+# comando upgrade, clave pública). La URL estable es el mismo literal en
+# lib/update.sh, config/hextunnel.env.example y el actualizador generado.
+update_lib="$ROOT/lib/update.sh"
+grep -Fq 'releases/latest/download/manifest.json' "$update_lib"
+grep -Fq 'installer)' "$update_lib"
+grep -Fq 'update_verify_installed_version' "$update_lib"
+grep -Fq 'HEXTUNNEL_UPGRADE_EXPECTED_VERSION' "$update_lib"
+grep -Fq 'HEXTUNNEL_UPGRADE_MANIFEST_URL' "$update_lib"
+grep -Fq 'El manifiesto o su firma llegaron vacíos' "$update_lib"
+installer_sh="$ROOT/install.sh"
+grep -Fq 'upgrade)' "$installer_sh"
+grep -Fq 'bootstrap_upgrade_from_manifest' "$installer_sh"
+grep -Fq 'bootstrap_validate_url' "$installer_sh"
+grep -Fq 'upgrade_verify_installed_version' "$installer_sh"
+grep -Fq 'install_update_public_key_if_shipped' "$installer_sh"
+grep -Fq 'upgrade_installed_modules' "$installer_sh"
+grep -Fq 'releases/latest/download/manifest.json' "$ROOT/config/hextunnel.env.example"
+grep -Fq 'releases/latest/download/manifest.json' "$runtime_installer"
+for file in \
+  "$ROOT/lib/update.sh" \
+  "$ROOT/install.sh" \
+  "$ROOT/bin/hextunnel-update" \
+  "$ROOT/bin/hextunnel-install-license-runtime" \
+  "$ROOT/bin/hextunnel-private-upgrade" \
+  "$ROOT/scripts/build-update-manifest.sh"; do
+  bash -n "$file"
+done
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' 2>/dev/null; then
+  python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1])); yaml.safe_load(open(sys.argv[2]))' \
+    "$ROOT/.github/workflows/publish-update-manifest.yml" \
+    "$ROOT/.github/workflows/signed-update-integration.yml"
+fi
+# El publicador de releases exige la clave privada como secreto y la pública
+# en el repo; el constructor del manifiesto exige que sean pareja.
+grep -Fq 'HEXTUNNEL_UPDATE_SIGNING_KEY' "$ROOT/.github/workflows/publish-update-manifest.yml"
+grep -Fq 'config/update-public.pem' "$ROOT/.github/workflows/publish-update-manifest.yml"
+grep -Fq 'manifest.json.sig' "$ROOT/.github/workflows/publish-update-manifest.yml"
+grep -Fq 'build-update-manifest.sh' "$ROOT/.github/workflows/publish-update-manifest.yml"
+grep -Fq 'components:' "$ROOT/scripts/build-update-manifest.sh"
+grep -Fq 'installer:' "$ROOT/scripts/build-update-manifest.sh"
+grep -Fq 'framework:' "$ROOT/scripts/build-update-manifest.sh"
+
+# MEN-H7: flujo funcional del manifiesto firmado con stubs. Se sirve un
+# manifiesto firmado por HTTP loopback y se ejercita lib/update.sh (caso
+# installer) sin tocar /opt, sin systemctl y sin root: el instalador stub
+# solo registra la invocación y deja VERSION con la versión esperada.
+if command -v python3 >/dev/null 2>&1; then
+  manifest_port=$((18000 + $$ % 1000))
+  manifest_dir="$TMP/update-server"
+  mkdir -p "$manifest_dir" "$TMP/fake-install"
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$TMP/update-private.pem" >/dev/null 2>&1
+  openssl pkey -in "$TMP/update-private.pem" -pubout -out "$TMP/update-public.pem" >/dev/null 2>&1
+  cat > "$manifest_dir/install.sh" <<'STUB'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+marker="${HEXTUNNEL_INSTALLER_MARKER:-/tmp/hextunnel-installer-marker}"
+printf 'args:%s\n' "$*" >> "$marker"
+printf 'expected:%s\n' "${HEXTUNNEL_UPGRADE_EXPECTED_VERSION:-}" >> "$marker"
+install_dir="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
+mkdir -p "$install_dir"
+printf '%s\n' "${HEXTUNNEL_UPGRADE_EXPECTED_VERSION:-}" > "$install_dir/VERSION"
+STUB
+  chmod 700 "$manifest_dir/install.sh"
+  printf 'framework-dummy\n' > "$manifest_dir/framework.tar.gz"
+  build_manifest() {
+    local installer_sha framework_sha include_installer="$1"
+    installer_sha="$(sha256sum "$manifest_dir/install.sh" | awk '{print tolower($1)}')"
+    framework_sha="$(sha256sum "$manifest_dir/framework.tar.gz" | awk '{print tolower($1)}')"
+    if [[ "$include_installer" == 1 ]]; then
+      jq -n --arg installer_sha "$installer_sha" --arg framework_sha "$framework_sha" --arg port "$manifest_port" '{
+        channel: "stable",
+        released_at: "2026-07-26T00:00:00Z",
+        components: {
+          installer: {
+            version: "9.9.9-test",
+            changelog: "test",
+            artifacts: { all: { url: ("http://127.0.0.1:" + $port + "/install.sh"), sha256: $installer_sha } }
+          },
+          framework: {
+            version: "9.9.9-test",
+            changelog: "test",
+            artifacts: { all: { url: ("http://127.0.0.1:" + $port + "/framework.tar.gz"), sha256: $framework_sha } }
+          }
+        }
+      }' > "$manifest_dir/manifest.json"
+    else
+      jq -n --arg framework_sha "$framework_sha" --arg port "$manifest_port" '{
+        channel: "stable",
+        released_at: "2026-07-26T00:00:00Z",
+        components: {
+          framework: {
+            version: "9.9.9-test",
+            changelog: "test",
+            artifacts: { all: { url: ("http://127.0.0.1:" + $port + "/framework.tar.gz"), sha256: $framework_sha } }
+          }
+        }
+      }' > "$manifest_dir/manifest.json"
+    fi
+    openssl dgst -sha256 -sign "$TMP/update-private.pem" \
+      -out "$manifest_dir/manifest.json.sig" "$manifest_dir/manifest.json"
+  }
+  build_manifest 1
+  (cd "$manifest_dir" && exec python3 -m http.server "$manifest_port" --bind 127.0.0.1 >/dev/null 2>&1) &
+  server_pid=$!
+  trap 'kill "$server_pid" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+  for _ in $(seq 1 30); do
+    curl -fsS "http://127.0.0.1:$manifest_port/manifest.json" >/dev/null 2>&1 && break
+    sleep 1
+  done
+  # Stubs de las dependencias de lib/update.sh para este bloque.
+  update_test_env() {
+    die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+    log_info() { printf 'INFO: %s\n' "$*" >&2; }
+    log_success() { printf 'OK: %s\n' "$*" >&2; }
+    log_warn() { printf 'WARN: %s\n' "$*" >&2; }
+    log_debug() { :; }
+    log_dry() { :; }
+    run_cmd() { "$@"; }
+    validate_private_env_file() { [[ -r "$1" ]] || die "Falta: $1"; }
+    normalize_architecture() { printf 'amd64'; }
+    transaction_begin() { :; }
+    transaction_commit() { :; }
+    transaction_fail() { :; }
+    backup_path() { :; }
+    backup_paths() { :; }
+    export HEXTUNNEL_UPDATE_CHANNEL="${HEXTUNNEL_UPDATE_CHANNEL:-stable}"
+    export HEXTUNNEL_ARCH=amd64
+    export HEXTUNNEL_STABLE_MANIFEST_URL="${HEXTUNNEL_STABLE_MANIFEST_URL:-http://127.0.0.1:$manifest_port/manifest.json}"
+    export HEXTUNNEL_TESTING_MANIFEST_URL=""
+    export HEXTUNNEL_UPDATE_PUBLIC_KEY="${HEXTUNNEL_UPDATE_PUBLIC_KEY:-$TMP/update-public.pem}"
+    export HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
+    export HEXTUNNEL_DRY_RUN=0
+    export HEXTUNNEL_INSTALL_DIR="$TMP/fake-install"
+    export HEXTUNNEL_INSTALLER_MARKER="$TMP/installer.marker"
+    # shellcheck disable=SC1091
+    source "$ROOT/lib/update.sh"
+  }
+  # Caso válido: manifiesto + firma + clave -> el instalador se ejecuta y la
+  # versión instalada queda verificada contra el manifiesto.
+  rm -f "$TMP/installer.marker"
+  ( update_test_env; update_component installer )
+  grep -Fq 'args:upgrade' "$TMP/installer.marker"
+  grep -Fq 'expected:9.9.9-test' "$TMP/installer.marker"
+  [[ "$(cat "$TMP/fake-install/VERSION")" == 9.9.9-test ]]
+  # Manifiesto manipulado (firma ya no válida) -> falla cerrado, nada ejecutado.
+  rm -f "$TMP/installer.marker"
+  jq '.released_at="tampered"' "$manifest_dir/manifest.json" > "$manifest_dir/manifest.tampered"
+  mv "$manifest_dir/manifest.tampered" "$manifest_dir/manifest.json"
+  if ( update_test_env; update_component installer ); then
+    echo 'MEN-H7: manifiesto manipulado aceptado' >&2
+    exit 1
+  fi
+  [[ ! -e "$TMP/installer.marker" ]]
+  build_manifest 1
+  # Sin firma -> falla cerrado.
+  rm -f "$TMP/installer.marker"
+  mkdir -p "$TMP/w-missing-sig" "$TMP/w-missing-key" "$TMP/w-bad-channel"
+  mv "$manifest_dir/manifest.json.sig" "$manifest_dir/manifest.json.sig.bak"
+  if ( update_test_env; update_fetch_verified_manifest "$TMP/w-missing-sig" ); then
+    echo 'MEN-H7: manifiesto sin firma aceptado' >&2
+    exit 1
+  fi
+  mv "$manifest_dir/manifest.json.sig.bak" "$manifest_dir/manifest.json.sig"
+  [[ ! -e "$TMP/installer.marker" ]]
+  # Sin clave pública -> falla cerrado antes de descargar nada.
+  if ( HEXTUNNEL_UPDATE_PUBLIC_KEY="$TMP/no-such-key.pem" update_test_env; update_fetch_verified_manifest "$TMP/w-missing-key" ); then
+    echo 'MEN-H7: manifiesto aceptado sin clave pública' >&2
+    exit 1
+  fi
+  # Canal inválido -> falla cerrado.
+  if ( HEXTUNNEL_UPDATE_CHANNEL=bogus update_test_env; update_fetch_verified_manifest "$TMP/w-bad-channel" ); then
+    echo 'MEN-H7: canal inválido aceptado' >&2
+    exit 1
+  fi
+  # Manifiesto sin artefacto installer -> falla cerrado, nada ejecutado.
+  rm -f "$TMP/installer.marker"
+  build_manifest 0
+  if ( update_test_env; update_component installer ); then
+    echo 'MEN-H7: manifiesto sin installer aceptado' >&2
+    exit 1
+  fi
+  [[ ! -e "$TMP/installer.marker" ]]
+  build_manifest 1
+  # SHA-256 del instalador incorrecto (manifiesto re-firmado) -> falla cerrado.
+  rm -f "$TMP/installer.marker"
+  jq '.components.installer.artifacts.all.sha256=("0" * 64)' "$manifest_dir/manifest.json" > "$manifest_dir/manifest.bad"
+  mv "$manifest_dir/manifest.bad" "$manifest_dir/manifest.json"
+  openssl dgst -sha256 -sign "$TMP/update-private.pem" \
+    -out "$manifest_dir/manifest.json.sig" "$manifest_dir/manifest.json"
+  if ( update_test_env; update_component installer ); then
+    echo 'MEN-H7: instalador con SHA incorrecto aceptado' >&2
+    exit 1
+  fi
+  [[ ! -e "$TMP/installer.marker" ]]
+  build_manifest 1
+  # install.sh autónomo con manifiesto sin framework -> falla cerrado sin
+  # instalar nada (se corre con sudo si no se es root, como el resto del test).
+  mkdir -p "$TMP/standalone"
+  cp "$ROOT/install.sh" "$TMP/standalone/install.sh"
+  jq 'del(.components.framework)' "$manifest_dir/manifest.json" > "$manifest_dir/manifest.no-framework"
+  mv "$manifest_dir/manifest.no-framework" "$manifest_dir/manifest.json"
+  openssl dgst -sha256 -sign "$TMP/update-private.pem" \
+    -out "$manifest_dir/manifest.json.sig" "$manifest_dir/manifest.json"
+  if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+    standalone_cmd=(env HEXTUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$manifest_port/manifest.json" HEXTUNNEL_UPDATE_PUBLIC_KEY="$TMP/update-public.pem" HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1 bash "$TMP/standalone/install.sh" upgrade)
+  else
+    standalone_cmd=(sudo -E env HEXTUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$manifest_port/manifest.json" HEXTUNNEL_UPDATE_PUBLIC_KEY="$TMP/update-public.pem" HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1 bash "$TMP/standalone/install.sh" upgrade)
+  fi
+  if (cd "$TMP/standalone" && "${standalone_cmd[@]}" > "$TMP/standalone.out" 2>&1); then
+    echo 'MEN-H7: install.sh autónomo aceptó un manifiesto sin framework' >&2
+    exit 1
+  fi
+  grep -Fq 'no incluye el artefacto del framework' "$TMP/standalone.out"
+  build_manifest 1
+  kill "$server_pid" 2>/dev/null || true
+  trap 'rm -rf "$TMP"' EXIT
+  echo 'signed manifest upgrade flow: ok'
+else
+  echo 'MEN-H7: sin python3, se omiten las pruebas funcionales del manifiesto' >&2
+fi
 
 # El estado simulado anterior permanece en rc.4 para comprobar compatibilidad.
 # La fuente actual debe conservar un número de release candidate válido sin

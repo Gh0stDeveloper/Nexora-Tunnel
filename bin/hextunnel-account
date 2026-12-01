@@ -26,7 +26,18 @@ hextunnel-account resume <protocolo> <usuario>
 hextunnel-account delete <protocolo> <usuario>
 hextunnel-account show <protocolo> <usuario>
 hextunnel-account list
+hextunnel-account monitor
+hextunnel-account limits
+hextunnel-account set-limit <protocolo> <usuario> <max_sesiones>
+hextunnel-account kick hysteria2 <usuario>
 hextunnel-account repair
+
+monitor muestra las sesiones activas por protocolo (mismo estilo que el
+monitor heredado: USUARIO | EN LÍNEA | MÁXIMO). limits muestra los límites
+por cuenta y quién está sobre el límite. set-limit cambia el máximo de una
+cuenta (0 = ilimitado; predeterminado 1). kick desconecta manualmente a un
+usuario Hysteria2 vía su API de tráfico (el detector solo marca, no
+desconecta solo).
 
 repair reconcilia accounts.tsv con el runtime (usuarios del SO, configs y
 credenciales): las filas "creating" con runtime y credencial completos pasan
@@ -83,6 +94,33 @@ case "$command" in
     # MEN-L5: list no acepta argumentos; antes, "list foo" se ignoraba.
     (($# == 0)) || { usage; exit 64; }
     account_list
+    ;;
+  monitor)
+    (($# == 0)) || { usage; exit 64; }
+    account_monitor_table
+    ;;
+  limits)
+    (($# == 0)) || { usage; exit 64; }
+    account_limits_table
+    ;;
+  set-limit)
+    (($# == 3)) || { usage; exit 64; }
+    require_root
+    account_validate_protocol "$1"
+    account_exists "$1" "$2" || { printf 'Cuenta no registrada.\n' >&2; exit 1; }
+    [[ "$3" =~ ^[0-9]+$ ]] || { printf 'El límite debe ser un entero no negativo (0 = ilimitado).\n' >&2; exit 64; }
+    account_limits_upsert "$(account_limits_protocol "$1")" "$2" "$3"
+    printf 'Límite de %s/%s: %s.\n' "$1" "$2" "$3"
+    ;;
+  kick)
+    # ACC-H7: solo Hysteria2 tiene desconexión manual por API. SSH se
+    # limita con el cron (TERM a las sesiones sobrantes) y Xray no expone
+    # desconexión por usuario (suspender/eliminar la cuenta).
+    (($# == 2)) || { usage; exit 64; }
+    [[ "$1" == hysteria2 ]] || { printf 'kick solo existe para hysteria2.\n' >&2; exit 64; }
+    require_root
+    account_exists hysteria2 "$2" || { printf 'Cuenta no registrada.\n' >&2; exit 1; }
+    account_hysteria2_kick "$2"
     ;;
   repair)
     # ACC-M6: reconciliación TSV vs runtime, dentro de una transacción para

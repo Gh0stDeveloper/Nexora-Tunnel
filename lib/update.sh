@@ -2,7 +2,14 @@
 
 HEXTUNNEL_UPDATE_CHANNEL="${HEXTUNNEL_UPDATE_CHANNEL:-stable}"
 HEXTUNNEL_UPDATE_PUBLIC_KEY="${HEXTUNNEL_UPDATE_PUBLIC_KEY:-/etc/hextunnel/update-public.pem}"
-HEXTUNNEL_STABLE_MANIFEST_URL="${HEXTUNNEL_STABLE_MANIFEST_URL:-}"
+# MEN-H7: URL estable del manifiesto firmado. Apunta al manifest.json del
+# último release NO preliminar en GitHub (releases/latest/download). Es el
+# mismo literal que en config/hextunnel.env.example, en el actualizador que
+# genera bin/hextunnel-install-license-runtime y en
+# scripts/build-update-manifest.sh: si cambia, cambia en los cuatro sitios.
+# Sin un release publicado, la URL responde 404 y la actualización falla
+# cerrada; publica primero con .github/workflows/publish-update-manifest.yml.
+HEXTUNNEL_STABLE_MANIFEST_URL="${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Porno-OS/releases/latest/download/manifest.json}"
 HEXTUNNEL_TESTING_MANIFEST_URL="${HEXTUNNEL_TESTING_MANIFEST_URL:-}"
 UPDATE_ARTIFACT_SHA256=""
 
@@ -63,6 +70,11 @@ update_fetch_verified_manifest() {
   run_cmd curl -fL --retry 3 --connect-timeout 10 -o "$directory/manifest.json" "$url"
   run_cmd curl -fL --retry 3 --connect-timeout 10 -o "$directory/manifest.sig" "${url}.sig"
   [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  # MEN-H7: la firma se verifica ANTES de descargar o ejecutar ningún
+  # artefacto. Un manifiesto o una firma vacíos (descarga truncada) también
+  # se rechazan aquí, nunca se aceptan como "sin firma".
+  [[ -s "$directory/manifest.json" && -s "$directory/manifest.sig" ]] \
+    || die "El manifiesto o su firma llegaron vacíos."
   openssl dgst -sha256 -verify "$HEXTUNNEL_UPDATE_PUBLIC_KEY" \
     -signature "$directory/manifest.sig" "$directory/manifest.json" >/dev/null \
     || die "La firma del manifiesto de actualización no es válida."
@@ -268,6 +280,23 @@ update_framework_from_manifest() {
   rm -rf "$work"
 }
 
+# MEN-H7: verifica que la versión instalada tras ejecutar el instalador
+# firmado coincide con la del manifiesto. Si /opt/hextunnel/VERSION no
+# existe (instalación antigua sin ese archivo), se avisa y no se bloquea;
+# si existe y difiere, la actualización se niega.
+update_verify_installed_version() {
+  local expected="$1" installed=""
+  [[ -n "$expected" ]] || die "El manifiesto firmado no indica la versión esperada."
+  if [[ ! -s "${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}/VERSION" ]]; then
+    log_warn "No se encontró ${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}/VERSION; no se pudo verificar la versión instalada."
+    return 0
+  fi
+  installed="$(tr -d '\r\n' < "${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}/VERSION")"
+  [[ "$installed" == "$expected" ]] \
+    || die "La versión instalada ($installed) no coincide con la del manifiesto firmado ($expected)."
+  log_success "Versión instalada verificada: $installed"
+}
+
 update_component() {
   local component="$1" work manifest version changelog artifact=""
   work="$(mktemp -d /tmp/hextunnel-update.XXXXXX)"
@@ -334,6 +363,28 @@ update_component() {
       ;;
     webmin)
       [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_webmin_via_apt
+      ;;
+    # MEN-H7: el artefacto "installer" es el install.sh del release. Ya se
+    # descargó con el manifiesto firmado verificado y su SHA-256 comprobado
+    # por update_download_artifact; aquí se revisa la sintaxis y se ejecuta
+    # como proceso hijo (nunca exec: la transacción debe cerrarse después).
+    # El instalador recibe la URL del manifiesto y la versión esperada para
+    # que su propia verificación final pueda compararlas. En dry-run no se
+    # descarga ni se ejecuta nada.
+    installer)
+      artifact="$work/installer.sh"
+      update_download_artifact "$manifest" installer "$artifact"
+      if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+        log_info "Dry-run: el instalador firmado no se ejecuta."
+      else
+        bash -n "$artifact" || die "El instalador firmado no pasó la revisión de sintaxis."
+        chmod 700 "$artifact"
+        HEXTUNNEL_UPGRADE_MANIFEST_URL="$(update_manifest_url)" \
+        HEXTUNNEL_UPGRADE_EXPECTED_VERSION="$version" \
+          bash "$artifact" upgrade \
+          || die "El instalador firmado terminó con error."
+        update_verify_installed_version "$version"
+      fi
       ;;
     *)
       die "La actualización individual de $component no está implementada."

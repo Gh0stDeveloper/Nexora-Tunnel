@@ -1,0 +1,120 @@
+name: Publish signed update manifest
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag de release existente (por ejemplo v1.0.0)'
+        required: true
+        type: string
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name || inputs.tag }}
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  publish-signed-manifest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 1
+
+      - name: Install validation tools
+        run: sudo apt-get update -y && sudo apt-get install -y shellcheck jq curl ca-certificates openssl
+
+      - name: Check signing key secret and public key
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.HEXTUNNEL_UPDATE_SIGNING_KEY }}
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "$UPDATE_SIGNING_KEY" ]]; then
+            echo '::error::Falta el secreto HEXTUNNEL_UPDATE_SIGNING_KEY. Para crearlo: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out update-private.pem && openssl pkey -in update-private.pem -pubout -out update-public.pem; luego guarda el contenido COMPLETO de update-private.pem (incluidas las líneas BEGIN/END PRIVATE KEY) como secreto de repo HEXTUNNEL_UPDATE_SIGNING_KEY, y sube update-public.pem como config/update-public.pem. La clave privada nunca entra en el repositorio.'
+            exit 1
+          fi
+          if [[ ! -s config/update-public.pem ]]; then
+            echo '::error::Falta config/update-public.pem en el repositorio. Genera el par con: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out update-private.pem && openssl pkey -in update-private.pem -pubout -out update-public.pem; sube update-public.pem como config/update-public.pem y guarda update-private.pem SOLO como secreto HEXTUNNEL_UPDATE_SIGNING_KEY.'
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$UPDATE_SIGNING_KEY" > /tmp/update-private.pem
+          chmod 600 /tmp/update-private.pem
+          openssl pkey -in /tmp/update-private.pem -noout >/dev/null 2>&1 \
+            || { echo '::error::HEXTUNNEL_UPDATE_SIGNING_KEY no es una clave privada PEM válida.'; exit 1; }
+
+      - name: Build release candidate
+        run: |
+          set -Eeuo pipefail
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" bash scripts/build-release.sh dist
+
+      - name: Build and sign update manifest
+        run: |
+          set -Eeuo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          case "$RELEASE_TAG" in
+            *-rc.*|*-beta*|*-alpha*) channel=testing ;;
+            *) channel=stable ;;
+          esac
+          echo "channel=$channel" >> "$GITHUB_ENV"
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
+            bash scripts/build-update-manifest.sh \
+              --tag "$RELEASE_TAG" \
+              --channel "$channel" \
+              --version "$version" \
+              --installer install.sh \
+              --framework "dist/hextunnel-$version.tar.gz" \
+              --private-key /tmp/update-private.pem \
+              --public-key config/update-public.pem \
+              --out dist
+
+      - name: Create release with signed manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          if [[ "$channel" == testing ]]; then
+            release_flags=(--prerelease)
+          else
+            release_flags=(--latest)
+          fi
+          gh release create "$RELEASE_TAG" \
+            --title "Hex Tunnel $RELEASE_TAG" \
+            --notes "Manifiesto firmado de actualización incluido (manifest.json + manifest.json.sig). Actualizar con: sudo hextunnel-upgrade" \
+            "${release_flags[@]}" \
+            "dist/hextunnel-$version.tar.gz" \
+            "dist/hextunnel-$version.tar.gz.sha256" \
+            "dist/hextunnel-$version.files.txt" \
+            install.sh \
+            dist/manifest.json \
+            dist/manifest.json.sig
+
+      - name: Verify published manifest
+        run: |
+          set -Eeuo pipefail
+          if [[ "$channel" == stable ]]; then
+            manifest_url="https://github.com/Gh0stDeveloper/Porno-OS/releases/latest/download/manifest.json"
+          else
+            manifest_url="https://github.com/Gh0stDeveloper/Porno-OS/releases/download/$RELEASE_TAG/manifest.json"
+          fi
+          work="$(mktemp -d)"
+          for _ in $(seq 1 30); do
+            curl -fsSL --retry 2 --connect-timeout 10 -o "$work/manifest.json" "$manifest_url" \
+              && curl -fsSL --retry 2 --connect-timeout 10 -o "$work/manifest.json.sig" "${manifest_url}.sig" \
+              && break
+            sleep 10
+          done
+          openssl dgst -sha256 -verify config/update-public.pem \
+            -signature "$work/manifest.json.sig" "$work/manifest.json"
+          jq -e '.components.installer.artifacts.all.sha256 | test("^[A-Fa-f0-9]{64}$")' "$work/manifest.json" >/dev/null
+          jq -e '.components.framework.artifacts.all.sha256 | test("^[A-Fa-f0-9]{64}$")' "$work/manifest.json" >/dev/null
+          echo "Manifiesto publicado verificado: $manifest_url"
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f /tmp/update-private.pem

@@ -280,6 +280,8 @@ sudo hextunnel doctor
 sudo menu
 ```
 
+> **Actualización por manifiesto firmado (MEN-H7):** `hextunnel-upgrade` descarga el manifiesto de `HEXTUNNEL_STABLE_MANIFEST_URL` (por defecto, el `manifest.json` del último release no preliminar en GitHub) y su firma `.sig`, verifica la firma con `/etc/hextunnel/update-public.pem` ANTES de descargar o ejecutar nada, y solo entonces descarga el instalador y comprueba su SHA-256. Sin URL, sin clave pública o con firma/manifiesto inválidos, la actualización se niega sin ejecutar nada. La clave pública se instala desde `config/update-public.pem` del paquete; la privada solo vive como secreto de GitHub `HEXTUNNEL_UPDATE_SIGNING_KEY` y nunca entra en el repositorio. `install.sh upgrade` reinstala los módulos ya instalados conservando cuentas y configuración, y verifica al final que la versión instalada coincide con la del manifiesto firmado. Rotación de clave: sustituir a mano `/etc/hextunnel/update-public.pem` (modo 600) por la nueva clave pública; el instalador nunca sustituye una clave ya instalada.
+
 Durante la publicación, `ghostctl` debe comprobar que estos archivos son ejecutables tanto en staging como dentro del TAR.GZ:
 
 ```text

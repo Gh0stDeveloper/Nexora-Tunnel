@@ -137,6 +137,100 @@ EOF
     "haproxy -c -f /etc/hextunnel/haproxy-xray.cfg"
 }
 
+xray_enable_access_log() {
+  # ACC-H7/MON-M-03: el monitor y el detector de sobre-límite cuentan las
+  # conexiones Xray desde el log de acceso (últimos 15 min, igual que el
+  # monitor heredado). La plantilla instala "access": "none", con lo que esa
+  # sección estaba muerta. Se activa aquí, solo si sigue en "none", con
+  # validación y .backup; solo se reinicia si algo cambió.
+  local config=/etc/xray/config.json tmp current
+  [[ -s "$config" && -x /usr/local/bin/xray ]] || return 0
+  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  current="$(jq -r '.log.access // "none"' "$config" 2>/dev/null || printf none)"
+  [[ "$current" == none ]] || return 0
+  backup_path "$config"
+  tmp="$(mktemp /etc/xray/.hextunnel-access-log.XXXXXX.json)"
+  jq '.log.access = "/var/log/xray/access.log" | .log.loglevel = "info"' "$config" > "$tmp" \
+    || { rm -f "$tmp"; log_warn "No se pudo activar el log de acceso Xray; el monitor Xray seguirá sin datos."; return 0; }
+  /usr/local/bin/xray run -test -config "$tmp" || { rm -f "$tmp"; log_warn "La configuración Xray con log de acceso no pasó la validación; se conserva la anterior."; return 0; }
+  chmod 600 "$tmp"
+  cp -p -- "$config" "$config.backup"
+  mv -f -- "$tmp" "$config"
+  log_info "Log de acceso Xray activado en /var/log/xray/access.log (necesario para el monitor y el detector de sobre-límite). El reinicio de xray al final de la instalación lo aplica."
+}
+
+xray_install_limit_checker() {
+  # ACC-H7: detector de sobre-límite Xray. NO mata sesiones: Xray-core no
+  # expone desconexión por usuario ni recarga de configuración, así que no
+  # hay acción automática posible. Lee el log de acceso (últimos 15 min,
+  # EXACTAMENTE como el monitor) y escribe las cuentas sobre su límite en
+  # /etc/hextunnel/xray-over-limit.tsv (usuario<TAB>en línea<TAB>máx<TAB>
+  # fecha) para que el monitor las marque SOBRE LÍMITE. El camino manual es
+  # `hextunnel-account suspend/delete` (o `limits` para verlas).
+  ensure_dir 700 /etc/hextunnel
+  write_file /usr/local/sbin/hextunnel-xray-limit 700 <<'EOF'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+# Detector de sobre-límite Xray (ACC-H7): solo detecta y marca; no mata
+# sesiones porque Xray no expone desconexión por usuario.
+limits="${HEXTUNNEL_XRAY_LIMITS:-/etc/hextunnel/xray-limits.tsv}"
+access="${HEXTUNNEL_XRAY_ACCESS_LOG:-/var/log/xray/access.log}"
+flags="${HEXTUNNEL_XRAY_OVER_LIMIT:-/etc/hextunnel/xray-over-limit.tsv}"
+[[ -s "$limits" && -f "$access" ]] || { rm -f "$flags"; exit 0; }
+exec 9>/run/lock/hextunnel-xray-limit.lock
+flock -n 9 || exit 0
+work="$(mktemp -d /tmp/hextunnel-xray-limit.XXXXXX)"
+trap 'rm -rf "$work"' EXIT
+cutoff="$(date -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')"
+tail -n 20000 "$access" 2>/dev/null | awk -v cutoff="$cutoff" '
+  $1 >= cutoff && /accepted/ {
+    email=""
+    for (i=NF; i>=1; i--) { if ($i ~ /^\[.*\]$/) { email=$i; break } }
+    if (email != "") { gsub(/[\[\]]/, "", email); count[email]++ }
+  }
+  END { for (e in count) print e "\t" count[e] }
+' > "$work/counts.tsv"
+now="$(date -Is)"
+: > "$work/flags.tsv"
+while IFS=$'\t' read -r user online; do
+  [[ -n "$user" ]] || continue
+  max="$(awk -F '\t' -v u="$user" '$1 == u {print $2; exit}' "$limits" 2>/dev/null || true)"
+  [[ "$max" =~ ^[0-9]+$ && "$max" -gt 0 && "$online" -gt "$max" ]] || continue
+  printf '%s\t%s\t%s\t%s\n' "$user" "$online" "$max" "$now" >> "$work/flags.tsv"
+done < "$work/counts.tsv"
+install -m 600 "$work/flags.tsv" "$flags"
+EOF
+  install_systemd_unit hextunnel-xray-limit.service 644 <<'EOF'
+[Unit]
+Description=Detect Hex Tunnel Xray accounts over their session limit
+After=xray.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hextunnel-xray-limit
+User=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadOnlyPaths=/etc/hextunnel/xray-limits.tsv /var/log/xray/access.log
+EOF
+  install_systemd_unit hextunnel-xray-limit.timer 644 <<'EOF'
+[Unit]
+Description=Run Hex Tunnel Xray over-limit detector
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  safe_restart_service hextunnel-xray-limit.timer
+}
+
 xray_install_expiry_job() {
   write_file /usr/local/sbin/hextunnel-xray-expire 700 <<'EOF'
 #!/usr/bin/env bash
@@ -227,6 +321,8 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 WantedBy=multi-user.target
 EOF
   xray_install_expiry_job
+  xray_enable_access_log
+  xray_install_limit_checker
   safe_restart_service xray \
     "/usr/local/bin/xray run -test -config /etc/xray/config.json"
 }
@@ -234,12 +330,17 @@ EOF
 xray_uninstall() {
   safe_stop_disable_service xray
   safe_stop_disable_service hextunnel-haproxy
+  safe_stop_disable_service hextunnel-xray-limit.timer
   backup_paths \
     /etc/systemd/system/xray.service \
     /etc/systemd/system/hextunnel-haproxy.service \
     /etc/hextunnel/haproxy-xray.cfg \
     /etc/cron.d/hextunnel-xray-expiry \
     /usr/local/sbin/hextunnel-xray-expire \
+    /usr/local/sbin/hextunnel-xray-limit \
+    /etc/systemd/system/hextunnel-xray-limit.service \
+    /etc/systemd/system/hextunnel-xray-limit.timer \
+    /etc/hextunnel/xray-over-limit.tsv \
     /usr/local/bin/xray \
     /etc/xray
   run_cmd rm -f \
@@ -248,6 +349,10 @@ xray_uninstall() {
     /etc/hextunnel/haproxy-xray.cfg \
     /etc/cron.d/hextunnel-xray-expiry \
     /usr/local/sbin/hextunnel-xray-expire \
+    /usr/local/sbin/hextunnel-xray-limit \
+    /etc/systemd/system/hextunnel-xray-limit.service \
+    /etc/systemd/system/hextunnel-xray-limit.timer \
+    /etc/hextunnel/xray-over-limit.tsv \
     /usr/local/bin/xray
   run_cmd rm -rf /etc/xray
   systemd_reload

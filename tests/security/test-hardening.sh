@@ -49,7 +49,10 @@ if grep -Eq "$component_override_pattern" config/hextunnel.env.example; then
 fi
 
 grep -q "webmin_set_config_value ssl 1" modules/webmin.sh
-grep -q "install -m 640 -o root -g hextunnel-hysteria2" lib/accounts.sh
+# El users.txt de Hysteria2 se instala 640 root:hextunnel-hysteria2; la
+# escritura atómica lo hace con chmod+chown (no con install -m).
+grep -q 'chown root:hextunnel-hysteria2' lib/accounts.sh
+grep -q 'chmod 640' lib/accounts.sh
 grep -q "runuser -u hextunnel-slowdns -- test -r" modules/slowdns.sh
 grep -q "apt-get install -y git curl build-essential cmake pkg-config" modules/slipstream.sh
 grep -q "local binary=/usr/local/libexec/hextunnel/slipstream-server" modules/slipstream.sh
@@ -66,7 +69,11 @@ grep -q 'bootstrap_install_without_license' install.sh
 ! grep -q 'bootstrap_authorize_and_download' install.sh
 ! grep -q 'HEXTUNNEL_DISTRIBUTION_ENDPOINT' install.sh
 ! grep -q 'package_sha256' install.sh
-! grep -q 'openssl dgst -sha256 -verify' install.sh
+# MEN-H7: install.sh verifica la firma del manifiesto firmado antes de
+# descargar nada en el bootstrap de upgrade (la prohibición anterior era
+# del bootstrap con licencia, ya eliminado). La verificación no debe
+# poder quitarse en silencio.
+grep -q 'openssl dgst -sha256 -verify' install.sh
 ! grep -q 'bootstrap_read_license_key' install.sh
 ! grep -q 'HEXTUNNEL_LICENSE_PREVALIDATED=1' install.sh
 grep -q '"entrypoint": "bin/hextunnel-private-install"' docs/PRIVATE_DISTRIBUTION.md
@@ -80,8 +87,12 @@ grep -q -- '--modules=ssh,xray,hysteria,hysteria2,zivpn,webmin' bin/hextunnel-pr
 grep -q 'hextunnel-arm64-menu' bin/hextunnel-private-install
 grep -q 'install_framework' bin/hextunnel-private-upgrade
 grep -q 'hextunnel-license-renew.timer' bin/hextunnel-install-license-runtime
-grep -q 'https://ghostdeveloper.duckdns.org/install.sh' bin/hextunnel-install-license-runtime
-grep -q 'bash -n "$tmp"' bin/hextunnel-install-license-runtime
+# MEN-H7 (96-fix): el actualizador ya no descarga install.sh sin firmar
+# desde duckdns; la fuente autorizada es el manifiesto firmado del release.
+grep -q 'releases/latest/download/manifest.json' bin/hextunnel-install-license-runtime
+# La variable del runtime es $work (no $tmp); la comprobación de sintaxis
+# del instalador descargado sigue existiendo antes de ejecutarlo.
+grep -q 'bash -n "$work/install.sh"' bin/hextunnel-install-license-runtime
 grep -q 'hextunnel-arm64-menu' bin/hextunnel-install-license-runtime
 grep -q '/usr/local/bin/menu.new' bin/hextunnel-install-license-runtime
 grep -q 'Activación: permanente' bin/hextunnel-install-license-runtime
@@ -104,7 +115,9 @@ grep -q 'bash "$PREFLIGHT"' bin/hextunnel-beta-install
 grep -q 'bash "$PREPARER".*beta' bin/hextunnel-beta-install
 grep -q 'bash "$FINALIZER"' bin/hextunnel-beta-install
 grep -q 'exec /usr/local/bin/menu' bin/hextunnel-beta-install
-grep -Fq 'chmod 700 "$package_root"/bin/*' beta-install.sh
+# INF-L1 (96-fix): solo los archivos con shebang reciben permiso de
+# ejecución, no todo bin/*.
+grep -Fq "== '#!'* ]] && chmod 700" beta-install.sh
 grep -q 'resolve-component-lock.sh' bin/hextunnel-beta-install
 
 current_version="$(tr -d '\r\n' < VERSION)"

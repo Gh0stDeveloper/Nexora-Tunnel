@@ -43,6 +43,86 @@ LOG_FILE="/var/log/hextunnel_install.log"
 # The install log can contain credentials and tokens; keep it root-only.
 chmod 600 "$LOG_FILE" 2>/dev/null || true
 
+# INF-L9: enmascarado del log de instalación. El log puede recoger secretos
+# (contraseñas, tokens, UUIDs, claves) de la salida de los comandos del
+# instalador; se enmascaran antes de que el instalador termine (llamada
+# explícita antes de "# Finishing" y trampa EXIT para salidas por error).
+# El log es un archivo, no una pantalla del menú: esto no oculta nada en
+# el menú/panel (las contraseñas ahí siempre se muestran, regla de Pedro).
+_hextunnel_mask_literal() {
+  # _hextunnel_mask_literal <valor> — reemplaza TODAS las ocurrencias
+  # literales de <valor> en stdin por [REDACTED] (sin regex, así que
+  # valen caracteres especiales). Si no hay valor, pasa el texto tal cual.
+  local _secret="$1"
+  [[ -n "$_secret" ]] || { cat; return 0; }
+  SECRET_VALUE="$_secret" awk '
+    BEGIN { s = ENVIRON["SECRET_VALUE"] }
+    {
+      line = $0; out = ""
+      while ((i = index(line, s)) > 0) {
+        out = out substr(line, 1, i - 1) "[REDACTED]"
+        line = substr(line, i + length(s))
+      }
+      print out line
+    }
+  '
+}
+_hextunnel_mask_chain() {
+  # Aplica el enmascarado literal de cada variable secreta conocida del
+  # instalador, en cadena, sobre stdin. Sin valores definidos, no cambia nada.
+  local _tmp _next _v
+  _tmp=$(mktemp /tmp/hextunnel-mask.XXXXXX) || { cat; return 0; }
+  _next=$(mktemp /tmp/hextunnel-mask.XXXXXX) || { rm -f "$_tmp"; cat; return 0; }
+  cat > "$_tmp"
+  for _v in "${PASSWORD:-}" "${OBFS:-}" "${KEY:-}" "${MYID:-}" "${HYST2_INITIAL_TOKEN:-}" "${_default_password:-}" "${_default_obfs:-}"; do
+    [[ -n "$_v" ]] || continue
+    _hextunnel_mask_literal "$_v" < "$_tmp" > "$_next" || true
+    mv "$_next" "$_tmp" 2>/dev/null || true
+  done
+  cat "$_tmp"
+  rm -f "$_tmp" "$_next"
+}
+hextunnel_mask_stream() {
+  # Lee stdin, enmascara secretos conocidos y escribe a stdout: bloques
+  # de clave privada PEM, tokens de Telegram, UUIDs, pares clave=valor
+  # (password/token/secret/auth) y Authorization, más los valores
+  # literales de las variables secretas del instalador.
+  awk '
+    /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/ {
+      print "[PRIVATE_KEY_REDACTED]"
+      _privkey=1
+      next
+    }
+    _privkey && /-----END (RSA |EC |OPENSSH )?PRIVATE KEY-----/ {
+      _privkey=0
+      next
+    }
+    _privkey { next }
+    { print }
+  ' | sed -E \
+    -e 's/[0-9]{8,12}:[A-Za-z0-9_-]{20,}/[TELEGRAM_TOKEN]/g' \
+    -e 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/[UUID]/g' \
+    -e 's/(password|passwd|token|secret|auth_str|obfs-password)(["=: ]+)[^[:space:],}]*/\1\2[REDACTED]/Ig' \
+    -e 's/(Authorization:[[:space:]]*(Bearer|Basic)[[:space:]]+)[^[:space:]]+/\1[REDACTED]/Ig' \
+  | _hextunnel_mask_chain
+}
+mask_install_log() {
+  # Enmascara los secretos del log de instalación, in situ y atómicamente
+  # (mktemp en el mismo directorio + mv). Idempotente; nunca falla el
+  # instalador si el log no existe o no se puede escribir.
+  [[ -s "${LOG_FILE:-}" ]] || return 0
+  local _tmp
+  _tmp=$(mktemp /var/log/hextunnel_install.log.mask.XXXXXX) || return 0
+  if hextunnel_mask_stream < "$LOG_FILE" > "$_tmp" 2>/dev/null; then
+    mv "$_tmp" "$LOG_FILE" 2>/dev/null || rm -f "$_tmp"
+    chmod 600 "$LOG_FILE" 2>/dev/null || true
+  else
+    rm -f "$_tmp"
+  fi
+  return 0
+}
+trap mask_install_log EXIT
+
 SUPPORT_LEVEL="unsupported"
 case "$ID:$VERSION_ID" in
   ubuntu:20.04) SUPPORT_LEVEL="legacy" ;;
@@ -1027,6 +1107,55 @@ EOF_EXP
 chmod +x /usr/local/bin/exp-check
 echo "0 0 * * * root /usr/local/bin/exp-check >/dev/null 2>&1" > /etc/cron.d/xray-expiry
 
+# XRAY LIMIT CHECKER (ACC-H7, solo detección, sin acciones destructivas).
+# Xray no permite expulsar la sesión de un usuario ni recargar la
+# configuración sin reiniciar (ver nota ACC-L4 junto a add_xray en el
+# menú): el exceso solo se registra en syslog y se marca en el monitor.
+# Acción manual: Gestión Xray → Eliminar Cuenta (del_xray).
+cat <<'EOF_XRAY_LIMIT' > /usr/local/bin/xray-limit-check
+#!/bin/bash
+# Verificador de límites Xray: lee /etc/hextunnel/xray-limits.tsv
+# (usuario<TAB>máximo) y cuenta las conexiones vistas en los últimos
+# 15 min en /var/log/xray/access.log con EL MISMO programa awk que el
+# monitor (marca XRAY-COUNT-AWK). Solo registra en syslog; nunca elimina
+# ni suspende cuentas.
+set -o pipefail
+umask 077
+DB="/etc/hextunnel/xray-limits.tsv"
+LOG="/var/log/xray/access.log"
+[ -s "$DB" ] || exit 0
+[ -f "$LOG" ] || exit 0
+exec 9>/run/lock/hextunnel-xray-limit.lock 2>/dev/null || exit 0
+flock -n 9 || exit 0
+# XRAY-COUNT-AWK-BEGIN
+XRAY_COUNT_AWK='
+  $1 >= cutoff && /accepted/ {
+    email=""
+    for (i=NF; i>=1; i--) { if ($i ~ /^\[.*\]$/) { email=$i; break } }
+    if (email != "") { gsub(/[\[\]]/, "", email); count[email]++ }
+  }
+  END { for (e in count) print e "\t" count[e] }
+'
+# XRAY-COUNT-AWK-END
+cutoff=$(date -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')
+work=$(mktemp /tmp/xray-limit.XXXXXX) || exit 1
+trap 'rm -f "$work"' EXIT
+tail -n 20000 "$LOG" 2>/dev/null | awk -v cutoff="$cutoff" "$XRAY_COUNT_AWK" > "$work" || exit 1
+while IFS=$'\t ' read -r user max _; do
+  [ -n "$user" ] || continue
+  case "$user" in \#*) continue;; esac
+  [[ "$max" =~ ^[0-9]+$ ]] || continue
+  [ "$max" -gt 0 ] || continue
+  seen=$(awk -F'\t' -v u="$user" '$1==u{print $2; exit}' "$work")
+  seen=${seen:-0}
+  if [ "$seen" -gt "$max" ]; then
+    logger -t xray-limit "usuario $user: $seen conexiones vistas en 15 min, límite $max (solo detección; revocar manualmente con del_xray)"
+  fi
+done < "$DB"
+EOF_XRAY_LIMIT
+chmod 755 /usr/local/bin/xray-limit-check
+echo "* * * * * root /bin/bash /usr/local/bin/xray-limit-check >/dev/null 2>&1" > /etc/cron.d/xray-limit-checker
+
 # USER EXPIRY CRONJOB FOR HYSTERIA
 cat <<'EOF_HYST_EXP' > /usr/local/bin/hysteria-exp
 #!/bin/bash
@@ -1957,6 +2086,276 @@ ssh_registry_del() {
 ssh_count_online() {
   ps -eo args= 2>/dev/null | awk -v u="$1" '{ line=$0; sub(/^[[:space:]]+/, "", line); if (index(line, "sshd: " u "@") == 1) n++ } END { print n+0 }'
 }
+
+# --- Límites por protocolo (ACC-H7) ---
+# Almacén canónico: un TSV por protocolo en /etc/hextunnel/, modo 600,
+# formato `usuario<TAB>máximo` (0 o ausente = sin límite). SSH conserva
+# ssh-limits.tsv. Trojan vive en la configuración Xray (inbound
+# "trojan-ws" en /etc/xray/config.json, registro /etc/xray/trojan.txt):
+# comparte xray-limits.tsv y su detección. Crear agrega la fila con el
+# máximo por defecto 1; eliminar la quita.
+XRAY_LIMIT_TSV="/etc/hextunnel/xray-limits.tsv"
+HYST_LIMIT_TSV="/etc/hextunnel/hysteria-limits.tsv"
+HYST2_LIMIT_TSV="/etc/hextunnel/hysteria2-limits.tsv"
+ZIVPN_LIMIT_TSV="/etc/hextunnel/zivpn-limits.tsv"
+HEXTUNNEL_LIMITS_LOCK="/run/lock/hextunnel-limits.lock"
+
+proto_limit_get() {
+  local tsv="$1" u="$2" v=""
+  [[ -f "$tsv" ]] || { printf '%s' ""; return 0; }
+  v=$(awk -F'\t' -v u="$u" '$1==u{print $2; exit}' "$tsv" 2>/dev/null || true)
+  printf '%s' "$v"
+}
+proto_limit_set() {
+  local tsv="$1" u="$2" limit="$3" tmp="" _rc=0
+  if ! [[ "$limit" =~ ^[0-9]+$ ]] || (( limit <= 0 )); then proto_limit_del "$tsv" "$u"; return 0; fi
+  mkdir -p "$(dirname "$tsv")" 2>/dev/null || true
+  tmp=$(mktemp "${tsv}.XXXXXX") || return 1
+  (
+    flock -w 10 9 || exit 1
+    if [[ -f "$tsv" ]]; then
+      awk -F'\t' -v u="$u" '$1!=u' "$tsv" > "$tmp" 2>/dev/null || true
+    else
+      : > "$tmp"
+    fi
+    printf '%s\t%s\n' "$u" "$limit" >> "$tmp"
+    mv "$tmp" "$tsv" 2>/dev/null || { rm -f "$tmp"; exit 1; }
+    chmod 600 "$tsv" 2>/dev/null || true
+  ) 9>"$HEXTUNNEL_LIMITS_LOCK"
+  _rc=$?
+  rm -f "$tmp" 2>/dev/null || true
+  return "$_rc"
+}
+proto_limit_del() {
+  local tsv="$1" u="$2" tmp="" _rc=0
+  [[ -f "$tsv" ]] || return 0
+  tmp=$(mktemp "${tsv}.XXXXXX") || return 1
+  (
+    flock -w 10 9 || exit 1
+    awk -F'\t' -v u="$u" '$1!=u' "$tsv" > "$tmp" 2>/dev/null || true
+    mv "$tmp" "$tsv" 2>/dev/null || rm -f "$tmp"
+  ) 9>"$HEXTUNNEL_LIMITS_LOCK"
+  _rc=$?
+  rm -f "$tmp" 2>/dev/null || true
+  return "$_rc"
+}
+xray_limit_get() { proto_limit_get "$XRAY_LIMIT_TSV" "$1"; }
+xray_limit_set() { proto_limit_set "$XRAY_LIMIT_TSV" "$1" "$2"; }
+xray_limit_del() { proto_limit_del "$XRAY_LIMIT_TSV" "$1"; }
+hysteria_limit_get() { proto_limit_get "$HYST_LIMIT_TSV" "$1"; }
+hysteria_limit_set() { proto_limit_set "$HYST_LIMIT_TSV" "$1" "$2"; }
+hysteria_limit_del() { proto_limit_del "$HYST_LIMIT_TSV" "$1"; }
+hysteria2_limit_get() { proto_limit_get "$HYST2_LIMIT_TSV" "$1"; }
+hysteria2_limit_set() { proto_limit_set "$HYST2_LIMIT_TSV" "$1" "$2"; }
+hysteria2_limit_del() { proto_limit_del "$HYST2_LIMIT_TSV" "$1"; }
+zivpn_limit_get() { proto_limit_get "$ZIVPN_LIMIT_TSV" "$1"; }
+zivpn_limit_set() { proto_limit_set "$ZIVPN_LIMIT_TSV" "$1" "$2"; }
+zivpn_limit_del() { proto_limit_del "$ZIVPN_LIMIT_TSV" "$1"; }
+
+# --- Bloqueo por archivo de configuración (ACC-H2) ---
+# El bloqueo se toma con hextunnel_lock_acquire y se libera SIEMPRE al
+# salir de la función que lo tomó, mediante una trampa RETURN puesta por
+# esa función justo después de adquirirlo. Nunca se anida un bloqueo del
+# mismo archivo; el bloqueo de límites es un archivo distinto.
+hextunnel_lock_acquire() {
+  local lock="$1"
+  [[ -z "${HEXTUNNEL_LOCK_FD:-}" ]] || return 1
+  exec {HEXTUNNEL_LOCK_FD}>"$lock" 2>/dev/null || return 1
+  flock -w 30 "$HEXTUNNEL_LOCK_FD" 2>/dev/null || {
+    exec {HEXTUNNEL_LOCK_FD}>&- 2>/dev/null || true
+    unset HEXTUNNEL_LOCK_FD
+    return 1
+  }
+  return 0
+}
+hextunnel_lock_release() {
+  [[ -n "${HEXTUNNEL_LOCK_FD:-}" ]] || return 0
+  exec {HEXTUNNEL_LOCK_FD}>&- 2>/dev/null || true
+  unset HEXTUNNEL_LOCK_FD
+  return 0
+}
+
+# --- Escrituras atómicas de configuración (ACC-H2) ---
+# Patrón: mktemp en el MISMO directorio que el destino + validación +
+# mv atómico (mismo sistema de archivos). La versión anterior queda en
+# <destino>.backup; si la instalación falla, se restaura .backup y no se
+# reinicia ningún servicio.
+atomic_replace_file() {
+  local tmp="$1" dest="$2"
+  [[ -n "$tmp" && -n "$dest" && -f "$tmp" ]] || return 1
+  if [[ -e "$dest" ]]; then
+    cp -p "$dest" "$dest.backup" 2>/dev/null || return 1
+  fi
+  if mv -f "$tmp" "$dest" 2>/dev/null; then
+    chmod 600 "$dest" 2>/dev/null || true
+    return 0
+  fi
+  if [[ -e "$dest.backup" ]]; then
+    cp -p "$dest.backup" "$dest" 2>/dev/null || true
+  fi
+  return 1
+}
+atomic_install_json() {
+  # atomic_install_json <tmp> <dest> [1=validar con xray]
+  local tmp="$1" dest="$2" test_xray="${3:-0}"
+  jq -e . "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+  if [[ "$test_xray" == 1 ]]; then
+    [[ -x /usr/local/bin/xray ]] || { rm -f "$tmp"; return 1; }
+    /usr/local/bin/xray run -test -config "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+  fi
+  atomic_replace_file "$tmp" "$dest"
+}
+atomic_install_db() {
+  # atomic_install_db <tmp> <dest> — valida BD de 3 campos
+  # (usuario secreto expiración YYYY-MM-DD) y luego instala atómicamente.
+  local tmp="$1" dest="$2"
+  awk 'NF && NF != 3 {exit 1} NF==3 && $3 !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ {exit 1}' "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  atomic_replace_file "$tmp" "$dest"
+}
+atomic_append_db() {
+  # atomic_append_db <db> <línea> — agrega <línea> a <db> atómicamente.
+  local db="$1" line="$2" tmp=""
+  tmp=$(mktemp "${db}.XXXXXX.txt") || return 1
+  if [[ -s "$db" ]]; then
+    cat "$db" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  else
+    : > "$tmp"
+  fi
+  printf '%s\n' "$line" >> "$tmp"
+  atomic_install_db "$tmp" "$db"
+}
+atomic_remove_db_line() {
+  # atomic_remove_db_line <db> <n> — quita la línea <n> de <db> atómicamente.
+  local db="$1" n="$2" tmp=""
+  tmp=$(mktemp "${db}.XXXXXX.txt") || return 1
+  awk -v id="$n" 'NR != id' "$db" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  atomic_install_db "$tmp" "$db"
+}
+atomic_remove_db_user() {
+  # atomic_remove_db_user <db> <usuario> — quita las líneas de <usuario>.
+  local db="$1" u="$2" tmp=""
+  tmp=$(mktemp "${db}.XXXXXX.txt") || return 1
+  awk -v u="$u" '$1 != u' "$db" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  atomic_install_db "$tmp" "$db"
+}
+atomic_update_db_line_expiry() {
+  # atomic_update_db_line_expiry <db> <n> <nueva-expiración> — cambia el
+  # campo 3 (expiración) de la línea <n> atómicamente.
+  local db="$1" n="$2" e="$3" tmp=""
+  tmp=$(mktemp "${db}.XXXXXX.txt") || return 1
+  awk -v id="$n" -v e="$e" 'NR==id{$3=e}1' "$db" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  atomic_install_db "$tmp" "$db"
+}
+atomic_update_db_user_expiry() {
+  # atomic_update_db_user_expiry <db> <usuario> <nueva-expiración>
+  local db="$1" u="$2" e="$3" tmp=""
+  tmp=$(mktemp "${db}.XXXXXX.txt") || return 1
+  awk -v u="$u" -v e="$e" '$1==u{$3=e}1' "$db" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  atomic_install_db "$tmp" "$db"
+}
+
+# --- Respaldos automáticos antes de mutar cuentas (ítem 5) ---
+# backup_snapshot_quiet: el mismo respaldo tar.gz verificado que
+# backup_snapshot(), pero sin mensajes ni pausa, para usarlo antes de
+# cada alta/baja/extensión. Imprime la ruta del respaldo en stdout.
+# HEXTUNNEL_BACKUP_DIR permite redirigir el destino (pruebas); por
+# defecto /root. Restaurar con:
+#   tar -xzf /root/hextunnel_backup_<fecha>.tar.gz -C /
+# y luego reiniciar los servicios (ver restore_snapshot).
+backup_snapshot_quiet() {
+  local out="${HEXTUNNEL_BACKUP_DIR:-/root}/hextunnel_backup_$(date +%Y%m%d%H%M%S).tar.gz"
+  local -a dirs=()
+  local d
+  for d in /etc/ssh /etc/stunnel /etc/squid /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/zivpn /etc/slowdns /etc/deekayvpn /etc/systemd/system/ws-proxy@.service /etc/xray; do
+    [[ -e "$d" ]] && dirs+=("$d")
+  done
+  if tar -czf "$out" "${dirs[@]}" 2>/dev/null && tar -tzf "$out" >/dev/null 2>&1; then
+    printf '%s' "$out"
+    return 0
+  fi
+  rm -f "$out"
+  return 1
+}
+
+# --- Conteo Xray reciente (monitor y verificador de límites) ---
+# XRAY-COUNT-AWK-BEGIN
+# El programa awk siguiente es la ÚNICA forma de contar conexiones Xray
+# recientes: misma fuente (/var/log/xray/access.log) y misma ventana
+# (últimos 15 min) en el monitor (online_users) y en el verificador de
+# límites (/usr/local/bin/xray-limit-check). Debe ser idéntico en ambos
+# sitios; tests/unit/test-legacy-limits.sh lo comprueba.
+XRAY_COUNT_AWK='
+  $1 >= cutoff && /accepted/ {
+    email=""
+    for (i=NF; i>=1; i--) { if ($i ~ /^\[.*\]$/) { email=$i; break } }
+    if (email != "") { gsub(/[\[\]]/, "", email); count[email]++ }
+  }
+  END { for (e in count) print e "\t" count[e] }
+'
+# XRAY-COUNT-AWK-END
+xray_recent_counts() {
+  # xray_recent_counts [log] — imprime "usuario<TAB>conexiones" por cada
+  # usuario visto en los últimos 15 min en el log de acceso de Xray.
+  local log="${1:-/var/log/xray/access.log}" cutoff=""
+  [[ -f "$log" ]] || return 0
+  cutoff=$(date -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')
+  tail -n 20000 "$log" 2>/dev/null | awk -v cutoff="$cutoff" "$XRAY_COUNT_AWK"
+}
+xray_recent_count() {
+  # xray_recent_count <usuario> [log] — conexiones vistas en 15 min.
+  local u="$1" log="${2:-/var/log/xray/access.log}" n=""
+  n=$(xray_recent_counts "$log" | awk -F'\t' -v u="$u" '$1==u{print $2; exit}')
+  printf '%s' "${n:-0}"
+}
+
+# --- Reinicio Xray (ACC-L4) ---
+# NOTA ACC-L4 (recarga Xray): Xray-core NO admite recarga de configuración
+# sin reiniciar. Evidencia: el instalador fija XRAY_VER=v26.3.27 y
+# update_xray_core actualiza a v26.5.9; en AMBAS versiones, main/run.go de
+# Xray-core solo atrapa SIGINT y SIGTERM
+#   (signal.Notify(osSignals, os.Interrupt, syscall.SIGTERM))
+# y no hay ningún manejador de SIGHUP: enviar SIGHUP MATARÍA el proceso
+# (disposición por defecto de Go), no recargaría la configuración. El
+# árbol tampoco configura la API gRPC de Xray, así que no hay alta/baja
+# de usuarios en vivo. Por eso add/del de Xray SIGUEN reiniciando, pero
+# solo cuando algo cambió de verdad (nunca con protocolo inválido o sin
+# creación) y con aviso si el reinicio falla. Lo mismo vale para
+# sing-box (Hysteria v1), Hysteria 2 y ZiVPN: ninguno expone recarga.
+xray_service_restart() {
+  if systemctl restart xray 2>/dev/null; then
+    return 0
+  fi
+  echo -e "${YELLOW}Advertencia: xray no se reinició; revisa 'systemctl status xray'. La configuración nueva quedó guardada pero no aplicada.${NC}"
+  return 1
+}
+
+prompt_conn_limit() {
+  # prompt_conn_limit <etiqueta> [defecto] — pregunta el límite y lo deja
+  # en PROMPT_CONN_LIMIT (0 = sin límite). Devuelve 0 si es válido.
+  local label="$1" def="${2:-1}" v=""
+  read -rp " $label [${def}, 0 = sin límite]: " v
+  v="$(printf '%s' "$v" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  [[ -z "$v" ]] && v="$def"
+  [[ "$v" =~ ^[0-9]+$ ]] || return 1
+  PROMPT_CONN_LIMIT="$v"
+  return 0
+}
+
+# --- Entrada visible de secretos (regla de Pedro 2026-12-01) ---
+# En el menú/panel NADA se oculta: los secretos se escriben VIENDO lo que
+# se teclea (read sin -s) y se confirman escribiéndolos dos veces.
+confirm_secret() {
+  # confirm_secret <valor> <etiqueta> — pide escribir el valor otra vez
+  # (visible) y comprueba que coincida. Devuelve 0 si coincide.
+  local _expected="$1" _label="$2" _typed=""
+  read -rp " Confirma ${_label}: " _typed
+  if [[ "$_typed" != "$_expected" ]]; then
+    echo -e "${RED}Error: no coincide con lo escrito antes.${NC}"
+    return 1
+  fi
+  return 0
+}
+
 migrate_legacy_dbs() {
   local marker="/etc/deekayvpn/.db3_migrated" db tmp malformed
   [[ -f "$marker" ]] && return 0
@@ -2004,35 +2403,45 @@ pause_return() { echo; read -rp "Presiona ENTER para volver... " _; }
 
 # --- ZIVPN MANAGEMENT FUNCTIONS ---
 add_zivpn() {
-  local new_pass days exp_date _ztmp
+  local new_pass days exp_date _ztmp _snap _limit
   echo -e "\n${YELLOW}AGREGAR USUARIO ZIVPN${NC}"
   read -rp " Ingresa Contraseña: " new_pass
   if [[ -z "$new_pass" ]]; then echo -e "${RED}Error: La contraseña no puede estar vacía.${NC}"; pause_return; return; fi
   if (( ${#new_pass} < 4 || ${#new_pass} > 64 )); then echo -e "${RED}Error: La contraseña debe tener entre 4 y 64 caracteres.${NC}"; pause_return; return; fi
   if [[ "$new_pass" =~ [[:space:]] ]]; then echo -e "${RED}Error: La contraseña no puede contener espacios.${NC}"; pause_return; return; fi
+  if ! confirm_secret "$new_pass" "la contraseña"; then pause_return; return; fi
   if awk -v p="$new_pass" '$1 == p {found=1} END {exit !found}' "$ZIVPN_USER_DB" 2>/dev/null; then
     echo -e "\n${RED}Error: Contraseña ya existe!${NC}"
     pause_return; return
   fi
   read -rp " Validez (Dias): " days
   if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
+  _limit="$PROMPT_CONN_LIMIT"
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  _ztmp=$(mktemp /tmp/zivpn-add.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
-  if jq --arg p "$new_pass" '.auth.config += [$p]' "$ZIVPN_CONFIG" > "$_ztmp" 2>/dev/null; then
-    mv "$_ztmp" "$ZIVPN_CONFIG"
-    echo "$new_pass $new_pass $exp_date" >> "$ZIVPN_USER_DB"
-    chmod 600 "$ZIVPN_USER_DB" 2>/dev/null || true
-    systemctl restart zivpn.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar zivpn.${NC}"
-    echo -e "\n${GREEN}✔ Usuario ZiVPN agregado. Expira: $exp_date${NC}"
+  hextunnel_lock_acquire /run/lock/zivpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de ZiVPN (otro proceso la está usando).${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  _ztmp=$(mktemp "${ZIVPN_CONFIG}.XXXXXX.json") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if jq --arg p "$new_pass" '.auth.config += [$p]' "$ZIVPN_CONFIG" > "$_ztmp" 2>/dev/null && atomic_install_json "$_ztmp" "$ZIVPN_CONFIG"; then
+    if atomic_append_db "$ZIVPN_USER_DB" "$new_pass $new_pass $exp_date"; then
+      zivpn_limit_set "$new_pass" "$_limit"
+      systemctl restart zivpn.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar zivpn; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
+      echo -e "\n${GREEN}✔ Usuario ZiVPN agregado. Expira: $exp_date${NC}"
+    else
+      cp -p "$ZIVPN_CONFIG.backup" "$ZIVPN_CONFIG" 2>/dev/null || true
+      echo -e "${RED}Error: no se pudo actualizar la base de usuarios de ZiVPN; se restauró la configuración anterior.${NC}"
+    fi
   else
     rm -f "$_ztmp"
-    echo -e "${RED}Error: no se pudo actualizar la configuración de ZiVPN.${NC}"
+    echo -e "${RED}Error: no se pudo actualizar la configuración de ZiVPN (se conserva la anterior).${NC}"
   fi
   pause_return
 }
 
 del_zivpn() {
-  local del_id del_pass total _ztmp _dtmp
+  local del_id del_pass total _ztmp _snap
   [[ -s "$ZIVPN_USER_DB" ]] || { echo -e "${RED}No hay usuarios ZiVPN.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Contraseña: " $1 " | Exp: " $3}' "$ZIVPN_USER_DB"
   read -rp " ID a eliminar: " del_id
@@ -2040,23 +2449,29 @@ del_zivpn() {
   total=$(wc -l < "$ZIVPN_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_pass=$(awk -v id="$del_id" 'NR==id{print $1}' "$ZIVPN_USER_DB")
-  _ztmp=$(mktemp /tmp/zivpn-del.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
-  if jq --arg p "$del_pass" '.auth.config |= map(select(. != $p))' "$ZIVPN_CONFIG" > "$_ztmp" 2>/dev/null; then
-    mv "$_ztmp" "$ZIVPN_CONFIG"
-    _dtmp=$(mktemp /tmp/zivpn-del.XXXXXX.txt) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
-    awk -v id="$del_id" 'NR != id' "$ZIVPN_USER_DB" > "$_dtmp" && mv "$_dtmp" "$ZIVPN_USER_DB"
-    chmod 600 "$ZIVPN_USER_DB" 2>/dev/null || true
-    systemctl restart zivpn.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar zivpn.${NC}"
-    echo -e "${GREEN}✔ Usuario ZiVPN eliminado.${NC}"
+  hextunnel_lock_acquire /run/lock/zivpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de ZiVPN.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  _ztmp=$(mktemp "${ZIVPN_CONFIG}.XXXXXX.json") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if jq --arg p "$del_pass" '.auth.config |= map(select(. != $p))' "$ZIVPN_CONFIG" > "$_ztmp" 2>/dev/null && atomic_install_json "$_ztmp" "$ZIVPN_CONFIG"; then
+    if atomic_remove_db_line "$ZIVPN_USER_DB" "$del_id"; then
+      zivpn_limit_del "$del_pass"
+      systemctl restart zivpn.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar zivpn; el usuario quedó eliminado de la configuración pero el servicio no lo ha aplicado.${NC}"
+      echo -e "${GREEN}✔ Usuario ZiVPN eliminado.${NC}"
+    else
+      cp -p "$ZIVPN_CONFIG.backup" "$ZIVPN_CONFIG" 2>/dev/null || true
+      echo -e "${RED}Error: no se pudo actualizar la base de usuarios de ZiVPN; se restauró la configuración anterior.${NC}"
+    fi
   else
     rm -f "$_ztmp"
-    echo -e "${RED}Error: no se pudo actualizar la configuración de ZiVPN.${NC}"
+    echo -e "${RED}Error: no se pudo actualizar la configuración de ZiVPN (se conserva la anterior).${NC}"
   fi
   pause_return
 }
 
 extend_zivpn() {
-  local ext_id ext_pass ext_days current_exp base new_exp total _dtmp
+  local ext_id ext_pass ext_days current_exp base new_exp total _snap
   [[ -s "$ZIVPN_USER_DB" ]] || { echo -e "${RED}No hay usuarios ZiVPN.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Contraseña: " $1 " | Exp: " $3}' "$ZIVPN_USER_DB"
   read -rp " ID a extender: " ext_id
@@ -2070,13 +2485,13 @@ extend_zivpn() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  _dtmp=$(mktemp /tmp/zivpn-ext.XXXXXX.txt) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
-  if awk -v id="$ext_id" -v e="$new_exp" 'NR==id{$3=e}1' "$ZIVPN_USER_DB" > "$_dtmp" 2>/dev/null; then
-    mv "$_dtmp" "$ZIVPN_USER_DB"
-    chmod 600 "$ZIVPN_USER_DB" 2>/dev/null || true
+  hextunnel_lock_acquire /run/lock/zivpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de ZiVPN.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_update_db_line_expiry "$ZIVPN_USER_DB" "$ext_id" "$new_exp"; then
     echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
   else
-    rm -f "$_dtmp"
     echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
   fi
   pause_return
@@ -2097,35 +2512,45 @@ list_zivpn() {
 
 # --- HYSTERIA MANAGEMENT FUNCTIONS ---
 add_hysteria() {
-  local new_pass days exp_date _ztmp
+  local new_pass days exp_date _ztmp _snap _limit
   echo -e "\n${YELLOW}AGREGAR USUARIO HYSTERIA${NC}"
   read -rp " Ingresa Contraseña/Cadena de Auth: " new_pass
   if [[ -z "$new_pass" ]]; then echo -e "${RED}Error: La contraseña no puede estar vacía.${NC}"; pause_return; return; fi
   if (( ${#new_pass} < 4 || ${#new_pass} > 64 )); then echo -e "${RED}Error: La contraseña debe tener entre 4 y 64 caracteres.${NC}"; pause_return; return; fi
   if [[ "$new_pass" =~ [[:space:]] ]]; then echo -e "${RED}Error: La contraseña no puede contener espacios.${NC}"; pause_return; return; fi
+  if ! confirm_secret "$new_pass" "la contraseña"; then pause_return; return; fi
   if awk -v p="$new_pass" '$1 == p {found=1} END {exit !found}' "$HYST_USER_DB" 2>/dev/null; then
     echo -e "\n${RED}Error: Contraseña ya existe!${NC}"
     pause_return; return
   fi
   read -rp " Validez (Días): " days
   if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
+  _limit="$PROMPT_CONN_LIMIT"
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  _ztmp=$(mktemp /tmp/hysteria-add.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
-  if jq --arg p "$new_pass" '.inbounds[0].users += [{"auth_str": $p}]' "$HYST_CONFIG" > "$_ztmp" 2>/dev/null; then
-    mv "$_ztmp" "$HYST_CONFIG"
-    echo "$new_pass $new_pass $exp_date" >> "$HYST_USER_DB"
-    chmod 600 "$HYST_USER_DB" 2>/dev/null || true
-    systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria.${NC}"
-    echo -e "\n${GREEN}✔ Usuario Hysteria agregado. Expira: $exp_date${NC}"
+  hextunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  _ztmp=$(mktemp "${HYST_CONFIG}.XXXXXX.json") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if jq --arg p "$new_pass" '.inbounds[0].users += [{"auth_str": $p}]' "$HYST_CONFIG" > "$_ztmp" 2>/dev/null && atomic_install_json "$_ztmp" "$HYST_CONFIG"; then
+    if atomic_append_db "$HYST_USER_DB" "$new_pass $new_pass $exp_date"; then
+      hysteria_limit_set "$new_pass" "$_limit"
+      systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
+      echo -e "\n${GREEN}✔ Usuario Hysteria agregado. Expira: $exp_date${NC}"
+    else
+      cp -p "$HYST_CONFIG.backup" "$HYST_CONFIG" 2>/dev/null || true
+      echo -e "${RED}Error: no se pudo actualizar la base de usuarios de Hysteria; se restauró la configuración anterior.${NC}"
+    fi
   else
     rm -f "$_ztmp"
-    echo -e "${RED}Error: no se pudo actualizar la configuración de Hysteria.${NC}"
+    echo -e "${RED}Error: no se pudo actualizar la configuración de Hysteria (se conserva la anterior).${NC}"
   fi
   pause_return
 }
 
 del_hysteria() {
-  local del_id del_pass total _ztmp _dtmp
+  local del_id del_pass total _ztmp _snap
   [[ -s "$HYST_USER_DB" ]] || { echo -e "${RED}No hay usuarios Hysteria.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Contraseña: " $1 " | Exp: " $3}' "$HYST_USER_DB"
   read -rp " ID a eliminar: " del_id
@@ -2133,23 +2558,29 @@ del_hysteria() {
   total=$(wc -l < "$HYST_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_pass=$(awk -v id="$del_id" 'NR==id{print $1}' "$HYST_USER_DB")
-  _ztmp=$(mktemp /tmp/hysteria-del.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
-  if jq --arg p "$del_pass" '.inbounds[0].users |= map(select(.auth_str != $p))' "$HYST_CONFIG" > "$_ztmp" 2>/dev/null; then
-    mv "$_ztmp" "$HYST_CONFIG"
-    _dtmp=$(mktemp /tmp/hysteria-del.XXXXXX.txt) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
-    awk -v id="$del_id" 'NR != id' "$HYST_USER_DB" > "$_dtmp" && mv "$_dtmp" "$HYST_USER_DB"
-    chmod 600 "$HYST_USER_DB" 2>/dev/null || true
-    systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria.${NC}"
-    echo -e "${GREEN}✔ Usuario Hysteria eliminado.${NC}"
+  hextunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  _ztmp=$(mktemp "${HYST_CONFIG}.XXXXXX.json") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if jq --arg p "$del_pass" '.inbounds[0].users |= map(select(.auth_str != $p))' "$HYST_CONFIG" > "$_ztmp" 2>/dev/null && atomic_install_json "$_ztmp" "$HYST_CONFIG"; then
+    if atomic_remove_db_line "$HYST_USER_DB" "$del_id"; then
+      hysteria_limit_del "$del_pass"
+      systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria; el usuario quedó eliminado de la configuración pero el servicio no lo ha aplicado.${NC}"
+      echo -e "${GREEN}✔ Usuario Hysteria eliminado.${NC}"
+    else
+      cp -p "$HYST_CONFIG.backup" "$HYST_CONFIG" 2>/dev/null || true
+      echo -e "${RED}Error: no se pudo actualizar la base de usuarios de Hysteria; se restauró la configuración anterior.${NC}"
+    fi
   else
     rm -f "$_ztmp"
-    echo -e "${RED}Error: no se pudo actualizar la configuración de Hysteria.${NC}"
+    echo -e "${RED}Error: no se pudo actualizar la configuración de Hysteria (se conserva la anterior).${NC}"
   fi
   pause_return
 }
 
 extend_hysteria() {
-  local ext_id ext_pass ext_days current_exp base new_exp total _dtmp
+  local ext_id ext_pass ext_days current_exp base new_exp total _snap
   [[ -s "$HYST_USER_DB" ]] || { echo -e "${RED}No hay usuarios Hysteria.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Contraseña: " $1 " | Exp: " $3}' "$HYST_USER_DB"
   read -rp " ID a extender: " ext_id
@@ -2163,13 +2594,13 @@ extend_hysteria() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  _dtmp=$(mktemp /tmp/hysteria-ext.XXXXXX.txt) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
-  if awk -v id="$ext_id" -v e="$new_exp" 'NR==id{$3=e}1' "$HYST_USER_DB" > "$_dtmp" 2>/dev/null; then
-    mv "$_dtmp" "$HYST_USER_DB"
-    chmod 600 "$HYST_USER_DB" 2>/dev/null || true
+  hextunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_update_db_line_expiry "$HYST_USER_DB" "$ext_id" "$new_exp"; then
     echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
   else
-    rm -f "$_dtmp"
     echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
   fi
   pause_return
@@ -2199,9 +2630,20 @@ speed_hysteria() {
     read -rp " Ingresa Nueva Velocidad de Subida (Mbps): " new_up
     read -rp " Ingresa Nueva Velocidad de Bajada (Mbps): " new_down
     if [[ "$new_up" =~ ^[0-9]+$ ]] && [[ "$new_down" =~ ^[0-9]+$ ]]; then
-        jq ".inbounds[0].up_mbps = $new_up | .inbounds[0].down_mbps = $new_down" "$HYST_CONFIG" > /tmp/h.json && mv /tmp/h.json "$HYST_CONFIG"
-        systemctl restart hysteria-server
-        echo -e "\n${GREEN}✔ ¡Velocidades actualizadas exitosamente!${NC}"
+        if [[ "$new_up" == "$current_up" && "$new_down" == "$current_down" ]]; then
+            echo -e "\n${YELLOW}Sin cambios: las velocidades ya son esas.${NC}"
+        else
+            hextunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
+            trap 'hextunnel_lock_release' RETURN
+            _htmp=$(mktemp "${HYST_CONFIG}.XXXXXX.json") || { echo -e "\n${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+            if jq ".inbounds[0].up_mbps = $new_up | .inbounds[0].down_mbps = $new_down" "$HYST_CONFIG" > "$_htmp" 2>/dev/null && atomic_install_json "$_htmp" "$HYST_CONFIG"; then
+                systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria.${NC}"
+                echo -e "\n${GREEN}✔ ¡Velocidades actualizadas exitosamente!${NC}"
+            else
+                rm -f "$_htmp"
+                echo -e "\n${RED}Error: no se pudo actualizar la configuración de Hysteria (se conserva la anterior).${NC}"
+            fi
+        fi
     else echo -e "\n${RED}Entrada inválida. Solo números.${NC}"; fi
     pause_return
 }
@@ -2215,9 +2657,20 @@ change_obfs_hysteria() {
     echo -e " Obfs Actual: ${YELLOW}${current_obfs}${NC}\n"
     read -rp " Ingresa Nuevo Obfs: " new_obfs
     if [ -n "$new_obfs" ]; then
-        jq ".inbounds[0].obfs = \"$new_obfs\"" "$HYST_CONFIG" > /tmp/h.json && mv /tmp/h.json "$HYST_CONFIG"
-        systemctl restart hysteria-server
-        echo -e "\n${GREEN}✔ ¡Obfs actualizado exitosamente a: $new_obfs!${NC}"
+        if [[ "$new_obfs" == "$current_obfs" ]]; then
+            echo -e "\n${YELLOW}Sin cambios: el obfs ya es ese.${NC}"
+        else
+            hextunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
+            trap 'hextunnel_lock_release' RETURN
+            _htmp=$(mktemp "${HYST_CONFIG}.XXXXXX.json") || { echo -e "\n${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+            if jq --arg o "$new_obfs" '.inbounds[0].obfs = $o' "$HYST_CONFIG" > "$_htmp" 2>/dev/null && atomic_install_json "$_htmp" "$HYST_CONFIG"; then
+                systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria.${NC}"
+                echo -e "\n${GREEN}✔ ¡Obfs actualizado exitosamente a: $new_obfs!${NC}"
+            else
+                rm -f "$_htmp"
+                echo -e "\n${RED}Error: no se pudo actualizar la configuración de Hysteria (se conserva la anterior).${NC}"
+            fi
+        fi
     else echo -e "\n${RED}Acción cancelada.${NC}"; fi
     pause_return
 }
@@ -2243,6 +2696,8 @@ add_hysteria2() {
     fi
     read -rp " Validez (Días): " days
     [[ "$days" =~ ^[0-9]+$ ]] && [ "$days" -gt 0 ] || { echo -e "\n${RED}Validez inválida.${NC}"; pause_return; return; }
+    if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "\n${RED}Límite inválido.${NC}"; pause_return; return; fi
+    _h2_limit="$PROMPT_CONN_LIMIT"
 
     read -rp " ¿Usar un token/UUID personalizado (ej. el mismo que ya usas en V2Ray)? (y/N): " custom_token_prompt
     if [[ "$custom_token_prompt" =~ ^[Yy]$ ]]; then
@@ -2250,6 +2705,7 @@ add_hysteria2() {
         if [[ -z "$token" ]] || [[ "$token" =~ [[:space:]] ]]; then
             echo -e "\n${RED}Token inválido: no puede estar vacío ni contener espacios.${NC}"; pause_return; return
         fi
+        if ! confirm_secret "$token" "el token"; then pause_return; return; fi
         if awk -v t="$token" '$2 == t {found=1} END {exit !found}' "$HYST2_USER_DB" 2>/dev/null; then
             echo -e "\n${RED}Ese token ya está en uso por otro usuario de Hysteria 2.${NC}"; pause_return; return
         fi
@@ -2258,8 +2714,14 @@ add_hysteria2() {
     fi
 
     exp=$(date -d "+${days} days" +%Y-%m-%d)
-    printf '%s %s %s\n' "$user" "$token" "$exp" >> "$HYST2_USER_DB"
-    chmod 600 "$HYST2_USER_DB"
+    hextunnel_lock_acquire /run/lock/hysteria2-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de Hysteria 2.${NC}"; pause_return; return; }
+    trap 'hextunnel_lock_release' RETURN
+    _h2_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+    echo -e "Respaldo previo: ${_h2_snap} (restaurar: tar -xzf ${_h2_snap} -C /)"
+    if ! atomic_append_db "$HYST2_USER_DB" "$user $token $exp"; then
+        echo -e "\n${RED}Error: no se pudo guardar la cuenta Hysteria 2.${NC}"; pause_return; return
+    fi
+    hysteria2_limit_set "$user" "$_h2_limit"
     echo -e "\n${GREEN}✔ Cuenta Hysteria 2 creada.${NC}\nUsuario: $user\nToken: $token\nExpira: $exp\n"
     print_hysteria2_link "$user" "$token"
     pause_return
@@ -2276,7 +2738,14 @@ del_hysteria2() {
     [[ "$id" =~ ^[0-9]+$ ]] || { echo -e "\n${RED}ID inválido.${NC}"; pause_return; return; }
     user=$(sed -n "${id}p" "$HYST2_USER_DB" | awk '{print $1}')
     [ -n "$user" ] || { echo -e "\n${RED}ID no encontrado.${NC}"; pause_return; return; }
-    sed -i "${id}d" "$HYST2_USER_DB"
+    hextunnel_lock_acquire /run/lock/hysteria2-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de Hysteria 2.${NC}"; pause_return; return; }
+    trap 'hextunnel_lock_release' RETURN
+    _h2_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+    echo -e "Respaldo previo: ${_h2_snap} (restaurar: tar -xzf ${_h2_snap} -C /)"
+    if ! atomic_remove_db_line "$HYST2_USER_DB" "$id"; then
+        echo -e "\n${RED}Error: no se pudo eliminar el usuario Hysteria 2.${NC}"; pause_return; return
+    fi
+    hysteria2_limit_del "$user"
     echo -e "\n${GREEN}✔ Usuario Hysteria 2 '$user' eliminado.${NC}"
     pause_return
 }
@@ -2297,7 +2766,13 @@ extend_hysteria2() {
     [[ "$days" =~ ^[0-9]+$ ]] && [ "$days" -gt 0 ] || { echo -e "\n${RED}Validez inválida.${NC}"; pause_return; return; }
     base="$old_exp"; [ "$old_exp" \< "$(date +%Y-%m-%d)" ] && base="$(date +%Y-%m-%d)"
     new_exp=$(date -d "$base +${days} days" +%Y-%m-%d)
-    sed -i "${id}s/.*/$user $token $new_exp/" "$HYST2_USER_DB"
+    hextunnel_lock_acquire /run/lock/hysteria2-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de Hysteria 2.${NC}"; pause_return; return; }
+    trap 'hextunnel_lock_release' RETURN
+    _h2_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+    echo -e "Respaldo previo: ${_h2_snap} (restaurar: tar -xzf ${_h2_snap} -C /)"
+    if ! atomic_update_db_line_expiry "$HYST2_USER_DB" "$id" "$new_exp"; then
+        echo -e "\n${RED}Error: no se pudo renovar el usuario Hysteria 2.${NC}"; pause_return; return
+    fi
     echo -e "\n${GREEN}✔ Usuario Hysteria 2 renovado hasta $new_exp.${NC}"
     pause_return
 }
@@ -2351,11 +2826,10 @@ add_xray() {
   fi
 
   read -rp " Validez (Días): " masa
-  exp=$(date -d "+${masa} days" +"%Y-%m-%d")
-
   read -rp " ¿Quieres usar un UUID personalizado? (y/N): " custom_uuid_prompt
   if [[ "$custom_uuid_prompt" =~ ^[Yy]$ ]]; then
     read -rp " Ingresa el UUID personalizado: " uuid
+    if ! confirm_secret "$uuid" "el UUID"; then pause_return; return 1; fi
   else
     uuid=$(cat /proc/sys/kernel/random/uuid)
   fi
@@ -2368,7 +2842,15 @@ add_xray() {
     if ! [[ "$uuid" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then echo -e "${RED}Error: UUID personalizado inválido.${NC}"; pause_return; return 1; fi
     if grep -qF -- "$uuid" /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt 2>/dev/null; then echo -e "${RED}Error: UUID ya en uso.${NC}"; pause_return; return 1; fi
   fi
-  _xray_tmp="$(mktemp /tmp/xray-add.XXXXXX.json)" || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return 1; }
+  exp=$(date -d "+${masa} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return 1; }
+  if ! prompt_conn_limit "Límite de conexiones vistas en 15 min" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return 1; fi
+  _xray_limit="$PROMPT_CONN_LIMIT"
+  hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray (otro proceso la está usando).${NC}"; pause_return; return 1; }
+  trap 'hextunnel_lock_release' RETURN
+  _xray_snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return 1; }
+  echo -e "Respaldo previo: ${_xray_snap} (restaurar: tar -xzf ${_xray_snap} -C /)"
+  _xray_tmp="$(mktemp /etc/xray/.xray-add.XXXXXX.json)" || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return 1; }
+  _xray_changed=0
   pass="$(openssl rand -hex 12 2>/dev/null || head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   
   VLESS_TAGS='["vless-tls-dispatcher","vless-tcp-http","vless-plain-public","vless-ws","vless-xhttp","vless-httpupgrade","vless-grpc"]'
@@ -2376,10 +2858,20 @@ add_xray() {
   TROJAN_TAGS='["trojan-ws"]'
 
   if [ "$prot" == "1" ]; then
-    jq --arg uuid "$uuid" --arg user "$user" --argjson tags "$VLESS_TAGS" \
+    if jq --arg uuid "$uuid" --arg user "$user" --argjson tags "$VLESS_TAGS" \
       '(.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) += [{"id": $uuid, "email": $user}]' \
-      /etc/xray/config.json > "$_xray_tmp" && /usr/local/bin/xray run -test -config "$_xray_tmp" >/dev/null 2>&1 && mv "$_xray_tmp" /etc/xray/config.json || { echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json.${NC}"; rm -f "$_xray_tmp"; return 1; }
-    echo "$user $uuid $exp" >> /etc/xray/vless.txt
+      /etc/xray/config.json > "$_xray_tmp" 2>/dev/null && atomic_install_json "$_xray_tmp" /etc/xray/config.json 1; then
+      if atomic_append_db /etc/xray/vless.txt "$user $uuid $exp"; then
+        xray_limit_set "$user" "$_xray_limit"
+        _xray_changed=1
+      else
+        cp -p /etc/xray/config.json.backup /etc/xray/config.json 2>/dev/null || true
+        echo -e "${RED}Error: no se pudo actualizar /etc/xray/vless.txt; se restauró la configuración anterior.${NC}"; return 1
+      fi
+    else
+      rm -f "$_xray_tmp"
+      echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"; return 1
+    fi
     
     clear
     echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
@@ -2400,10 +2892,20 @@ add_xray() {
     echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
   
   elif [ "$prot" == "2" ]; then
-    jq --arg uuid "$uuid" --arg user "$user" --argjson tags "$VMESS_TAGS" \
+    if jq --arg uuid "$uuid" --arg user "$user" --argjson tags "$VMESS_TAGS" \
       '(.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) += [{"id": $uuid, "alterId": 0, "email": $user}]' \
-      /etc/xray/config.json > "$_xray_tmp" && /usr/local/bin/xray run -test -config "$_xray_tmp" >/dev/null 2>&1 && mv "$_xray_tmp" /etc/xray/config.json || { echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json.${NC}"; rm -f "$_xray_tmp"; return 1; }
-    echo "$user $uuid $exp" >> /etc/xray/vmess.txt
+      /etc/xray/config.json > "$_xray_tmp" 2>/dev/null && atomic_install_json "$_xray_tmp" /etc/xray/config.json 1; then
+      if atomic_append_db /etc/xray/vmess.txt "$user $uuid $exp"; then
+        xray_limit_set "$user" "$_xray_limit"
+        _xray_changed=1
+      else
+        cp -p /etc/xray/config.json.backup /etc/xray/config.json 2>/dev/null || true
+        echo -e "${RED}Error: no se pudo actualizar /etc/xray/vmess.txt; se restauró la configuración anterior.${NC}"; return 1
+      fi
+    else
+      rm -f "$_xray_tmp"
+      echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"; return 1
+    fi
     
     clear
     echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
@@ -2431,10 +2933,20 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
     echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
   
   elif [ "$prot" == "3" ]; then
-    jq --arg pass "$pass" --arg user "$user" --argjson tags "$TROJAN_TAGS" \
+    if jq --arg pass "$pass" --arg user "$user" --argjson tags "$TROJAN_TAGS" \
       '(.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) += [{"password": $pass, "email": $user}]' \
-      /etc/xray/config.json > "$_xray_tmp" && /usr/local/bin/xray run -test -config "$_xray_tmp" >/dev/null 2>&1 && mv "$_xray_tmp" /etc/xray/config.json || { echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json.${NC}"; rm -f "$_xray_tmp"; return 1; }
-    echo "$user $pass $exp" >> /etc/xray/trojan.txt
+      /etc/xray/config.json > "$_xray_tmp" 2>/dev/null && atomic_install_json "$_xray_tmp" /etc/xray/config.json 1; then
+      if atomic_append_db /etc/xray/trojan.txt "$user $pass $exp"; then
+        xray_limit_set "$user" "$_xray_limit"
+        _xray_changed=1
+      else
+        cp -p /etc/xray/config.json.backup /etc/xray/config.json 2>/dev/null || true
+        echo -e "${RED}Error: no se pudo actualizar /etc/xray/trojan.txt; se restauró la configuración anterior.${NC}"; return 1
+      fi
+    else
+      rm -f "$_xray_tmp"
+      echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"; return 1
+    fi
     
     clear
     echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
@@ -2445,16 +2957,26 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
     echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
 
   elif [ "$prot" == "4" ]; then
-    jq --arg uuid "$uuid" --arg pass "$pass" --arg user "$user" \
+    if jq --arg uuid "$uuid" --arg pass "$pass" --arg user "$user" \
       --argjson vtags "$VLESS_TAGS" --argjson mtags "$VMESS_TAGS" --argjson ttags "$TROJAN_TAGS" \
       '(.inbounds[] | select(.tag as $t | $vtags | index($t)) | .settings.clients) += [{"id": $uuid, "email": $user}]
        | (.inbounds[] | select(.tag as $t | $mtags | index($t)) | .settings.clients) += [{"id": $uuid, "alterId": 0, "email": $user}]
        | (.inbounds[] | select(.tag as $t | $ttags | index($t)) | .settings.clients) += [{"password": $pass, "email": $user}]' \
-      /etc/xray/config.json > "$_xray_tmp" && /usr/local/bin/xray run -test -config "$_xray_tmp" >/dev/null 2>&1 && mv "$_xray_tmp" /etc/xray/config.json || { echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json.${NC}"; rm -f "$_xray_tmp"; return 1; }
-    
-    echo "$user $uuid $exp" >> /etc/xray/vless.txt
-    echo "$user $uuid $exp" >> /etc/xray/vmess.txt
-    echo "$user $pass $exp" >> /etc/xray/trojan.txt
+      /etc/xray/config.json > "$_xray_tmp" 2>/dev/null && atomic_install_json "$_xray_tmp" /etc/xray/config.json 1; then
+      if atomic_append_db /etc/xray/vless.txt "$user $uuid $exp" && atomic_append_db /etc/xray/vmess.txt "$user $uuid $exp" && atomic_append_db /etc/xray/trojan.txt "$user $pass $exp"; then
+        xray_limit_set "$user" "$_xray_limit"
+        _xray_changed=1
+      else
+        atomic_remove_db_user /etc/xray/vless.txt "$user" 2>/dev/null || true
+        atomic_remove_db_user /etc/xray/vmess.txt "$user" 2>/dev/null || true
+        atomic_remove_db_user /etc/xray/trojan.txt "$user" 2>/dev/null || true
+        cp -p /etc/xray/config.json.backup /etc/xray/config.json 2>/dev/null || true
+        echo -e "${RED}Error: no se pudieron actualizar los registros de Xray; se restauró la configuración anterior.${NC}"; return 1
+      fi
+    else
+      rm -f "$_xray_tmp"
+      echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"; return 1
+    fi
 
     clear
     echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
@@ -2497,7 +3019,9 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
     echo -e "\n${YELLOW}[ TROJAN TLS (443) ]${NC}\ntrojan://${pass}@${DOMAIN}:443?type=ws&security=tls&path=%2Ftrojan&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}"
     echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
   fi
-  systemctl restart xray 2>/dev/null || echo -e "${YELLOW}Advertencia: xray no se reinició.${NC}"
+  if (( _xray_changed == 1 )); then
+    xray_service_restart || true
+  fi
   pause_return
 }
 
@@ -2530,7 +3054,7 @@ list_xray() {
   fi
 }
 del_xray() {
-  local user proto f _xtmp _dtmp found
+  local user proto f _xtmp found _snap _xchanged
   list_xray
   read -rp " Nombre de usuario a eliminar: " user
   if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return; fi
@@ -2541,35 +3065,47 @@ del_xray() {
   done
   if [[ -f /etc/xray/config.json ]] && grep -qF "\"email\": \"$user\"" /etc/xray/config.json 2>/dev/null; then found=1; fi
   if (( found == 0 )); then echo -e "${RED}Usuario no encontrado.${NC}"; pause_return; return; fi
-  _xtmp=$(mktemp /tmp/xray-del.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
-  if [[ -f /etc/xray/config.json ]]; then
+  hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  _xtmp=$(mktemp /etc/xray/.xray-del.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  _xchanged=0
+  if [[ -f /etc/xray/config.json ]] && grep -qF "\"email\": \"$user\"" /etc/xray/config.json 2>/dev/null; then
     if jq --arg u "$user" '.inbounds |= map(if .settings.clients then .settings.clients |= map(select(.email != $u)) else . end)' /etc/xray/config.json > "$_xtmp" 2>/dev/null \
-      && /usr/local/bin/xray run -test -config "$_xtmp" >/dev/null 2>&1; then
-      mv "$_xtmp" /etc/xray/config.json
+      && atomic_install_json "$_xtmp" /etc/xray/config.json 1; then
+      _xchanged=1
     else
       rm -f "$_xtmp"
-      echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json.${NC}"
+      echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"
       pause_return; return
     fi
+  else
+    rm -f "$_xtmp"
   fi
   for proto in vless vmess trojan; do
     f="/etc/xray/${proto}.txt"
     [[ -f "$f" ]] || continue
-    _dtmp=$(mktemp /tmp/xray-del.XXXXXX.txt) || continue
-    awk -v u="$user" '$1 != u' "$f" > "$_dtmp" 2>/dev/null && mv "$_dtmp" "$f"
-    chmod 600 "$f" 2>/dev/null || true
+    atomic_remove_db_user "$f" "$user" || echo -e "${YELLOW}Advertencia: no se pudo actualizar $f.${NC}"
   done
-  systemctl restart xray 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar xray.${NC}"
+  xray_limit_del "$user"
+  if (( _xchanged == 1 )); then
+    xray_service_restart || true
+  fi
   echo -e "${GREEN}✔ Usuario '$user' eliminado de Xray.${NC}"
   pause_return
 }
 
 renew_xray() {
-  local user days current_exp new_exp base found f _tmp proto
+  local user days current_exp new_exp base found f proto _snap
   read -rp " Nombre de usuario: " user
   if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return; fi
   read -rp " Días a Agregar: " days
   if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
   found=0
   for proto in vless vmess trojan; do
     f="/etc/xray/${proto}.txt"
@@ -2580,15 +3116,7 @@ renew_xray() {
     base="$(date +%Y-%m-%d)"
     if [[ "$current_exp" > "$base" ]]; then base="$current_exp"; fi
     new_exp=$(date -d "$base + $days days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-    _tmp=$(mktemp /tmp/xray-renew.XXXXXX.txt) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
-    if awk -v u="$user" -v e="$new_exp" '$1==u{$3=e}1' "$f" > "$_tmp" 2>/dev/null; then
-      mv "$_tmp" "$f"
-      chmod 600 "$f" 2>/dev/null || true
-    else
-      rm -f "$_tmp"
-      echo -e "${RED}Error: no se pudo renovar en $f.${NC}"
-      pause_return; return
-    fi
+    atomic_update_db_user_expiry "$f" "$user" "$new_exp" || { echo -e "${RED}Error: no se pudo renovar en $f.${NC}"; pause_return; return; }
   done
   if (( found == 0 )); then echo -e "${RED}Usuario no encontrado.${NC}"; pause_return; return; fi
   echo -e "\n${GREEN}✔ Usuario '$user' renovado exitosamente.${NC}\nNueva Expiración: $new_exp"
@@ -2679,7 +3207,7 @@ select_user() {
 }
 
 create_user() {
-  local user pass pass2 days conn_limit exp ua_err cp_err IP CURRENT_NS
+  local user pass pass2 days conn_limit exp ua_err cp_err IP CURRENT_NS _snap
   while true; do
     read -rp " Nombre de usuario (00 para cancelar): " user
     user="$(printf '%s' "$user" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
@@ -2699,13 +3227,13 @@ create_user() {
     break
   done
   while true; do
-    read -rsp "  Contraseña: " pass; echo
+    read -rp "  Contraseña: " pass; echo
     [[ "$pass" == "00" ]] && return
     pass="$(printf '%s' "$pass" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
     if [[ -z "$pass" ]]; then echo -e "${RED}  Error: La contraseña no puede estar vacía.${NC}\n"; continue; fi
     if (( ${#pass} < 4 || ${#pass} > 64 )); then echo -e "${RED}  Error: La contraseña debe tener entre 4 y 64 caracteres.${NC}\n"; continue; fi
     if [[ "$pass" =~ [[:space:]:@] ]]; then echo -e "${RED}  Error: La contraseña no puede contener espacios, ':' ni '@'.${NC}\n"; continue; fi
-    read -rsp "  Confirmar contraseña: " pass2; echo
+    read -rp "  Confirmar contraseña: " pass2; echo
     if [[ "$pass" != "$pass2" ]]; then echo -e "${RED}  Error: Las contraseñas no coinciden.${NC}\n"; continue; fi
     break
   done
@@ -2720,6 +3248,8 @@ create_user() {
   conn_limit="$(printf '%s' "$conn_limit" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
   [[ -z "$conn_limit" ]] && conn_limit=1
   if ! [[ "$conn_limit" =~ ^[0-9]+$ ]]; then echo -e "${RED}  Error: Límite inválido.${NC}"; return 1; fi
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}  Error: no se pudo crear el respaldo previo; no se crea la cuenta.${NC}"; return 1; }
+  echo -e "  Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   ua_err=$(useradd -s /bin/false -M -e "$exp" "$user" 2>&1 1>/dev/null) || {
     echo -e "${RED}  Error al crear el usuario: $ua_err${NC}"
     echo "$(date '+%Y-%m-%d %H:%M:%S') create_user user=$user err=$ua_err" >> /var/log/deekayvpn-menu-errors.log 2>/dev/null || true
@@ -2745,7 +3275,7 @@ create_user() {
 }
 
 delete_user() {
-  local typed=""
+  local typed="" _snap=""
   if ! select_user "DELETE SSH USER"; then pause_return; return; fi
   if is_protected_user "$SELECTED_USER"; then
     echo -e "${RED}No se puede eliminar la cuenta de acceso al servidor ($SELECTED_USER).${NC}"
@@ -2757,6 +3287,8 @@ delete_user() {
     echo -e "${RED}El nombre no coincide. Eliminación cancelada.${NC}"
     pause_return; return
   fi
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se elimina nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   pkill -u "$SELECTED_USER" 2>/dev/null || true
   if userdel -r -f "$SELECTED_USER" 2>/dev/null || userdel -f "$SELECTED_USER" 2>/dev/null; then
     ssh_registry_del "$SELECTED_USER"
@@ -2769,7 +3301,7 @@ delete_user() {
 }
 
 extend_user() {
-  local days current current_iso base new_exp
+  local days current current_iso base new_exp _snap
   if ! select_user "EXTEND SSH USER"; then pause_return; return; fi
   if is_protected_user "$SELECTED_USER"; then
     echo -e "${RED}No se puede extender la cuenta de acceso al servidor ($SELECTED_USER).${NC}"
@@ -2785,6 +3317,8 @@ extend_user() {
   fi
   new_exp=$(date -d "$base +$days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
   if [[ "$new_exp" < "$(date +%Y-%m-%d)" ]]; then echo -e "${RED}Error: la nueva expiración quedó en el pasado.${NC}"; pause_return; return; fi
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if chage -E "$new_exp" "$SELECTED_USER" 2>/dev/null; then
     echo -e "\n${GREEN}✔ ¡Éxito! Cuenta extendida.${NC}\nNueva Expiración: $new_exp"
   else
@@ -2794,9 +3328,38 @@ extend_user() {
 }
 
 # --- Monitor ---
+_proto_monitor_table() {
+  # _proto_monitor_table <título> <db> <tsv> <servicio> <nota>
+  # Tabla por cuenta para protocolos SIN sesiones en vivo: muestra
+  # USUARIO | EXPIRA | LÍMITE | EN LÍNEA ("—") y la nota honesta.
+  local title="$1" db="$2" tsv="$3" svc="$4" note="$5"
+  local svc_state total vigentes total_max has_unlimited u _sec exp max
+  total=0; vigentes=0; total_max=0; has_unlimited=0
+  echo -e "${YELLOW}${title}${NC}"
+  if systemctl is-active --quiet "$svc" 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
+  if [[ -f "$db" ]]; then
+    total=$(wc -l < "$db" 2>/dev/null || echo 0)
+    vigentes=$(awk -v d="$(date +%Y-%m-%d)" '$3 >= d {c++} END {print c+0}' "$db" 2>/dev/null || echo 0)
+  fi
+  echo "  Servicio: $svc_state | Cuentas registradas: $total (vigentes: $vigentes)"
+  printf '  %-20s %-12s %-10s %s\n' "USUARIO" "EXPIRA" "LÍMITE" "EN LÍNEA"
+  echo "  ------------------------------------------------"
+  if [[ -s "$db" ]]; then
+    while read -r u _sec exp; do
+      [[ -z "$u" ]] && continue
+      max=$(proto_limit_get "$tsv" "$u")
+      if [[ -z "$max" ]]; then max="sin límite"; has_unlimited=1; else total_max=$((total_max + max)); fi
+      printf '  %-20s %-12s %-10s %s\n' "$u" "${exp:-?}" "$max" "—"
+    done < "$db"
+  fi
+  echo "  ------------------------------------------------"
+  echo -e "  Máximo total: ${YELLOW}${total_max}${NC} (suma de los máximos por cuenta)"
+  (( has_unlimited == 1 )) && echo -e "  ${YELLOW}Nota: hay cuentas sin límite; no se cuentan en el máximo total.${NC}"
+  echo "  Sesiones en vivo: no se monitorea (${note})."
+}
 online_users() {
-  local u online max total_online total_max has_unlimited cutoff
-  local h1_total h1_active h2_total h2_active zv_total zv_active svc_state
+  local u online max total_online total_max has_unlimited
+  local svc_state _xu _xn _xm _xuuid _xexp _xray_total_seen _xray_total_max _xray_has_unlimited _xray_counts_tmp _f
   total_online=0
   total_max=0
   has_unlimited=0
@@ -2826,60 +3389,75 @@ online_users() {
   (( has_unlimited == 1 )) && echo -e "  ${YELLOW}Nota: hay cuentas sin límite; no se cuentan en el máximo total.${NC}"
   echo ""
   echo -e "${YELLOW}XRAY — vistos recientemente (últimos 15 min, solo lectura)${NC}"
+  printf '  %-20s %-9s %s\n' "USUARIO" "EN LÍNEA" "MÁXIMO"
+  echo "  ------------------------------------------------"
+  _xray_total_seen=0; _xray_total_max=0; _xray_has_unlimited=0
   if [[ -f /var/log/xray/access.log ]]; then
-    cutoff=$(date -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')
-    tail -n 20000 /var/log/xray/access.log 2>/dev/null | awk -v cutoff="$cutoff" '
-      $1 >= cutoff && /accepted/ {
-        email=""
-        for (i=NF; i>=1; i--) { if ($i ~ /^\[.*\]$/) { email=$i; break } }
-        if (email != "") { gsub(/[\[\]]/, "", email); count[email]++ }
-      }
-      END { for (e in count) print "  " e " — " count[e] " conexion(es)" }
-    ' | sort
+    _xray_counts_tmp=$(mktemp /tmp/xray-monitor.XXXXXX) || _xray_counts_tmp=""
+    if [[ -n "$_xray_counts_tmp" ]]; then
+      xray_recent_counts > "$_xray_counts_tmp" 2>/dev/null || true
+      declare -A _xray_all_users=() _xray_seen_map=()
+      while IFS=$'\t' read -r _xu _xn; do
+        [[ -n "$_xu" ]] || continue
+        _xray_seen_map["$_xu"]="${_xn:-0}"
+        _xray_all_users["$_xu"]=1
+      done < "$_xray_counts_tmp"
+      for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt; do
+        [[ -f "$_f" ]] || continue
+        while read -r _xu _xuuid _xexp; do
+          [[ -n "$_xu" ]] || continue
+          _xray_all_users["$_xu"]=1
+        done < "$_f"
+      done
+      for _xu in $(printf '%s\n' "${!_xray_all_users[@]}" | sort); do
+        [[ -n "$_xu" ]] || continue
+        _xn="${_xray_seen_map[$_xu]:-0}"
+        _xm=$(xray_limit_get "$_xu")
+        if [[ -z "$_xm" ]]; then _xm="sin límite"; _xray_has_unlimited=1; else _xray_total_max=$((_xray_total_max + _xm)); fi
+        _xray_total_seen=$((_xray_total_seen + _xn))
+        if (( _xn > 0 )); then
+          if [[ "$_xm" != "sin límite" ]] && (( _xn > _xm )); then
+            printf '  %-20s %-9s %s %s\n' "$_xu" "$_xn" "$_xm" "${RED}(Multi-Login)${NC}"
+          elif [[ "$_xm" != "sin límite" ]] && (( _xn == _xm )); then
+            printf '  %-20s %-9s %s %s\n' "$_xu" "$_xn" "$_xm" "${YELLOW}(al límite)${NC}"
+          else
+            printf '  %-20s %-9s %s\n' "$_xu" "$_xn" "$_xm"
+          fi
+        fi
+      done
+      unset _xray_all_users _xray_seen_map
+      rm -f "$_xray_counts_tmp"
+    fi
+    echo "  ------------------------------------------------"
+    echo -e "  Total vistos: ${YELLOW}${_xray_total_seen}${NC} (conexiones en 15 min)"
+    echo -e "  Máximo total: ${YELLOW}${_xray_total_max}${NC} (suma de los máximos por cuenta)"
+    (( _xray_has_unlimited == 1 )) && echo -e "  ${YELLOW}Nota: hay cuentas sin límite; no se cuentan en el máximo total.${NC}"
     echo "  (fuente: /var/log/xray/access.log; una línea es una conexión vista, no una sesión garantizada)"
+    echo "  (Xray no permite expulsar sesiones: el exceso solo se marca aquí y en syslog; para revocar una cuenta, Gestión Xray → Eliminar Cuenta)"
   else
     echo "  Log de acceso de Xray no encontrado."
   fi
   echo ""
-  echo -e "${YELLOW}HYSTERIA v1${NC}"
-  if systemctl is-active --quiet hysteria-server 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
-  h1_total=0; h1_active=0
-  if [[ -f "$HYST_USER_DB" ]]; then
-    h1_total=$(wc -l < "$HYST_USER_DB" 2>/dev/null || echo 0)
-    h1_active=$(awk -v d="$(date +%Y-%m-%d)" '$3 >= d {c++} END {print c+0}' "$HYST_USER_DB" 2>/dev/null || echo 0)
-  fi
-  echo "  Servicio: $svc_state | Cuentas registradas: $h1_total (vigentes: $h1_active)"
-  echo "  Sesiones en vivo: no se monitorea (Hysteria v1 no expone sesiones en vivo)."
+  _proto_monitor_table "HYSTERIA v1" "$HYST_USER_DB" "$HYST_LIMIT_TSV" "hysteria-server" "sing-box no expone sesiones por usuario"
   echo ""
-  echo -e "${YELLOW}HYSTERIA 2${NC}"
-  if systemctl is-active --quiet hysteria2-server 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
-  h2_total=0; h2_active=0
-  if [[ -f "$HYST2_USER_DB" ]]; then
-    h2_total=$(wc -l < "$HYST2_USER_DB" 2>/dev/null || echo 0)
-    h2_active=$(awk -v d="$(date +%Y-%m-%d)" '$3 >= d {c++} END {print c+0}' "$HYST2_USER_DB" 2>/dev/null || echo 0)
-  fi
-  echo "  Servicio: $svc_state | Cuentas registradas: $h2_total (vigentes: $h2_active)"
-  echo "  Sesiones en vivo: no se monitorea (Hysteria 2 no expone sesiones en vivo)."
+  _proto_monitor_table "HYSTERIA 2" "$HYST2_USER_DB" "$HYST2_LIMIT_TSV" "hysteria2-server" "Hysteria 2 no expone sesiones por usuario (trafficStats no está configurado)"
   echo ""
-  echo -e "${YELLOW}ZIVPN${NC}"
-  if systemctl is-active --quiet zivpn.service 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
-  zv_total=0; zv_active=0
-  if [[ -f "$ZIVPN_USER_DB" ]]; then
-    zv_total=$(wc -l < "$ZIVPN_USER_DB" 2>/dev/null || echo 0)
-    zv_active=$(awk -v d="$(date +%Y-%m-%d)" '$3 >= d {c++} END {print c+0}' "$ZIVPN_USER_DB" 2>/dev/null || echo 0)
-  fi
-  echo "  Servicio: $svc_state | Cuentas registradas: $zv_total (vigentes: $zv_active)"
-  echo "  Sesiones en vivo: no se monitorea (ZiVPN no expone sesiones en vivo)."
+  _proto_monitor_table "ZIVPN" "$ZIVPN_USER_DB" "$ZIVPN_LIMIT_TSV" "zivpn.service" "ZiVPN no expone sesiones por usuario"
   echo ""
   echo -e "${YELLOW}SLOWDNS${NC}"
   if systemctl is-active --quiet server-sldns 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
   echo "  Servicio: $svc_state"
-  echo "  Sesiones en vivo: no se monitorea (SlowDNS no expone sesiones por cliente)."
+  echo "  Sesiones en vivo: no se monitorea (SlowDNS no tiene cuentas por cliente)."
   echo ""
   echo -e "${YELLOW}UDP CUSTOM${NC}"
   if systemctl is-active --quiet udp-custom 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
   echo "  Servicio: $svc_state"
-  echo "  Sesiones en vivo: no se monitorea (UDP Custom no expone sesiones por cliente)."
+  echo "  Sesiones en vivo: no se monitorea (UDP Custom no tiene cuentas por cliente)."
+  echo ""
+  echo -e "${YELLOW}SLIPSTREAM${NC}"
+  if systemctl is-active --quiet slipstream 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
+  echo "  Servicio: $svc_state | Dominio: ${SLIPSTREAM_DOMAIN:-No configurado}"
+  echo "  Sesiones en vivo: no se monitorea (SlipStream no tiene cuentas; es un túnel DNS sin autenticación por usuario)."
   pause_return
 }
 
@@ -2926,26 +3504,15 @@ service_control_menu() {
 
 # --- Backup & Restore ---
 backup_snapshot() {
-  local out="/root/hextunnel_backup_$(date +%Y%m%d%H%M%S).tar.gz"
-  local -a dirs=()
-  local d
+  local out=""
   echo -e "\nCreando respaldo..."
-  for d in /etc/ssh /etc/stunnel /etc/squid /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/deekayvpn /etc/systemd/system/ws-proxy@.service /etc/xray; do
-    [[ -e "$d" ]] && dirs+=("$d")
-  done
-  if tar -czf "$out" "${dirs[@]}" 2>/dev/null; then
-    if tar -tzf "$out" >/dev/null 2>&1; then
-      echo -e "\n${GREEN}✔ ¡Respaldo creado exitosamente!${NC}\nUbicación: ${YELLOW}$out${NC}"
-    else
-      rm -f "$out"
-      echo -e "${RED}Error: el respaldo se creó pero no pasa la verificación.${NC}"
-      return 1
-    fi
-  else
-    rm -f "$out"
+  out=$(backup_snapshot_quiet) || {
     echo -e "${RED}Error: no se pudo crear el respaldo.${NC}"
+    pause_return
     return 1
-  fi
+  }
+  echo -e "\n${GREEN}✔ ¡Respaldo creado exitosamente!${NC}\nUbicación: ${YELLOW}$out${NC}"
+  echo -e "Restaurar con: ${YELLOW}tar -xzf $out -C /${NC} y luego reiniciar los servicios."
   pause_return
 }
 
@@ -3618,6 +4185,9 @@ EOF_RENEW
     chmod +x /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
     echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh" > /etc/cron.d/certbot-renew
 fi
+
+# INF-L9: enmascarar los secretos del log de instalación antes de terminar.
+mask_install_log
 
 # Finishing
 chown -R www-data:www-data /home/vps/public_html

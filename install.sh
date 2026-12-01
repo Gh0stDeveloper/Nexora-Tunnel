@@ -66,8 +66,97 @@ bootstrap_install_without_license() {
   exit $?
 }
 
+# MEN-H7: actualización autónoma para el instalador descargado solo (sin
+# lib/ al lado). Verifica el manifiesto firmado con la clave pública fijada
+# ANTES de descargar o ejecutar nada, descarga el artefacto "framework" del
+# manifiesto, comprueba su SHA-256 y las rutas del tar, y ejecuta el
+# install.sh del paquete verificado con "upgrade". No hay ninguna vía sin
+# firmar: sin manifiesto, firma, clave o framework válidos, se niega.
+bootstrap_validate_url() {
+  local url="$1"
+  [[ "$url" == https://* ]] && return 0
+  if [[ "${HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK:-0}" == 1 \
+    && "$url" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?/ ]]; then
+    return 0
+  fi
+  return 1
+}
+
+bootstrap_upgrade_from_manifest() {
+  local manifest_url="${HEXTUNNEL_UPGRADE_MANIFEST_URL:-${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Porno-OS/releases/latest/download/manifest.json}}"
+  local pubkey="${HEXTUNNEL_UPDATE_PUBLIC_KEY:-/etc/hextunnel/update-public.pem}"
+  local channel="${HEXTUNNEL_UPDATE_CHANNEL:-stable}"
+  local tmp manifest manifest_channel framework_url framework_sha version archive root
+  shift # quita "upgrade"; el resto son opciones que se pasan al install.sh verificado
+  bootstrap_require_root
+  bootstrap_install_dependencies
+  bootstrap_validate_url "$manifest_url" \
+    || bootstrap_error "La URL del manifiesto debe ser https (o http loopback con HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1)."
+  [[ -s "$pubkey" ]] \
+    || bootstrap_error "Falta la clave pública de actualización: $pubkey. Instálala (modo 600) o reinstala desde un paquete que la incluya en config/update-public.pem."
+  openssl pkey -pubin -in "$pubkey" -noout >/dev/null 2>&1 \
+    || bootstrap_error "La clave pública de actualización no es válida."
+  tmp="$(mktemp -d /tmp/hextunnel-upgrade-manifest.XXXXXX)"
+  trap 'rm -rf "${tmp:-}"' EXIT
+  manifest="$tmp/manifest.json"
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+    -o "$manifest" "$manifest_url" \
+    || bootstrap_error "No se pudo descargar el manifiesto de actualización."
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+    -o "$manifest.sig" "${manifest_url}.sig" \
+    || bootstrap_error "No se pudo descargar la firma del manifiesto."
+  [[ -s "$manifest" && -s "$manifest.sig" ]] \
+    || bootstrap_error "El manifiesto o su firma llegaron vacíos."
+  openssl dgst -sha256 -verify "$pubkey" \
+    -signature "$manifest.sig" "$manifest" >/dev/null \
+    || bootstrap_error "La firma del manifiesto de actualización no es válida."
+  jq -e '(.channel | type == "string") and (.components | type == "object")' "$manifest" >/dev/null \
+    || bootstrap_error "El manifiesto de actualización no tiene el formato esperado."
+  manifest_channel="$(jq -r '.channel' "$manifest")"
+  [[ "$manifest_channel" == "$channel" ]] \
+    || bootstrap_error "El manifiesto pertenece al canal $manifest_channel, no a $channel."
+  framework_url="$(jq -r '.components.framework.artifacts.all.url // empty' "$manifest")"
+  framework_sha="$(jq -r '.components.framework.artifacts.all.sha256 // empty' "$manifest")"
+  version="$(jq -r '.components.framework.version // empty' "$manifest")"
+  [[ -n "$framework_url" && "$framework_sha" =~ ^[0-9a-fA-F]{64}$ && -n "$version" ]] \
+    || bootstrap_error "El manifiesto firmado no incluye el artefacto del framework."
+  bootstrap_validate_url "$framework_url" \
+    || bootstrap_error "La URL del framework debe ser https (o http loopback con HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1)."
+  archive="$tmp/framework.tar.gz"
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 300 \
+    -o "$archive" "$framework_url" \
+    || bootstrap_error "No se pudo descargar el framework firmado."
+  printf '%s  %s\n' "${framework_sha,,}" "$archive" | sha256sum -c - >/dev/null \
+    || bootstrap_error "El SHA-256 del framework no coincide con el manifiesto firmado."
+  if tar -tzf "$archive" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+    bootstrap_error "El paquete del framework contiene rutas no seguras."
+  fi
+  mkdir -p "$tmp/package"
+  tar -xzf "$archive" -C "$tmp/package" \
+    || bootstrap_error "No se pudo extraer el paquete del framework."
+  root="$(find "$tmp/package" -mindepth 1 -maxdepth 1 -type d | head -n1)"
+  [[ -n "$root" && -f "$root/install.sh" && -f "$root/lib/common.sh" ]] \
+    || bootstrap_error "El paquete firmado del framework es inválido."
+  bash -n "$root/install.sh" \
+    || bootstrap_error "install.sh del framework no pasó la revisión de sintaxis."
+  export HEXTUNNEL_UPGRADE_EXPECTED_VERSION="$version"
+  export HEXTUNNEL_UPGRADE_MANIFEST_URL="$manifest_url"
+  # El directorio temporal queda bajo /tmp hasta la limpieza del sistema: el
+  # install.sh verificado vive dentro y no puede borrarse antes del exec.
+  trap - EXIT
+  exec bash "$root/install.sh" upgrade "$@"
+}
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P || true)"
 if [[ -z "$SCRIPT_DIR" || ! -f "$SCRIPT_DIR/lib/common.sh" ]]; then
+  # MEN-H7: el instalador descargado solo (artefacto "installer" del manifiesto
+  # firmado) no tiene lib/ al lado. Con "upgrade" nunca cae al bootstrap sin
+  # licencia: descarga y verifica el manifiesto firmado y el framework, y
+  # ejecuta el install.sh del paquete verificado. Sin manifiesto, firma,
+  # clave o artefacto válidos, falla cerrado sin instalar nada.
+  if [[ "${1:-}" == upgrade ]]; then
+    bootstrap_upgrade_from_manifest "$@"
+  fi
   bootstrap_install_without_license "$@"
 fi
 
@@ -87,6 +176,7 @@ usage() {
   cat <<'EOF'
 Uso:
   ./install.sh install [modulo ...] [opciones]
+  ./install.sh upgrade [opciones]
   ./install.sh uninstall <modulo|--all>
   ./install.sh doctor
   ./install.sh rollback [id]
@@ -181,6 +271,91 @@ EOF
   done
 }
 
+# MEN-H7: instala la clave pública del manifiesto firmado cuando el paquete
+# la trae (config/update-public.pem). Solo se instala si todavía no existe
+# una en el destino: una clave instalada nunca se sustituye en silencio (la
+# rotación es manual). Si el paquete trae una clave inválida, se niega.
+install_update_public_key_if_shipped() {
+  local shipped="$SCRIPT_DIR/config/update-public.pem"
+  local target="${HEXTUNNEL_UPDATE_PUBLIC_KEY:-/etc/hextunnel/update-public.pem}"
+  [[ -f "$shipped" ]] || {
+    log_debug "El paquete no incluye config/update-public.pem; se conserva la clave instalada."
+    return 0
+  }
+  openssl pkey -pubin -in "$shipped" -noout >/dev/null 2>&1 \
+    || die "config/update-public.pem no es una clave pública válida."
+  if [[ -f "$target" ]]; then
+    if cmp -s "$shipped" "$target"; then
+      log_debug "La clave pública de actualización ya está instalada."
+    else
+      log_warn "La clave pública de actualización instalada difiere de la del paquete; se conserva la instalada (rotación manual)."
+    fi
+    return 0
+  fi
+  install -d -m 700 "$(dirname "$target")"
+  install -m 600 "$shipped" "$target"
+  log_success "Clave pública de actualización instalada en $target."
+}
+
+# MEN-H7: verifica que la versión instalada coincide con la esperada del
+# manifiesto firmado (cuando el llamador la fijó en
+# HEXTUNNEL_UPGRADE_EXPECTED_VERSION). Se ejecuta ANTES del commit de la
+# transacción para que un desajuste haga rollback.
+upgrade_verify_installed_version() {
+  local expected="${HEXTUNNEL_UPGRADE_EXPECTED_VERSION:-}" installed="" reported=""
+  if [[ -z "$expected" ]]; then
+    log_debug "Sin versión esperada; no se compara la versión instalada."
+  else
+    [[ -s "$HEXTUNNEL_INSTALL_DIR/VERSION" ]] \
+      || die "No se encontró $HEXTUNNEL_INSTALL_DIR/VERSION tras la actualización."
+    installed="$(tr -d '\r\n' < "$HEXTUNNEL_INSTALL_DIR/VERSION")"
+    [[ "$installed" == "$expected" ]] \
+      || die "La versión instalada ($installed) no coincide con la esperada ($expected)."
+  fi
+  reported="$("$HEXTUNNEL_INSTALL_DIR/bin/hextunnel" version 2>/dev/null)" \
+    || die "hextunnel version falló tras la actualización."
+  if [[ -n "$expected" ]]; then
+    [[ "$reported" == *"$expected"* ]] \
+      || die "hextunnel version no muestra la versión esperada ($expected): $reported"
+  fi
+  log_success "Versión instalada verificada: ${installed:-$reported}"
+}
+
+# MEN-H7: actualiza el framework y reinstala los módulos ya instalados,
+# conservando cuentas, listeners, NAT, firewall y configuración (cada
+# módulo reejecuta su instalador, que preserva su estado). Nunca pregunta
+# ni reinicia. legacy-all NO se reinstala aquí: reejecutar el instalador
+# heredado completo dentro de una actualización es destructivo; se avisa y
+# queda para reinstalación manual del módulo.
+upgrade_installed_modules() {
+  local module installed_modules=()
+  require_root
+  HEXTUNNEL_NON_INTERACTIVE=1
+  HEXTUNNEL_NO_REBOOT=1
+  HEXTUNNEL_FORCE=1
+  export HEXTUNNEL_NON_INTERACTIVE HEXTUNNEL_NO_REBOOT HEXTUNNEL_FORCE
+  for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do
+    [[ "$module" == legacy-all ]] && continue
+    module_is_installed "$module" && installed_modules+=("$module")
+  done
+  if module_is_installed legacy-all; then
+    log_warn "legacy-all está instalado y NO se actualiza con upgrade; reinstala el módulo legacy manualmente."
+  fi
+  ((${#installed_modules[@]} > 0)) || die "No hay módulos instalados que actualizar."
+  log_info "Actualizando módulos instalados: $(join_by ', ' "${installed_modules[@]}")"
+  transaction_begin "upgrade-${HEXTUNNEL_VERSION}"
+  trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM
+  install_framework
+  install_update_public_key_if_shipped
+  for module in "${installed_modules[@]}"; do module_install "$module"; done
+  validate_selected_modules "${installed_modules[@]}"
+  upgrade_verify_installed_version
+  transaction_commit
+  trap - ERR INT TERM
+  log_success "Actualización completada: $(join_by ', ' "${installed_modules[@]}")"
+  log_info "Comprueba el sistema con: sudo hextunnel doctor"
+}
+
 install_selected_modules() {
   local module answer
   if ((${#HEXTUNNEL_REQUESTED_MODULES[@]} == 0)); then
@@ -198,6 +373,7 @@ install_selected_modules() {
   trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM
   firewall_snapshot
   install_framework
+  install_update_public_key_if_shipped
   for module in "${HEXTUNNEL_REQUESTED_MODULES[@]}"; do module_install "$module"; done
   validate_selected_modules "${HEXTUNNEL_REQUESTED_MODULES[@]}"
   transaction_commit
@@ -246,6 +422,9 @@ main() {
   load_module_registry
   case "$HEXTUNNEL_COMMAND" in
     install) install_selected_modules ;;
+    # MEN-H7: actualiza framework + módulos instalados desde un paquete ya
+    # verificado (manifiesto firmado). No pregunta ni reinicia.
+    upgrade) upgrade_installed_modules ;;
     uninstall) uninstall_selected_modules ;;
     doctor) exec "$SCRIPT_DIR/bin/hextunnel" doctor ;;
     # MEN-L5: rollback acepta como mucho un id; un segundo argumento antes se

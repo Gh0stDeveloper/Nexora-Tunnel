@@ -13,6 +13,23 @@ ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
 install -d -m 0755 /usr/local/bin /usr/local/lib/hextunnel
 ln -sfn "$ROOT/bin/hextunnel-license" /usr/local/bin/hextunnel-license
 
+# MEN-H7: clave pública del manifiesto firmado. Se instala solo si el paquete
+# la trae (config/update-public.pem) y todavía no existe una instalada: una
+# clave ya instalada nunca se sustituye en silencio (la rotación es manual y
+# se documenta en docs/BETA.md). Sin clave, hextunnel-upgrade falla cerrado.
+if [[ -f "$ROOT/config/update-public.pem" ]]; then
+  if openssl pkey -pubin -in "$ROOT/config/update-public.pem" -noout >/dev/null 2>&1; then
+    if [[ ! -f /etc/hextunnel/update-public.pem ]]; then
+      install -d -m 0700 /etc/hextunnel
+      install -m 0600 "$ROOT/config/update-public.pem" /etc/hextunnel/update-public.pem
+      printf 'Clave pública de actualización instalada en /etc/hextunnel/update-public.pem.\n'
+    fi
+  else
+    echo "ERROR: config/update-public.pem no es una clave pública válida." >&2
+    exit 1
+  fi
+fi
+
 cat > /usr/local/bin/hextunnel-upgrade <<'SCRIPT'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -25,7 +42,16 @@ command -v curl >/dev/null 2>&1 || {
 for dep in jq openssl; do command -v "$dep" >/dev/null 2>&1 || { echo "ERROR: falta $dep para verificar la actualización." >&2; exit 1; }; done
 work="$(mktemp -d /tmp/hextunnel-upgrade.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
-manifest_url="${HEXTUNNEL_STABLE_MANIFEST_URL:-}"
+# MEN-H7: la URL del manifiesto puede venir del entorno o de
+# /etc/hextunnel/hextunnel.env (lo escribe install.sh desde
+# config/hextunnel.env.example). Si no está en ningún sitio, se usa la URL
+# estable por defecto: el manifest.json del último release no preliminar en
+# GitHub. Mismo literal que en lib/update.sh y config/hextunnel.env.example.
+if [[ -r /etc/hextunnel/hextunnel.env ]]; then
+  # shellcheck disable=SC1091
+  source /etc/hextunnel/hextunnel.env
+fi
+manifest_url="${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Porno-OS/releases/latest/download/manifest.json}"
 [[ -n "$manifest_url" ]] || { echo "ERROR: HEXTUNNEL_STABLE_MANIFEST_URL no está definido; no se puede verificar la actualización." >&2; exit 1; }
 valid_manifest_url() { [[ "$1" == https://* ]] || { [[ "${HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK:-0}" == 1 ]] && [[ "$1" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?/ ]]; }; }
 valid_manifest_url "$manifest_url" || { echo "ERROR: la URL del manifiesto debe ser https (o http loopback con HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1)." >&2; exit 1; }
@@ -40,6 +66,9 @@ arch="${HEXTUNNEL_ARCH:-$(uname -m)}"
 artifact="$(jq -r --arg component installer --arg arch "$arch" '.components[$component].artifacts[$arch] // .components[$component].artifacts.all // empty | [.url, .sha256] | @tsv' "$work/manifest.json")"
 installer_url="${artifact%%$'\t'*}"
 installer_sha="${artifact#*$'\t'}"
+# MEN-H7: el manifiesto admite SHA-256 en mayúsculas; se normaliza a
+# minúsculas antes de comparar con el sha256sum local.
+installer_sha="${installer_sha,,}"
 [[ -n "$installer_url" && "$installer_sha" =~ ^[0-9a-f]{64}$ ]] || { echo "ERROR: el manifiesto firmado no incluye el artefacto del instalador." >&2; exit 1; }
 valid_manifest_url "$installer_url" || { echo "ERROR: la URL del instalador debe ser https." >&2; exit 1; }
 curl -fsSL --retry 2 --connect-timeout 8 --max-time 60 -o "$work/install.sh" "$installer_url" || { echo "ERROR: no se pudo descargar el instalador." >&2; exit 1; }
@@ -47,6 +76,10 @@ actual_sha="$(sha256sum "$work/install.sh" | awk '{print $1}')"
 [[ "$actual_sha" == "$installer_sha" ]] || { echo "ERROR: el sha256 del instalador no coincide con el manifiesto firmado." >&2; exit 1; }
 bash -n "$work/install.sh"
 chmod 700 "$work/install.sh"
+installer_version="$(jq -r '.components.installer.version // empty' "$work/manifest.json")"
+[[ -n "$installer_version" ]] || { echo "ERROR: el manifiesto firmado no indica la versión del instalador." >&2; exit 1; }
+export HEXTUNNEL_UPGRADE_MANIFEST_URL="$manifest_url"
+export HEXTUNNEL_UPGRADE_EXPECTED_VERSION="$installer_version"
 exec bash "$work/install.sh" upgrade "$@"
 SCRIPT
 chmod 0755 /usr/local/bin/hextunnel-upgrade

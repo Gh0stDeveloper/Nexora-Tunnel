@@ -3,7 +3,14 @@
 HEXTUNNEL_ACCOUNT_RUNTIME_GUARDS_LOADED=1
 
 account_xray_temp_file() {
-  mktemp --suffix=.json /tmp/hextunnel-xray-account.XXXXXX
+  # ACC-H2: el candidato vive en el MISMO directorio que el destino para
+  # que el mv final sea atómico (mismo sistema de archivos). Si ese
+  # directorio no existe (p. ej. Xray aún no instalado), se usa /tmp: el
+  # llamador muere antes de usar el archivo si no hay config que modificar.
+  local dir="${TMPDIR:-/tmp}"
+  [[ -d "$(dirname "${1:-/etc/xray/config.json}")" ]] \
+    && dir="$(dirname "${1:-/etc/xray/config.json}")"
+  mktemp "$dir/.hextunnel-xray-account.XXXXXX.json"
 }
 
 account_validate_ssh_password() {
@@ -75,9 +82,14 @@ account_create() {
   account_validate_protocol "$protocol"
   account_validate_username "$username"
   account_validate_date "$expires"
-  # ACC-H7: el límite por sesión solo se aplica a SSH. Para cualquier otro
-  # protocolo se guarda 0 (sin límite / no aplicado), aunque el operador
-  # pase otro valor: ningún componente lo aplica y no debe prometerse.
+  # ACC-H7: la columna max_sessions de accounts.tsv solo se aplica a SSH.
+  # Para cualquier otro protocolo se guarda 0 (sin límite / no aplicado),
+  # aunque el operador pase otro valor: ningún componente lo aplica y no debe
+  # prometerse. El límite por protocolo vive en su propio TSV
+  # (/etc/hextunnel/<protocolo>-limits.tsv, xray para vless/vmess/trojan):
+  # el valor pedido por el operador (predeterminado 1) se guarda ahí y es lo
+  # que el monitor y los detectores consultan.
+  local requested_max="$max_sessions"
   if [[ "$protocol" != ssh ]]; then
     max_sessions=0
   fi
@@ -106,6 +118,13 @@ account_create() {
   account_db_upsert "$protocol" "$username" "$expires" creating "$max_sessions" "$quota_mb" "$speed_kbps"
   account_store_credential "$protocol" "$username" "$secret" "$expires"
   account_runtime_add "$protocol" "$username" "$secret" "$expires" "$max_sessions"
+  # Fila de límite del protocolo (predeterminado 1; en SSH ya la escribió
+  # account_ssh_add con el mismo valor, así que aquí solo se asegura).
+  if [[ "$protocol" == ssh ]]; then
+    account_limits_ensure ssh "$username"
+  else
+    account_limits_upsert "$(account_limits_protocol "$protocol")" "$username" "${requested_max:-1}"
+  fi
   if [[ "$protocol" == ssh ]]; then
     account_ensure_ssh_ingress
   fi
@@ -122,11 +141,14 @@ account_create() {
 }
 
 account_xray_add() {
-  local protocol="$1" username="$2" secret="$3" expires="$4" config=/etc/xray/config.json tags tmp
-  [[ -s "$config" && -x /usr/local/bin/xray ]] || die "Xray no está instalado."
+  local protocol="$1" username="$2" secret="$3" expires="$4" config="${HEXTUNNEL_XRAY_CONFIG:-/etc/xray/config.json}" tags tmp
+  local xray_bin="${HEXTUNNEL_XRAY_BIN:-/usr/local/bin/xray}"
+  [[ -s "$config" && -x "$xray_bin" ]] || die "Xray no está instalado."
   tags="$(xray_protocol_tags "$protocol")" || die "Protocolo Xray inválido."
-  backup_paths "$config" "/etc/xray/${protocol}.txt"
-  tmp="$(account_xray_temp_file)"
+  local db_dir
+  db_dir="$(dirname "$config")"
+  backup_paths "$config" "$db_dir/${protocol}.txt"
+  tmp="$(account_xray_temp_file "$config")"
   if [[ "$protocol" == trojan ]]; then
     jq --arg secret "$secret" --arg user "$username" --argjson tags "$tags" '
       (.inbounds[] | select(.tag as $tag | $tags | index($tag)) | .settings.clients) |=
@@ -143,30 +165,37 @@ account_xray_add() {
         ([.[] | select(.email != $user)] + [{"id":$secret,"email":$user}])
     ' "$config" > "$tmp"
   fi
-  /usr/local/bin/xray run -test -config "$tmp"
-  install -m 600 "$tmp" "$config"
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
-    touch "/etc/xray/${protocol}.txt"
-    sed -i -E "/^${username//./\\.} /d" "/etc/xray/${protocol}.txt"
-    printf '%s %s %s\n' "$username" "$secret" "$expires" >> "/etc/xray/${protocol}.txt"
-    chmod 600 "/etc/xray/${protocol}.txt"
-  fi
-  safe_restart_service xray "/usr/local/bin/xray run -test -config /etc/xray/config.json"
-  rm -f "$tmp"
+  # ACC-H2: el candidato se valida (xray run -test) y se instala de forma
+  # atómica con .backup; si la validación falla, la configuración anterior
+  # queda intacta y no se reinicia nada. ACC-L4: Xray-core v26.3.27 (versión
+  # fijada en modules/xray.sh) NO soporta recarga de configuración: su
+  # main/run.go solo atiende SIGINT y SIGTERM, sin manejador de SIGHUP, y la
+  # unidad xray.service no tiene ExecReload; por eso se sigue reiniciando
+  # (con aviso si el reinicio falla), nunca recargando.
+  chmod 600 "$tmp"
+  account_atomic_install "$config" "$tmp" "$xray_bin" run -test -config
+  account_userdb_upsert "$db_dir/${protocol}.txt" "$username" "$secret" "$expires"
+  safe_restart_service xray "$xray_bin run -test -config $config" \
+    || { log_warn "Xray no se reinició tras añadir $protocol/$username; la configuración quedó instalada y validada. Revisa 'systemctl status xray'."; return 1; }
 }
 
 account_xray_remove_runtime() {
-  local protocol="$1" username="$2" config=/etc/xray/config.json tags tmp
+  local protocol="$1" username="$2" config="${HEXTUNNEL_XRAY_CONFIG:-/etc/xray/config.json}" tags tmp
+  local xray_bin="${HEXTUNNEL_XRAY_BIN:-/usr/local/bin/xray}"
   [[ -s "$config" ]] || return 0
   tags="$(xray_protocol_tags "$protocol")" || die "Protocolo Xray inválido."
-  backup_paths "$config" "/etc/xray/${protocol}.txt"
-  tmp="$(account_xray_temp_file)"
+  local db_dir
+  db_dir="$(dirname "$config")"
+  backup_paths "$config" "$db_dir/${protocol}.txt"
+  tmp="$(account_xray_temp_file "$config")"
   jq --arg user "$username" --argjson tags "$tags" '
     (.inbounds[] | select(.tag as $tag | $tags | index($tag)) | .settings.clients) |= map(select(.email != $user))
   ' "$config" > "$tmp"
-  /usr/local/bin/xray run -test -config "$tmp"
-  install -m 600 "$tmp" "$config"
-  [[ -f "/etc/xray/${protocol}.txt" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] && sed -i -E "/^${username//./\\.} /d" "/etc/xray/${protocol}.txt"
-  safe_restart_service xray "/usr/local/bin/xray run -test -config /etc/xray/config.json"
-  rm -f "$tmp"
+  # ACC-H2/ACC-L4: como en account_xray_add (validar + atómico + .backup;
+  # reinicio porque Xray no soporta recarga; aviso si el reinicio falla).
+  chmod 600 "$tmp"
+  account_atomic_install "$config" "$tmp" "$xray_bin" run -test -config
+  account_userdb_remove "$db_dir/${protocol}.txt" "$username"
+  safe_restart_service xray "$xray_bin run -test -config $config" \
+    || { log_warn "Xray no se reinició tras eliminar $protocol/$username; la configuración quedó instalada y validada. Revisa 'systemctl status xray'."; return 1; }
 }

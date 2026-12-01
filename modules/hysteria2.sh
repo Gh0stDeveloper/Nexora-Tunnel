@@ -77,7 +77,9 @@ hysteria2_validate_config() {
   [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   local work result
   work="$(mktemp -d /tmp/hextunnel-hysteria2-check.XXXXXX)"
-  sed -E 's|^listen:.*|listen: 127.0.0.1:0|' /etc/hysteria2/config.yaml > "$work/config.yaml"
+  # El listen principal y el de trafficStats (con sangría) pasan a puerto 0:
+  # si no, la prueba choca con el puerto del servicio real y muere por bind.
+  sed -E -e 's|^listen:.*|listen: 127.0.0.1:0|' -e 's|^([[:space:]]+)listen:.*|\1listen: 127.0.0.1:0|' /etc/hysteria2/config.yaml > "$work/config.yaml"
   chown hextunnel-hysteria2:hextunnel-hysteria2 "$work" "$work/config.yaml"
   chmod 700 "$work"
   chmod 600 "$work/config.yaml"
@@ -105,9 +107,12 @@ hysteria2_install() {
   hysteria2_install_binary
   hysteria2_install_auth_helper
 
-  local initial_token obfs
+  local initial_token obfs traffic_secret
   initial_token="$(secret_get_or_create HEXTUNNEL_HYSTERIA2_PASSWORD 32)"
   obfs="${HEXTUNNEL_HYSTERIA2_OBFS:-$(secret_get_or_create HEXTUNNEL_HYSTERIA2_OBFS 24)}"
+  # ACC-H7: secreto de la API de tráfico (Traffic Stats). Sin él no hay
+  # monitor en vivo ni detector de sobre-límite para Hysteria2.
+  traffic_secret="$(secret_get_or_create HEXTUNNEL_HYSTERIA2_TRAFFIC_SECRET 32)"
 
   backup_paths \
     /etc/hysteria2/config.yaml \
@@ -150,6 +155,12 @@ masquerade:
 bandwidth:
   up: 1 gbps
   down: 1 gbps
+# ACC-H7: API de tráfico en loopback (GET /online, POST /kick). La escucha
+# solo en 127.0.0.1 y el secreto impiden que nadie más la use; el monitor y
+# el detector la consultan con el secreto de /etc/hextunnel/secrets.env.
+trafficStats:
+  listen: 127.0.0.1:10294
+  secret: "$traffic_secret"
 EOF
   [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || {
     chown root:hextunnel-hysteria2 /etc/hysteria2 /etc/hysteria2/config.yaml
@@ -186,18 +197,92 @@ WantedBy=multi-user.target
 EOF
 
   hysteria2_install_expiry
+  hysteria2_install_limit_checker
   hysteria2_validate_config
   safe_restart_service hysteria2
 }
 
+hysteria2_install_limit_checker() {
+  # ACC-H7: detector de sobre-límite Hysteria2. Lee /online de la API de
+  # tráfico (EXACTAMENTE la misma fuente que el monitor) y escribe las
+  # cuentas sobre su límite en /etc/hextunnel/hysteria2-over-limit.tsv
+  # (usuario<TAB>en línea<TAB>máx<TAB>fecha). NO desconecta solo: la API
+  # /kick desconecta TODAS las sesiones del usuario (no permite elegir las
+  # más antiguas), así que la desconexión es manual:
+  # `hextunnel-account kick hysteria2 <usuario>` o suspender la cuenta.
+  ensure_dir 700 /etc/hextunnel
+  write_file /usr/local/sbin/hextunnel-hysteria2-limit 700 <<'EOF'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+# Detector de sobre-límite Hysteria2 (ACC-H7): solo detecta y marca.
+limits="${HEXTUNNEL_HYSTERIA2_LIMITS:-/etc/hextunnel/hysteria2-limits.tsv}"
+flags="${HEXTUNNEL_HYSTERIA2_OVER_LIMIT:-/etc/hextunnel/hysteria2-over-limit.tsv}"
+api="${HEXTUNNEL_HYSTERIA2_TRAFFIC_API:-http://127.0.0.1:10294}"
+secrets_file="${HEXTUNNEL_SECRETS_FILE:-/etc/hextunnel/secrets.env}"
+secret="$(awk -F= '$1 == "HEXTUNNEL_HYSTERIA2_TRAFFIC_SECRET" {gsub(/[\047\042]/, "", $2); print $2; exit}' "$secrets_file" 2>/dev/null || true)"
+[[ -n "$secret" && -s "$limits" ]] || exit 0
+exec 9>/run/lock/hextunnel-hysteria2-limit.lock
+flock -n 9 || exit 0
+work="$(mktemp -d /tmp/hextunnel-hysteria2-limit.XXXXXX)"
+trap 'rm -rf "$work"' EXIT
+# INF-L2: el secreto nunca va en argv (visible con ps): se entrega a curl
+# por stdin con --config -, como en telegram_notify.
+online="$(printf 'header = "Authorization: %s"\n' "$secret"   | curl -fsS --config - --max-time 5 "$api/online" 2>/dev/null)" || exit 0
+printf '%s' "$online" | jq -r 'to_entries[] | "\(.key)\t\(.value)"' > "$work/online.tsv" 2>/dev/null || exit 0
+now="$(date -Is)"
+: > "$work/flags.tsv"
+while IFS=$'\t' read -r user count; do
+  [[ -n "$user" ]] || continue
+  max="$(awk -F '\t' -v u="$user" '$1 == u {print $2; exit}' "$limits" 2>/dev/null || true)"
+  [[ "$max" =~ ^[0-9]+$ && "$max" -gt 0 && "$count" -gt "$max" ]] || continue
+  printf '%s\t%s\t%s\t%s\n' "$user" "$count" "$max" "$now" >> "$work/flags.tsv"
+done < "$work/online.tsv"
+install -m 600 "$work/flags.tsv" "$flags"
+EOF
+  install_systemd_unit hextunnel-hysteria2-limit.service 644 <<'EOF'
+[Unit]
+Description=Detect Hex Tunnel Hysteria2 accounts over their session limit
+After=hysteria2.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hextunnel-hysteria2-limit
+User=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadOnlyPaths=/etc/hextunnel/hysteria2-limits.tsv
+EOF
+  install_systemd_unit hextunnel-hysteria2-limit.timer 644 <<'EOF'
+[Unit]
+Description=Run Hex Tunnel Hysteria2 over-limit detector
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  safe_restart_service hextunnel-hysteria2-limit.timer
+}
+
 hysteria2_uninstall() {
   safe_stop_disable_service hysteria2
+  safe_stop_disable_service hextunnel-hysteria2-limit.timer
   backup_paths \
     /etc/hysteria2 \
     /etc/systemd/system/hysteria2.service \
     /usr/local/bin/hysteria2 \
     /usr/local/libexec/hextunnel-hysteria2-auth \
     /usr/local/sbin/hextunnel-hysteria2-expire \
+    /usr/local/sbin/hextunnel-hysteria2-limit \
+    /etc/systemd/system/hextunnel-hysteria2-limit.service \
+    /etc/systemd/system/hextunnel-hysteria2-limit.timer \
+    /etc/hextunnel/hysteria2-over-limit.tsv \
     /etc/cron.d/hextunnel-hysteria2-expiry
   run_cmd rm -rf /etc/hysteria2
   run_cmd rm -f \
@@ -205,6 +290,10 @@ hysteria2_uninstall() {
     /usr/local/bin/hysteria2 \
     /usr/local/libexec/hextunnel-hysteria2-auth \
     /usr/local/sbin/hextunnel-hysteria2-expire \
+    /usr/local/sbin/hextunnel-hysteria2-limit \
+    /etc/systemd/system/hextunnel-hysteria2-limit.service \
+    /etc/systemd/system/hextunnel-hysteria2-limit.timer \
+    /etc/hextunnel/hysteria2-over-limit.tsv \
     /etc/cron.d/hextunnel-hysteria2-expiry
   systemd_reload
   remove_managed_system_user hextunnel-hysteria2

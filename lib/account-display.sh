@@ -143,6 +143,12 @@ account_show() {
   account_display_field 'Protocolo' "$protocol"
   account_display_field 'Estado' "$status"
   account_display_field 'Expira' "$expires"
+  if [[ "$protocol" != ssh ]]; then
+    # ACC-H7: el límite del TSV de protocolo (predeterminado 1) con su nota
+    # de aplicación, para no prometer lo que no se aplica.
+    account_display_field 'Máximo de sesiones' \
+      "$(account_protocol_limit_get "$protocol" "$username") ($(account_limit_enforcement_note "$(account_limits_protocol "$protocol")"))"
+  fi
   account_display_field 'IPv4 pública' "$public_ip"
   if [[ "$host" != "$public_ip" ]]; then
     account_display_field 'Host/SNI' "$host"
@@ -224,4 +230,261 @@ account_show() {
 
   printf '\n%sImportante:%s en Oracle Cloud también debes permitir estos puertos en la Security List o NSG de la VCN.\n' \
     "$ACCOUNT_YELLOW" "$ACCOUNT_RESET"
+}
+
+# --- Monitor moderno (ACC-H7 / MON-M-06) -----------------------------------
+# Mismas fuentes y ventana que el monitor heredado (online_users() en
+# legacy/install-all.sh), mismo estilo de tabla (USUARIO | EN LÍNEA |
+# MÁXIMO + totales): SSH por `sshd: usuario@` en ps; Xray por el log de
+# acceso (últimos 15 min, una línea es una conexión vista, no una sesión
+# garantizada); Hysteria2 por su API de tráfico (/online). Donde el
+# protocolo no expone sesiones en vivo se dice así, sin inventar números.
+# Solo lectura: el monitor nunca toca configuración ni reinicia servicios.
+# Las marcas SOBRE LÍMITE las escriben los detectores cada minuto
+# (xray-over-limit.tsv, hysteria2-over-limit.tsv); SSH se compara en vivo.
+
+account_ssh_count_online() {
+  ps -eo args= 2>/dev/null | awk -v u="$1" '{ line=$0; sub(/^[[:space:]]+/, "", line); if (index(line, "sshd: " u "@") == 1) n++ } END { print n+0 }'
+}
+
+account_ssh_limit_get() {
+  local u="$1" v="" limits="${HEXTUNNEL_LIMITS_DIR:-/etc/hextunnel}/ssh-limits.tsv"
+  if [[ -f "$limits" ]]; then
+    v="$(awk -F '\t' -v user="$u" '$1 == user {print $2; exit}' "$limits" 2>/dev/null || true)"
+  fi
+  if [[ -z "$v" && -f /etc/deekayvpn/ssh_limits.txt ]]; then
+    v="$(awk -v user="$u" '$1 == user {print $2; exit}' /etc/deekayvpn/ssh_limits.txt 2>/dev/null || true)"
+  fi
+  printf '%s' "$v"
+}
+
+account_monitor_section() {
+  printf '\n%s── %s ─────────────────────────────────────────────────────%s\n' \
+    "$ACCOUNT_CYAN" "$1" "$ACCOUNT_RESET"
+}
+
+account_monitor_ssh() {
+  local registry="${HEXTUNNEL_PANEL_SSH_REGISTRY:-/etc/deekayvpn/ssh_accounts.txt}"
+  local u online max total_online=0 total_max=0 has_unlimited=0
+  account_monitor_section 'SSH — SOLO CUENTAS DEL PANEL'
+  printf '  %-20s %-9s %s\n' USUARIO 'EN LÍNEA' MÁXIMO
+  printf '  ------------------------------------------------\n'
+  if [[ -s "$registry" ]]; then
+    while IFS= read -r u; do
+      [[ -n "$u" ]] || continue
+      online="$(account_ssh_count_online "$u")"
+      max="$(account_ssh_limit_get "$u")"
+      if [[ -z "$max" ]]; then max='sin límite'; has_unlimited=1; else total_max=$((total_max + max)); fi
+      total_online=$((total_online + online))
+      if (( online > 0 )); then
+        if [[ "$max" != 'sin límite' ]] && (( online > max )); then
+          printf '  %-20s %-9s %s %s\n' "$u" "$online" "$max" '(Multi-Login)'
+        elif [[ "$max" != 'sin límite' ]] && (( online == max )); then
+          printf '  %-20s %-9s %s %s\n' "$u" "$online" "$max" '(al límite)'
+        else
+          printf '  %-20s %-9s %s\n' "$u" "$online" "$max"
+        fi
+      fi
+    done < <(grep -v '^[[:space:]]*$' "$registry" 2>/dev/null | sort -u)
+  else
+    printf '  (sin cuentas SSH registradas en el panel)\n'
+  fi
+  printf '  ------------------------------------------------\n'
+  printf '  Total conectados: %s\n' "$total_online"
+  printf '  Máximo total: %s (suma de los máximos por cuenta)\n' "$total_max"
+  (( has_unlimited == 1 )) && printf '  Nota: hay cuentas sin límite; no se cuentan en el máximo total.\n'
+}
+
+# Conexiones Xray vistas en los últimos 15 min: usuario<TAB>conexiones.
+account_xray_recent_counts() {
+  local access="${HEXTUNNEL_XRAY_ACCESS_LOG:-/var/log/xray/access.log}" cutoff
+  [[ -f "$access" ]] || return 1
+  cutoff="$(date -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')"
+  tail -n 20000 "$access" 2>/dev/null | awk -v cutoff="$cutoff" '
+    $1 >= cutoff && /accepted/ {
+      email=""
+      for (i=NF; i>=1; i--) { if ($i ~ /^\[.*\]$/) { email=$i; break } }
+      if (email != "") { gsub(/[\[\]]/, "", email); count[email]++ }
+    }
+    END { for (e in count) print e "\t" count[e] }
+  ' | sort
+}
+
+account_monitor_xray() {
+  local access="${HEXTUNNEL_XRAY_ACCESS_LOG:-/var/log/xray/access.log}"
+  local flags="${HEXTUNNEL_XRAY_OVER_LIMIT:-${HEXTUNNEL_LIMITS_DIR:-/etc/hextunnel}/xray-over-limit.tsv}"
+  local user count max total=0
+  account_monitor_section 'XRAY (VLESS / VMESS / TROJAN) — VISTOS RECIENTEMENTE, ÚLTIMOS 15 MIN'
+  if [[ ! -f "$access" ]]; then
+    printf '  Log de acceso de Xray no encontrado.\n'
+    printf '  (se activa al instalar/reinstalar el módulo xray: log.access en /var/log/xray/access.log)\n'
+    return 0
+  fi
+  printf '  %-20s %-9s %s\n' USUARIO 'EN LÍNEA' MÁXIMO
+  printf '  ------------------------------------------------\n'
+  while IFS=$'\t' read -r user count; do
+    [[ -n "$user" ]] || continue
+    max="$(account_protocol_limit_get xray "$user")"
+    total=$((total + count))
+    if (( count > max )); then
+      printf '  %-20s %-9s %s %s\n' "$user" "$count" "$max" '(SOBRE LÍMITE)'
+    elif (( count == max )); then
+      printf '  %-20s %-9s %s %s\n' "$user" "$count" "$max" '(al límite)'
+    else
+      printf '  %-20s %-9s %s\n' "$user" "$count" "$max"
+    fi
+  done < <(account_xray_recent_counts)
+  printf '  ------------------------------------------------\n'
+  printf '  Total conexiones vistas: %s\n' "$total"
+  printf '  (fuente: %s; una línea es una conexión vista, no una sesión garantizada)\n' "$access"
+  if [[ -s "$flags" ]]; then
+    printf '  Sobre el límite según el detector (cada minuto):\n'
+    awk -F '\t' '{printf "  %s — %s conexiones (máx %s), %s\n", $1, $2, $3, $4}' "$flags"
+  fi
+  printf '  Límite Xray: detección; sin desconexión automática. Manual: hextunnel-account suspend/delete.\n'
+}
+
+# Cuentas registradas/vigentes de una DB de 3 campos (sin sesiones en vivo).
+account_userdb_counts() {
+  local file="$1" total=0 active=0 today
+  if [[ -f "$file" ]]; then
+    total="$(wc -l < "$file" 2>/dev/null | tr -d ' ' || printf 0)"
+    today="$(date +%Y-%m-%d)"
+    active="$(awk -v d="$today" 'NF >= 3 && $3 >= d {c++} END {print c+0}' "$file" 2>/dev/null || printf 0)"
+  fi
+  printf '%s %s' "$total" "$active"
+}
+
+account_service_state() {
+  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$1" 2>/dev/null; then
+    printf '%s' activo
+  else
+    printf '%s' inactivo
+  fi
+}
+
+account_monitor_hysteria() {
+  local users="${HEXTUNNEL_HYSTERIA1_USERS:-/etc/hysteria1/users.txt}" total active
+  account_monitor_section 'HYSTERIA v1'
+  read -r total active <<< "$(account_userdb_counts "$users")"
+  printf '  Servicio: %s | Cuentas registradas: %s (vigentes: %s)\n' \
+    "$(account_service_state hextunnel-hysteria)" "$total" "$active"
+  printf '  Sesiones en vivo: no se monitorea (Hysteria v1 no expone sesiones por usuario).\n'
+  printf '  Límite: registrado en hysteria-limits.tsv; sin fuente en vivo, no se aplica ni se detecta.\n'
+}
+
+# Sesiones Hysteria2 en vivo desde la API de tráfico: usuario<TAB>conexiones.
+account_hysteria2_online_counts() {
+  local api="${HEXTUNNEL_HYSTERIA2_TRAFFIC_API:-http://127.0.0.1:10294}"
+  local secrets_file="${HEXTUNNEL_SECRETS_FILE:-/etc/hextunnel/secrets.env}" secret online
+  secret="$(awk -F= '$1 == "HEXTUNNEL_HYSTERIA2_TRAFFIC_SECRET" {gsub(/[\047\042]/, "", $2); print $2; exit}' "$secrets_file" 2>/dev/null || true)"
+  [[ -n "$secret" ]] || return 1
+  # INF-L2: el secreto nunca va en argv: se entrega a curl por stdin.
+  online="$(printf 'header = "Authorization: %s"\n' "$secret" \
+    | curl -fsS --config - --max-time 5 "$api/online" 2>/dev/null)" || return 1
+  printf '%s' "$online" | jq -r 'to_entries[] | "\(.key)\t\(.value)"' 2>/dev/null | sort
+}
+
+account_monitor_hysteria2() {
+  local users="${HEXTUNNEL_HYSTERIA2_USERS:-/etc/hysteria2/users.txt}" total active
+  local flags="${HEXTUNNEL_HYSTERIA2_OVER_LIMIT:-${HEXTUNNEL_LIMITS_DIR:-/etc/hextunnel}/hysteria2-over-limit.tsv}"
+  local user count max total_online=0
+  account_monitor_section 'HYSTERIA 2 — EN VIVO (API DE TRÁFICO)'
+  read -r total active <<< "$(account_userdb_counts "$users")"
+  printf '  Servicio: %s | Cuentas registradas: %s (vigentes: %s)\n' \
+    "$(account_service_state hysteria2)" "$total" "$active"
+  local online_tmp
+  online_tmp="$(mktemp /tmp/hextunnel-hy2-online.XXXXXX)"
+  if ! account_hysteria2_online_counts > "$online_tmp" 2>/dev/null; then
+    printf '  Sesiones en vivo: API de tráfico no disponible.\n'
+    printf '  (requiere reinstalar el módulo hysteria2 con trafficStats; en instalaciones anteriores no existe)\n'
+    rm -f "$online_tmp"
+    return 0
+  fi
+  printf '  %-20s %-9s %s\n' USUARIO 'EN LÍNEA' MÁXIMO
+  printf '  ------------------------------------------------\n'
+  while IFS=$'\t' read -r user count; do
+    [[ -n "$user" ]] || continue
+    max="$(account_protocol_limit_get hysteria2 "$user")"
+    total_online=$((total_online + count))
+    if (( count > max )); then
+      printf '  %-20s %-9s %s %s\n' "$user" "$count" "$max" '(SOBRE LÍMITE)'
+    elif (( count == max )); then
+      printf '  %-20s %-9s %s %s\n' "$user" "$count" "$max" '(al límite)'
+    else
+      printf '  %-20s %-9s %s\n' "$user" "$count" "$max"
+    fi
+  done < "$online_tmp"
+  rm -f "$online_tmp"
+  printf '  ------------------------------------------------\n'
+  printf '  Total conexiones: %s\n' "$total_online"
+  if [[ -s "$flags" ]]; then
+    printf '  Sobre el límite según el detector (cada minuto):\n'
+    awk -F '\t' '{printf "  %s — %s conexiones (máx %s), %s\n", $1, $2, $3, $4}' "$flags"
+  fi
+  printf '  Límite Hysteria2: detección; desconexión manual: hextunnel-account kick hysteria2 <usuario>.\n'
+}
+
+account_monitor_zivpn() {
+  local users="${HEXTUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}" total active
+  account_monitor_section 'ZIVPN'
+  read -r total active <<< "$(account_userdb_counts "$users")"
+  printf '  Servicio: %s | Cuentas registradas: %s (vigentes: %s)\n' \
+    "$(account_service_state zivpn)" "$total" "$active"
+  printf '  Sesiones en vivo: no se monitorea (ZiVPN no expone sesiones por usuario).\n'
+  printf '  Límite: registrado en zivpn-limits.tsv; sin fuente en vivo, no se aplica ni se detecta.\n'
+}
+
+account_monitor_slowdns() {
+  account_monitor_section 'SLOWDNS'
+  printf '  Servicio: %s\n' "$(account_service_state server-sldns)"
+  printf '  Sesiones en vivo: no se monitorea (SlowDNS no expone sesiones por cliente).\n'
+  printf '  (SlowDNS tuneliza hacia SSH: sus usuarios aparecen como sesiones SSH arriba.)\n'
+}
+
+account_monitor_udp_custom() {
+  account_monitor_section 'UDP CUSTOM'
+  printf '  Servicio: %s\n' "$(account_service_state udp-custom)"
+  printf '  Sesiones en vivo: no se monitorea (UDP Custom no expone sesiones por cliente).\n'
+}
+
+account_monitor_slipstream() {
+  account_monitor_section 'SLIPSTREAM'
+  printf '  Servicio: %s | DNSdist: %s\n' \
+    "$(account_service_state slipstream)" "$(account_service_state dnsdist)"
+  printf '  Sesiones en vivo: no se monitorea (SlipStream no tiene cuentas por usuario; el túnel DNS es compartido).\n'
+}
+
+account_monitor_table() {
+  printf '\n%sMONITOR DE SESIONES ACTIVAS%s\n' "$ACCOUNT_CYAN" "$ACCOUNT_RESET"
+  account_monitor_ssh
+  account_monitor_xray
+  account_monitor_hysteria
+  account_monitor_hysteria2
+  account_monitor_zivpn
+  account_monitor_slowdns
+  account_monitor_udp_custom
+  account_monitor_slipstream
+  printf '\nLímites: hextunnel-account limits — Sobre-límite: hextunnel-account suspend/delete (Xray) o kick (Hysteria2).\n'
+}
+
+# Tabla de límites por protocolo (hextunnel-account limits).
+account_limits_table() {
+  local store file user max
+  printf '%-12s %-32s %-8s %s\n' PROTOCOLO USUARIO MÁXIMO APLICACIÓN
+  for store in ssh xray hysteria hysteria2 zivpn; do
+    file="$(account_limits_file "$store")"
+    [[ -f "$file" ]] || continue
+    while IFS=$'\t' read -r user max; do
+      [[ -n "$user" && "$user" != \#* ]] || continue
+      printf '%-12s %-32s %-8s %s\n' "$store" "$user" "$max" "$(account_limit_enforcement_note "$store")"
+    done < "$file"
+  done
+  for flags in xray hysteria2; do
+    file="${HEXTUNNEL_LIMITS_DIR:-/etc/hextunnel}/$flags-over-limit.tsv"
+    if [[ -s "$file" ]]; then
+      printf '\nSobre el límite (%s, detector cada minuto):\n' "$flags"
+      awk -F '\t' '{printf "  %s — %s en línea (máx %s), %s\n", $1, $2, $3, $4}' "$file"
+    fi
+  done
 }

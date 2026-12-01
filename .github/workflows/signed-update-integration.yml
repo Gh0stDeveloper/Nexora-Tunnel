@@ -1,7 +1,7 @@
 name: Signed update integration
 on:
   push:
-    branches: [feat/transactional-architecture]
+    branches: [feat/transactional-architecture, instalacion-sin-licencia]
     paths:
       - install.sh
       - bin/hextunnel
@@ -66,10 +66,27 @@ jobs:
           printf 'signed-update-v2\n' > /tmp/framework-signed-test/hextunnel-framework/SIGNED-UPDATE-VERSION
           tar -C /tmp/framework-signed-test -czf "$work/framework.tar.gz" hextunnel-framework
           sha="$(sha256sum "$work/framework.tar.gz" | awk '{print tolower($1)}')"
+          # MEN-H7: instalador stub para la integración. Registra la
+          # invocación y la versión esperada, y deja /opt/hextunnel/VERSION
+          # con esa versión para que la verificación posterior la compare.
+          # No instala nada real: solo prueba la cadena manifiesto firmado
+          # -> descarga -> SHA-256 -> bash -n -> ejecución -> verificación.
+          cat > "$work/install.sh" <<'STUB'
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          marker="${HEXTUNNEL_INSTALLER_MARKER:-/tmp/installer-upgrade.marker}"
+          printf 'upgrade-args:%s\n' "$*" >> "$marker"
+          printf 'expected-version:%s\n' "${HEXTUNNEL_UPGRADE_EXPECTED_VERSION:-}" >> "$marker"
+          install_dir="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
+          mkdir -p "$install_dir"
+          printf '%s\n' "${HEXTUNNEL_UPGRADE_EXPECTED_VERSION:-}" > "$install_dir/VERSION"
+          STUB
+          chmod 700 "$work/install.sh"
+          installer_sha="$(sha256sum "$work/install.sh" | awk '{print tolower($1)}')"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /tmp/update-private.pem
           openssl pkey -in /tmp/update-private.pem -pubout -out /tmp/update-public.pem
           sudo install -m 600 -o root -g root /tmp/update-public.pem /etc/hextunnel/update-public.pem
-          jq -n --arg sha "$sha" '{
+          jq -n --arg sha "$sha" --arg installer_sha "$installer_sha" '{
             channel: "stable",
             released_at: "2026-07-26T00:00:00Z",
             components: {
@@ -80,6 +97,16 @@ jobs:
                   all: {
                     url: "http://127.0.0.1:18080/framework.tar.gz",
                     sha256: $sha
+                  }
+                }
+              },
+              installer: {
+                version: "signed-update-v2",
+                changelog: "CI signed update",
+                artifacts: {
+                  all: {
+                    url: "http://127.0.0.1:18080/install.sh",
+                    sha256: $installer_sha
                   }
                 }
               }
@@ -155,6 +182,42 @@ jobs:
           [[ "$(sudo cat "$latest/status")" == ROLLED_BACK ]]
           sudo test ! -e /opt/hextunnel/SIGNED-UPDATE-VERSION
 
+      - name: Verify installer artifact from signed manifest
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          work=/tmp/update-server
+          cp /tmp/manifest.valid.json "$work/manifest.json"
+          cp /tmp/manifest.valid.sig "$work/manifest.json.sig"
+          rm -f /tmp/installer-upgrade.marker
+          sudo hextunnel-update apply installer --channel stable \
+            2>&1 | tee /tmp/update-installer.log
+          grep -q 'upgrade-args:upgrade' /tmp/installer-upgrade.marker
+          grep -q 'expected-version:signed-update-v2' /tmp/installer-upgrade.marker
+          [[ "$(sudo cat /opt/hextunnel/VERSION)" == signed-update-v2 ]]
+          sudo hextunnel-update check --channel stable > /tmp/update-check-installer.json
+          jq -e '.components.installer.version == "signed-update-v2"' /tmp/update-check-installer.json
+
+      - name: Reject installer with an incorrect digest
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          work=/tmp/update-server
+          jq '.components.installer.version="bad-installer" | .components.installer.artifacts.all.sha256=("0" * 64)' \
+            "$work/manifest.json" > "$work/manifest.bad-installer"
+          mv "$work/manifest.bad-installer" "$work/manifest.json"
+          openssl dgst -sha256 -sign /tmp/update-private.pem \
+            -out "$work/manifest.json.sig" "$work/manifest.json"
+          rm -f /tmp/installer-upgrade.marker
+          if sudo hextunnel-update apply installer --channel stable > /tmp/bad-installer.out 2>&1; then
+            echo 'bad installer digest was accepted' >&2
+            exit 1
+          fi
+          grep -q 'SHA-256 del componente installer no coincide' /tmp/bad-installer.out
+          test ! -e /tmp/installer-upgrade.marker
+          cp /tmp/manifest.valid.json "$work/manifest.json"
+          cp /tmp/manifest.valid.sig "$work/manifest.json.sig"
+
       - name: Collect signed update diagnostics
         if: always()
         shell: bash
@@ -173,8 +236,15 @@ jobs:
             echo
             echo '=== bad digest ==='
             cat /tmp/bad-digest.out
+            echo
+            echo '=== installer apply ==='
+            cat /tmp/update-installer.log
+            cat /tmp/installer-upgrade.marker 2>/dev/null || true
+            echo
+            echo '=== bad installer digest ==='
+            cat /tmp/bad-installer.out
           } > /tmp/signed-update-system.log 2>&1
-          chmod 644 /tmp/signed-update-*.log /tmp/update-*.log /tmp/update-check.json /tmp/tampered.out /tmp/bad-digest.out 2>/dev/null || true
+          chmod 644 /tmp/signed-update-*.log /tmp/update-*.log /tmp/update-check.json /tmp/update-check-installer.json /tmp/tampered.out /tmp/bad-digest.out /tmp/bad-installer.out /tmp/installer-upgrade.marker 2>/dev/null || true
 
       - name: Upload signed update diagnostics
         if: always()
@@ -186,9 +256,13 @@ jobs:
             /tmp/signed-update-install.log
             /tmp/update-http.log
             /tmp/update-check.json
+            /tmp/update-check-installer.json
             /tmp/update-apply.log
+            /tmp/update-installer.log
             /tmp/update-rollback.log
             /tmp/tampered.out
             /tmp/bad-digest.out
+            /tmp/bad-installer.out
+            /tmp/installer-upgrade.marker
           if-no-files-found: warn
           retention-days: 7

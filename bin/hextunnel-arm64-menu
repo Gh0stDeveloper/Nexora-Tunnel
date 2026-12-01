@@ -178,13 +178,14 @@ connections_menu() {
   local op
   while true; do
     clear_screen; top; title "${WHITE}${BOLD}CONEXIONES ACTIVAS${NC}"; sep
-    item 1 'Sesiones SSH'; item 2 'Conexiones TCP establecidas'; item 3 'Sockets UDP'; item 4 'Todos los listeners'; item 0 "${GRAY}Atrás${NC}"; bottom
+    item 1 'Sesiones SSH'; item 2 'Conexiones TCP establecidas'; item 3 'Sockets UDP'; item 4 'Todos los listeners'; item 5 'Monitor por cuenta'; item 0 "${GRAY}Atrás${NC}"; bottom
     read -r -p 'Selecciona una opción: ' op
     case "$op" in
       1) clear_screen; who; ss -Htnp state established 2>/dev/null | grep -E ':(22|299)[[:space:]]' || true; pause_menu;;
       2) clear_screen; ss -Htnp state established 2>/dev/null || true; pause_menu;;
       3) clear_screen; ss -Hunp 2>/dev/null || true; pause_menu;;
-      4) clear_screen; ss -lntup 2>/dev/null || true; pause_menu;; 0) return;;
+      4) clear_screen; ss -lntup 2>/dev/null || true; pause_menu;;
+      5) clear_screen; hextunnel-account monitor; pause_menu;; 0) return;;
       *) invalid_option "$op";;
     esac
   done

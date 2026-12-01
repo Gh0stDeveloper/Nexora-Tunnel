@@ -70,10 +70,40 @@ ui_show_error_file() {
   printf '%s────────────────────────────────────────────────────────────%s\n' "$UI_RED" "$UI_RESET" >&2
 }
 
+# INF-L9: enmascarado central de secretos en los registros. Todo lo que se
+# registra pasa por _log, así que el enmascarado vive aquí y cubre el archivo
+# de registro y la salida en pantalla. El menú/panel NO se toca: por regla de
+# Pedro las contraseñas se muestran en pantalla al crear cuentas y en los
+# listados; el log es un archivo, no una pantalla del menú.
+# Se enmascaran: valores de variables de secreto conocidas, UUIDs (ids de
+# VLESS/VMess), el userinfo de URIs (vless://uuid@, trojan://pass@,
+# hysteria2://token@, usuario:contraseña@), pares clave=valor de secretos y
+# tokens hexadecimales sueltos de 32 caracteres (random_secret). Los
+# checksums SHA-256 (64 hex) NO se enmascaran: son verificaciones de
+# artefactos, no secretos. Un MD5 (32 hex) sí quedaría enmascarado; es el
+# coste aceptado de no poder distinguirlo de un token por su forma.
+HEXTUNNEL_LOG_SECRET_VARS="HEXTUNNEL_TELEGRAM_BOT_TOKEN HEXTUNNEL_HYSTERIA_PASSWORD HEXTUNNEL_HYSTERIA_OBFS HEXTUNNEL_HYSTERIA2_PASSWORD HEXTUNNEL_HYSTERIA2_OBFS HEXTUNNEL_HYSTERIA2_TRAFFIC_SECRET HEXTUNNEL_ZIVPN_PASSWORD HEXTUNNEL_ZIVPN_OBFS HEXTUNNEL_ACCOUNT_SECRET"
+
+log_mask_secrets() {
+  local text="$1" name value
+  for name in $HEXTUNNEL_LOG_SECRET_VARS; do
+    value="${!name:-}"
+    [[ -n "$value" && ${#value} -ge 8 ]] || continue
+    # La parte citada del patrón se trata literalmente, así que un valor con
+    # caracteres glob (*, ?, [) no se expande como patrón.
+    text="${text//"$value"/****}"
+  done
+  text="$(printf '%s' "$text" | sed -E 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/****/g')"
+  text="$(printf '%s' "$text" | sed -E 's#://[^/@[:space:]]+@#://****@#g')"
+  text="$(printf '%s' "$text" | sed -E 's/((password|passwd|pwd|token|secret|api[_-]?key|auth|bearer|ACCOUNT_SECRET)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"']?)[^"'"'"',[:space:];}]+/\1****/gI')"
+  text="$(printf '%s' "$text" | sed -E 's/\b[0-9a-fA-F]{32}\b/****/g')"
+  printf '%s' "$text"
+}
+
 _log() {
   local level="$1" line message
   shift
-  message="$*"
+  message="$(log_mask_secrets "$*")"
   line="$(date '+%Y-%m-%d %H:%M:%S') [$level] $message"
 
   [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 || -z "${HEXTUNNEL_LOG_FILE:-}" ]] \

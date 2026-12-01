@@ -16,7 +16,7 @@ export HEXTUNNEL_ARCH
 usage() {
   cat <<'EOF'
 hextunnel-update check [--channel stable|testing]
-hextunnel-update apply <framework|xray|hysteria2|zivpn|ssh|hysteria|slowdns|slipstream|udp-custom|webmin> [--channel stable|testing]
+hextunnel-update apply <framework|xray|hysteria2|zivpn|ssh|hysteria|slowdns|slipstream|udp-custom|webmin|installer> [--channel stable|testing]
 EOF
 }
 

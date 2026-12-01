@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Respaldo automático antes de modificar: backup_path() guarda la versión
+# anterior en la transacción en curso (/var/lib/hextunnel/transactions/<id>/)
+# y cada escritura atómica (account_atomic_install) deja además
+# <archivo>.backup junto al archivo vivo. Restaurar a mano:
+#   cp <archivo>.backup <archivo> && systemctl restart <servicio>
+# o, dentro de una transacción, `hextunnel rollback <id>` (lib/rollback.sh).
 transaction_path_key() { printf '%s' "$1" | sed 's#^/##; s#/#__#g'; }
 # INF-H8: si la copia de respaldo falla (disco lleno, permisos, E/S), la
 # transacción muere ANTES de registrar nada. Registrar EXISTS con un respaldo

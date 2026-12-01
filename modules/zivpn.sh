@@ -46,12 +46,19 @@ zivpn_install_binary() {
 zivpn_rebuild_config_passwords() {
   local config="${1:-/etc/zivpn/config.json}" users="${2:-/etc/zivpn/users.txt}" tmp passwords
   [[ -s "$config" && -f "$users" ]] || return 0
-  tmp="$(mktemp /tmp/hextunnel-zivpn-config.XXXXXX)"
+  # ACC-H2: candidato en el mismo directorio, validación jq y .backup de la
+  # versión anterior (antes: mktemp en /tmp + install sin .backup).
+  tmp="$(mktemp "$(dirname "$config")/.hextunnel-zivpn-config.XXXXXX")"
   passwords="$(awk 'NF >= 3 {print $2}' "$users" | jq -R . | jq -s .)"
   jq --argjson passwords "$passwords" '.auth.config=$passwords' "$config" > "$tmp"
-  jq empty "$tmp"
-  install -m 600 "$tmp" "$config"
-  rm -f "$tmp"
+  jq empty "$tmp" || { rm -f "$tmp"; die "La reconstrucción de contraseñas ZiVPN no pasó la validación; se conserva la configuración anterior."; }
+  chmod 600 "$tmp"
+  if declare -F account_atomic_install >/dev/null 2>&1; then
+    account_atomic_install "$config" "$tmp"
+  else
+    cp -p -- "$config" "$config.backup"
+    mv -f -- "$tmp" "$config"
+  fi
 }
 
 zivpn_install_expiry() {

@@ -33,6 +33,16 @@ for mode in beta licensed; do
     echo "runtime $mode conserva un patrón prohibido" >&2
     exit 1
   fi
+  # Worker B (mejoras): enmascarado del log de instalación, chequeo de
+  # límites Xray y entrada visible de contraseña (nunca silenciosa).
+  grep -q 'mask_install_log' "$output"
+  grep -q 'hextunnel_mask_stream' "$output"
+  grep -q 'xray-limit-check' "$output"
+  grep -Fq 'read -rp "  Contraseña: "' "$output"
+  if grep -q 'read -rsp' "$output"; then
+    echo "runtime $mode conserva lectura silenciosa de contraseña (read -rsp)" >&2
+    exit 1
+  fi
 done
 
 grep -q 'HEXTUNNEL_BETA_MODE' "$WORK/install-beta.sh"
