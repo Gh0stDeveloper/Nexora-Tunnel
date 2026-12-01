@@ -367,7 +367,7 @@ ipv6_ssh_session_active() {
 #     y restaura los valores previos del estado (network_restore_ipv6_policy).
 #   Sin estado previo registrado, se quita el drop-in y se vuelve a 0
 #   (habilitado) con aviso: el valor anterior es desconocido.
-HEXTUNNEL_IPV6_STATE_FILE="${HEXTUNNEL_IPV6_STATE_FILE:-$HEXTUNNEL_STATE/ipv6-state.env}"
+HEXTUNNEL_IPV6_STATE_FILE="${HEXTUNNEL_IPV6_STATE_FILE:-${HEXTUNNEL_STATE:-/var/lib/hextunnel}/ipv6-state.env}"
 HEXTUNNEL_IPV6_DROPIN=/etc/sysctl.d/99-hextunnel-disable-ipv6.conf
 
 network_ipv6_capture_runtime() {

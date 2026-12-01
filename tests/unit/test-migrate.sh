@@ -307,7 +307,7 @@ migrate_collect_inventory
 [[ "${MIGRATE_VERSION[slipstream]}" == "$SLIPSTREAM_HEAD" ]]
 [[ "${MIGRATE_VERSION[ssh]}" == 1:9.2p1-2+deb12u4 ]]
 [[ "${MIGRATE_VERSION[webmin]}" == 2.111 ]]
-[[ "${MIGRATE_VERSION[framework]}" == 1.0.0 ]]
+[[ "${MIGRATE_VERSION[framework]}" == 1.1.0 ]]
 # Rutas legacy adoptadas en su sitio (no las modernas).
 [[ "${MIGRATE_ROUTE[udp-custom]}" == *"binary_path=$FAKE_ROOT/root/udp/udp-custom"* ]]
 [[ "${MIGRATE_ROUTE[udp-custom]}" == *"config_path=$FAKE_ROOT/root/udp/config.json"* ]]
@@ -385,9 +385,9 @@ for module in ssh xray hysteria hysteria2 zivpn slowdns slipstream udp-custom we
   grep -q '^origin=legacy-adopt$' "$STATE_DIR/modules/$module"
 done
 grep -q '^version=v26.3.27$' "$STATE_DIR/modules/xray"
-grep -q '^version=1.0.0$' "$STATE_DIR/modules/legacy-all"
+grep -q '^version=1.1.0$' "$STATE_DIR/modules/legacy-all"
 grep -q '^adopted_at=' "$STATE_DIR/modules/legacy-all"
-grep -q '^adopted_by=1.0.0$' "$STATE_DIR/modules/legacy-all"
+grep -q '^adopted_by=1.1.0$' "$STATE_DIR/modules/legacy-all"
 for component in xray hysteria2 sing-box zivpn slowdns slipstream udp-custom badvpn ssh webmin framework; do
   [[ -f "$VERSIONS_DIR/$component" ]]
   grep -q '^adopted_from=legacy$' "$VERSIONS_DIR/$component"
@@ -426,7 +426,7 @@ marker_version="$(grep -E -m1 '^# hextunnel-version: ' "$ROOT/legacy/install-all
 [[ "$marker_version" == "$(tr -d '\r\n' < "$ROOT/VERSION")" ]]
 bash "$ROOT/scripts/prepare-legacy-runtime.sh" "$ROOT/legacy/install-all.sh" \
   "$TMPDIR_TEST/install-beta.sh" beta >/dev/null
-grep -q '^# hextunnel-version: 1.0.0$' "$TMPDIR_TEST/install-beta.sh"
+grep -q '^# hextunnel-version: 1.1.0$' "$TMPDIR_TEST/install-beta.sh"
 bash -n "$TMPDIR_TEST/install-beta.sh"
 
 stage dry-run-writes-nothing

@@ -47,4 +47,58 @@ done
 
 grep -q 'HEXTUNNEL_BETA_MODE' "$WORK/install-beta.sh"
 grep -q 'HEXTUNNEL_LICENSE_PREVALIDATED' "$WORK/install-licensed.sh"
+
+# Puerta de SO (fail-open): el saneador debe emitir el `elif` con
+# `$SUPPORT_LEVEL`. Sin el `$`, la condición compara el literal
+# `SUPPORT_LEVEL` y un SO no soportado no aborta la instalación.
+# Fixture mínimo con todas las líneas que el saneador exige (sus
+# contadores END salen 42 si falta alguna).
+os_gate_fixture="$WORK/os-gate-fixture.sh"
+cat > "$os_gate_fixture" <<'EOF_FIXTURE'
+#!/usr/bin/env bash
+validar_key_hextunnel
+echo "  -> Actualizando el sistema (apt upgrade)..."
+apt-get update -y && apt-get upgrade -y --with-new-pkgs
+systemctl stop systemd-resolved 2>/dev/null
+systemctl disable systemd-resolved 2>/dev/null
+rm -f /etc/resolv.conf
+printf 'nameserver %s\n' "1.1.1.1" > /etc/resolv.conf
+wget -q https://github.com/webmin/webmin/releases/download/2.111/webmin_2.111_all.deb
+systemctl restart webmin || true
+cat > /root/.profile <<'EOF_PROFILE'
+EOF_PROFILE
+# BadVPN Binary (Provides 127.0.0.1:7300 upstream for UDP Custom)
+chmod +x /usr/bin/badvpn-udpgw
+install_slipstream() {
+change_status() {
+  : # fixture body
+}
+curl -fsSL https://example.invalid/SLDNS/main/slowdns/sldns-server
+curl -fsSL https://example.invalid/sing-box_1.12.22_linux_amd64.deb
+curl -fsSL https://example.invalid/UDP-Custom/main/bin/udp-custom-linux-amd64
+curl -fsSL https://example.invalid/UDP-Custom/main/config/config.json
+curl -fsSL https://example.invalid/udp-zivpn/releases/download/udp-zivpn_1.4.9/udp-zivpn-linux-amd64
+SlowDNS_Listen=":53"
+cat > /tmp/dnsdist.conf <<'EOF_DNSDIST'
+setLocal("0.0.0.0:53")
+EOF_DNSDIST
+# === HYSTERIA v1 + CLOUDFLARE WARP ===
+sleep 2
+echo "  -> Instalando paquetes necesarios (esto tarda unos minutos)..." >&3
+chown root:root /var/log; chmod 755 /var/log; chown syslog:adm /var/log/syslog; chmod 640 /var/log/syslog
+if [ "$SUPPORT_LEVEL" = "unsupported" ]; then
+  echo "SO no soportado (fixture)"
+fi
+EOF_FIXTURE
+for mode in beta licensed; do
+  output="$WORK/install-os-gate-${mode}.sh"
+  bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
+    "$os_gate_fixture" "$output" "$mode" >/dev/null
+  bash -n "$output"
+  grep -Fq 'elif [ "$SUPPORT_LEVEL" = "unsupported" ]' "$output"
+  if grep -Fq 'elif [ "SUPPORT_LEVEL" = "unsupported" ]' "$output"; then
+    echo "runtime $mode emite el elif de la puerta de SO sin \$SUPPORT_LEVEL (fail-open)" >&2
+    exit 1
+  fi
+done
 printf 'legacy runtime sanitization, DNS binding, WARP recovery and syslog guard: ok\n'

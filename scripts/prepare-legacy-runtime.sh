@@ -137,7 +137,7 @@ $0 == "echo \"  -> Actualizando el sistema (apt upgrade)...\"" {
 }
 $0 == "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ]; then" {
   os_gate++
-  print "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ] && [[ \"${HEXTUNNEL_ALLOW_UNTESTED_PLATFORM:-0}\" = 1 ]]; then echo \"ADVERTENCIA: sistema operativo no probado; se continua porque HEXTUNNEL_ALLOW_UNTESTED_PLATFORM=1.\" >&2; elif [ \"SUPPORT_LEVEL\" = \"unsupported\" ]; then"
+  print "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ] && [[ \"${HEXTUNNEL_ALLOW_UNTESTED_PLATFORM:-0}\" = 1 ]]; then echo \"ADVERTENCIA: sistema operativo no probado; se continua porque HEXTUNNEL_ALLOW_UNTESTED_PLATFORM=1.\" >&2; elif [ \"$SUPPORT_LEVEL\" = \"unsupported\" ]; then"
   next
 }
 $0 == "apt-get update -y && apt-get upgrade -y --with-new-pkgs" {

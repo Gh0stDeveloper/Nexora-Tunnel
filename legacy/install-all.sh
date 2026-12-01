@@ -1723,7 +1723,7 @@ case "$(uname -m)" in
   *) echo "Unsupported Hysteria 2 architecture: $(uname -m)"; exit 1 ;;
 esac
 
-HYSTERIA2_RELEASE_URL="https://github.com/apernet/hysteria/releases/download/${HYSTERIA2_VER}"
+HYSTERIA2_RELEASE_URL="https://github.com/HyNetworks/hysteria/releases/download/${HYSTERIA2_VER}"
 hyst2_tmp=$(mktemp -d /tmp/hysteria2-install.XXXXXX) || exit 1
 if ! curl -fL --retry 3 -o "$hyst2_tmp/$HYSTERIA2_ASSET" "$HYSTERIA2_RELEASE_URL/$HYSTERIA2_ASSET" ||
    ! curl -fL --retry 3 -o "$hyst2_tmp/hashes.txt" "$HYSTERIA2_RELEASE_URL/hashes.txt"; then
