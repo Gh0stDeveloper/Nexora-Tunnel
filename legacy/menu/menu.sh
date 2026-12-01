@@ -1361,70 +1361,66 @@ extend_user() {
 
 # --- Monitor ---
 _proto_monitor_table() {
-  # _proto_monitor_table <título> <db> <tsv> <servicio> <nota>
-  # Tabla por cuenta para protocolos SIN sesiones en vivo: muestra
-  # USUARIO | EXPIRA | LÍMITE | EN LÍNEA ("—") y la nota honesta.
-  local title="$1" db="$2" tsv="$3" svc="$4" note="$5"
-  local svc_state total vigentes total_max has_unlimited u _sec exp max
-  total=0; vigentes=0; total_max=0; has_unlimited=0
-  echo -e "${YELLOW}${title}${NC}"
-  if systemctl is-active --quiet "$svc" 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
-  if [[ -f "$db" ]]; then
-    total=$(wc -l < "$db" 2>/dev/null || echo 0)
-    vigentes=$(awk -v d="$(date +%Y-%m-%d)" '$3 >= d {c++} END {print c+0}' "$db" 2>/dev/null || echo 0)
-  fi
-  echo "  Servicio: $svc_state | Cuentas registradas: $total (vigentes: $vigentes)"
-  printf '  %-20s %-12s %-10s %s\n' "USUARIO" "EXPIRA" "LÍMITE" "EN LÍNEA"
-  echo "  ------------------------------------------------"
+  # _proto_monitor_table <título> <db> <tsv>
+  # Protocolos SIN sesiones en vivo: una línea por cuenta,
+  # "<usuario>, expira <fecha>, <límite o "sin límite">".
+  # Sin cuentas, no imprime nada (la sección se omite).
+  local title="$1" db="$2" tsv="$3"
+  local u _sec exp max i
+  local -a _u=() _e=() _m=()
   if [[ -s "$db" ]]; then
     while read -r u _sec exp; do
       [[ -z "$u" ]] && continue
       max=$(proto_limit_get "$tsv" "$u")
-      if [[ -z "$max" ]]; then max="sin límite"; has_unlimited=1; else total_max=$((total_max + max)); fi
-      printf '  %-20s %-12s %-10s %s\n' "$u" "${exp:-?}" "$max" "—"
+      [[ -z "$max" ]] && max="sin límite"
+      _u+=("$u")
+      _e+=("${exp:-?}")
+      _m+=("$max")
     done < "$db"
   fi
-  echo "  ------------------------------------------------"
-  echo -e "  Máximo total: ${YELLOW}${total_max}${NC} (suma de los máximos por cuenta)"
-  (( has_unlimited == 1 )) && echo -e "  ${YELLOW}Nota: hay cuentas sin límite; no se cuentan en el máximo total.${NC}"
-  echo "  Sesiones en vivo: no se monitorea (${note})."
+  (( ${#_u[@]} == 0 )) && return 0
+  if (( ${#_u[@]} == 1 )); then
+    echo -e "    ${YELLOW}${title}${NC} — ${_u[0]}, expira ${_e[0]}, ${_m[0]}"
+  else
+    echo -e "    ${YELLOW}${title}${NC}"
+    for i in "${!_u[@]}"; do
+      echo "      ${_u[$i]} — expira ${_e[$i]} — ${_m[$i]}"
+    done
+  fi
 }
 online_users() {
-  local u online max total_online total_max has_unlimited
-  local svc_state _xu _xn _xm _xuuid _xexp _xray_total_seen _xray_total_max _xray_has_unlimited _xray_counts_tmp _f
+  local u online max total_online total_max
+  local _xu _xn _xm _xuuid _xexp _xray_total_seen _xray_total_max _xray_counts_tmp _f
+  local _row _slowdns_state _udp_state _slip_state
+  local -a _ssh_rows=()
   total_online=0
   total_max=0
-  has_unlimited=0
-  echo -e "\n${YELLOW}MONITOR DE SESIONES ACTIVAS — SSH (solo cuentas del panel)${NC}"
-  printf '  %-20s %-9s %s\n' "USUARIO" "EN LÍNEA" "MÁXIMO"
-  echo "  ------------------------------------------------"
+  clear
   while IFS= read -r u; do
     [[ -z "$u" ]] && continue
     is_protected_user "$u" && continue
     online=$(ssh_count_online "$u")
     max=$(ssh_limit_get "$u")
-    if [[ -z "$max" ]]; then max="sin límite"; has_unlimited=1; else total_max=$((total_max + max)); fi
+    [[ -z "$max" ]] && max="sin límite"
     total_online=$((total_online + online))
-    if (( online > 0 )); then
-      if [[ "$max" != "sin límite" ]] && (( online > max )); then
-        printf '  %-20s %-9s %s %s\n' "$u" "$online" "$max" "${RED}(Multi-Login)${NC}"
-      elif [[ "$max" != "sin límite" ]] && (( online == max )); then
-        printf '  %-20s %-9s %s %s\n' "$u" "$online" "$max" "${YELLOW}(al límite)${NC}"
-      else
-        printf '  %-20s %-9s %s\n' "$u" "$online" "$max"
-      fi
+    [[ "$max" != "sin límite" ]] && total_max=$((total_max + max))
+    if [[ "$max" != "sin límite" ]] && (( online > max )); then
+      _row=$(printf '      %-20s %s / %s %b' "$u" "$online" "$max" "${RED}(Multi-Login)${NC}")
+    elif [[ "$max" != "sin límite" ]] && (( online == max )); then
+      _row=$(printf '      %-20s %s / %s %b' "$u" "$online" "$max" "${YELLOW}(al límite)${NC}")
+    else
+      _row=$(printf '      %-20s %s / %s' "$u" "$online" "$max")
     fi
+    _ssh_rows+=("$_row")
   done < <(list_real_users)
-  echo "  ------------------------------------------------"
-  echo -e "  Total conectados: ${YELLOW}${total_online}${NC}"
-  echo -e "  Máximo total: ${YELLOW}${total_max}${NC} (suma de los máximos por cuenta)"
-  (( has_unlimited == 1 )) && echo -e "  ${YELLOW}Nota: hay cuentas sin límite; no se cuentan en el máximo total.${NC}"
-  echo ""
-  echo -e "${YELLOW}XRAY — vistos recientemente (últimos 15 min, solo lectura)${NC}"
-  printf '  %-20s %-9s %s\n' "USUARIO" "EN LÍNEA" "MÁXIMO"
-  echo "  ------------------------------------------------"
-  _xray_total_seen=0; _xray_total_max=0; _xray_has_unlimited=0
+  echo -e "  ${YELLOW}MONITOR DE SESIONES ACTIVAS${NC}"
+  echo -e "    ${YELLOW}SSH${NC} — conectados: ${YELLOW}${total_online}${NC} | máximo total: ${YELLOW}${total_max}${NC}"
+  (( ${#_ssh_rows[@]} > 0 )) && printf '%s\n' "${_ssh_rows[@]}"
   if [[ -f /var/log/xray/access.log ]]; then
+    echo -e "  ${YELLOW}XRAY — vistos recientemente (últimos 15 min, solo lectura)${NC}"
+    printf '  %-20s %-9s %s\n' "USUARIO" "EN LÍNEA" "MÁXIMO"
+    echo "  ------------------------------------------------"
+    _xray_total_seen=0; _xray_total_max=0
     _xray_counts_tmp=$(mktemp /tmp/xray-monitor.XXXXXX) || _xray_counts_tmp=""
     if [[ -n "$_xray_counts_tmp" ]]; then
       xray_recent_counts > "$_xray_counts_tmp" 2>/dev/null || true
@@ -1445,13 +1441,13 @@ online_users() {
         [[ -n "$_xu" ]] || continue
         _xn="${_xray_seen_map[$_xu]:-0}"
         _xm=$(xray_limit_get "$_xu")
-        if [[ -z "$_xm" ]]; then _xm="sin límite"; _xray_has_unlimited=1; else _xray_total_max=$((_xray_total_max + _xm)); fi
+        if [[ -z "$_xm" ]]; then _xm="sin límite"; else _xray_total_max=$((_xray_total_max + _xm)); fi
         _xray_total_seen=$((_xray_total_seen + _xn))
         if (( _xn > 0 )); then
           if [[ "$_xm" != "sin límite" ]] && (( _xn > _xm )); then
-            printf '  %-20s %-9s %s %s\n' "$_xu" "$_xn" "$_xm" "${RED}(Multi-Login)${NC}"
+            printf '  %-20s %-9s %s %b\n' "$_xu" "$_xn" "$_xm" "${RED}(Multi-Login)${NC}"
           elif [[ "$_xm" != "sin límite" ]] && (( _xn == _xm )); then
-            printf '  %-20s %-9s %s %s\n' "$_xu" "$_xn" "$_xm" "${YELLOW}(al límite)${NC}"
+            printf '  %-20s %-9s %s %b\n' "$_xu" "$_xn" "$_xm" "${YELLOW}(al límite)${NC}"
           else
             printf '  %-20s %-9s %s\n' "$_xu" "$_xn" "$_xm"
           fi
@@ -1463,33 +1459,14 @@ online_users() {
     echo "  ------------------------------------------------"
     echo -e "  Total vistos: ${YELLOW}${_xray_total_seen}${NC} (conexiones en 15 min)"
     echo -e "  Máximo total: ${YELLOW}${_xray_total_max}${NC} (suma de los máximos por cuenta)"
-    (( _xray_has_unlimited == 1 )) && echo -e "  ${YELLOW}Nota: hay cuentas sin límite; no se cuentan en el máximo total.${NC}"
-    echo "  (fuente: /var/log/xray/access.log; una línea es una conexión vista, no una sesión garantizada)"
-    echo "  (Xray no permite expulsar sesiones: el exceso solo se marca aquí y en syslog; para revocar una cuenta, Gestión Xray → Eliminar Cuenta)"
-  else
-    echo "  Log de acceso de Xray no encontrado."
   fi
-  echo ""
-  _proto_monitor_table "HYSTERIA v1" "$HYST_USER_DB" "$HYST_LIMIT_TSV" "hysteria-server" "sing-box no expone sesiones por usuario"
-  echo ""
-  _proto_monitor_table "HYSTERIA 2" "$HYST2_USER_DB" "$HYST2_LIMIT_TSV" "hysteria2-server" "Hysteria 2 no expone sesiones por usuario (trafficStats no está configurado)"
-  echo ""
-  _proto_monitor_table "ZIVPN" "$ZIVPN_USER_DB" "$ZIVPN_LIMIT_TSV" "zivpn.service" "ZiVPN no expone sesiones por usuario"
-  echo ""
-  echo -e "${YELLOW}SLOWDNS${NC}"
-  if systemctl is-active --quiet server-sldns 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
-  echo "  Servicio: $svc_state"
-  echo "  Sesiones en vivo: no se monitorea (SlowDNS no tiene cuentas por cliente)."
-  echo ""
-  echo -e "${YELLOW}UDP CUSTOM${NC}"
-  if systemctl is-active --quiet udp-custom 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
-  echo "  Servicio: $svc_state"
-  echo "  Sesiones en vivo: no se monitorea (UDP Custom no tiene cuentas por cliente)."
-  echo ""
-  echo -e "${YELLOW}SLIPSTREAM${NC}"
-  if systemctl is-active --quiet slipstream 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
-  echo "  Servicio: $svc_state | Dominio: ${SLIPSTREAM_DOMAIN:-No configurado}"
-  echo "  Sesiones en vivo: no se monitorea (SlipStream no tiene cuentas; es un túnel DNS sin autenticación por usuario)."
+  _proto_monitor_table "Hysteria 1" "$HYST_USER_DB" "$HYST_LIMIT_TSV"
+  _proto_monitor_table "Hysteria 2" "$HYST2_USER_DB" "$HYST2_LIMIT_TSV"
+  _proto_monitor_table "ZiVPN" "$ZIVPN_USER_DB" "$ZIVPN_LIMIT_TSV"
+  if systemctl is-active --quiet server-sldns 2>/dev/null; then _slowdns_state="activo"; else _slowdns_state="inactivo"; fi
+  if systemctl is-active --quiet udp-custom 2>/dev/null; then _udp_state="activo"; else _udp_state="inactivo"; fi
+  if systemctl is-active --quiet slipstream 2>/dev/null; then _slip_state="activo"; else _slip_state="inactivo"; fi
+  echo "    SlowDNS: ${_slowdns_state} | UDP Custom: ${_udp_state} | SlipStream: ${_slip_state}"
   pause_return
 }
 
