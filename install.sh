@@ -171,6 +171,13 @@ source "$SCRIPT_DIR/lib/secrets.sh"
 source "$SCRIPT_DIR/lib/validation.sh"
 source "$SCRIPT_DIR/lib/modules.sh"
 source "$SCRIPT_DIR/lib/framework.sh"
+# Fase 3: el actualizador por componente (orquestador + registro de
+# versiones). Se cargan aquí para que `install.sh upgrade` pueda llamar a
+# update_apply_all; update.sh no tiene guarda de carga, pero redefinir sus
+# funciones es inocuo (solo asigna variables en el nivel superior).
+source "$SCRIPT_DIR/lib/versions.sh"
+source "$SCRIPT_DIR/lib/update.sh"
+source "$SCRIPT_DIR/lib/update-run.sh"
 
 usage() {
   cat <<'EOF'
@@ -321,19 +328,21 @@ upgrade_verify_installed_version() {
   log_success "Versión instalada verificada: ${installed:-$reported}"
 }
 
-# MEN-H7: actualiza el framework y reinstala los módulos ya instalados,
-# conservando cuentas, listeners, NAT, firewall y configuración (cada
-# módulo reejecuta su instalador, que preserva su estado). Nunca pregunta
-# ni reinicia. legacy-all NO se reinstala aquí: reejecutar el instalador
-# heredado completo dentro de una actualización es destructivo; se avisa y
-# queda para reinstalación manual del módulo.
+# Fase 3: `upgrade` ya no reejecuta el instalador completo de cada módulo:
+# llama al orquestador (lib/update-run.sh), que actualiza solo lo cambiado
+# por componente, con respaldo previo, manifiesto firmado, prefetch,
+# transacciones por componente y registro de corrida. Tampoco exporta ya
+# HEXTUNNEL_FORCE=1 global: FORCE nunca debe borrar cuentas (el arreglo de
+# modules/xray.sh:290 de la Fase 1 lo hace seguro, pero el orquestador no
+# depende de él). legacy-all sigue sin actualizarse aquí: reejecutar el
+# instalador heredado completo dentro de una actualización es destructivo;
+# se avisa y queda para reinstalación manual del módulo.
 upgrade_installed_modules() {
   local module installed_modules=()
   require_root
   HEXTUNNEL_NON_INTERACTIVE=1
   HEXTUNNEL_NO_REBOOT=1
-  HEXTUNNEL_FORCE=1
-  export HEXTUNNEL_NON_INTERACTIVE HEXTUNNEL_NO_REBOOT HEXTUNNEL_FORCE
+  export HEXTUNNEL_NON_INTERACTIVE HEXTUNNEL_NO_REBOOT
   for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do
     [[ "$module" == legacy-all ]] && continue
     module_is_installed "$module" && installed_modules+=("$module")
@@ -341,18 +350,25 @@ upgrade_installed_modules() {
   if module_is_installed legacy-all; then
     log_warn "legacy-all está instalado y NO se actualiza con upgrade; reinstala el módulo legacy manualmente."
   fi
-  ((${#installed_modules[@]} > 0)) || die "No hay módulos instalados que actualizar."
-  log_info "Actualizando módulos instalados: $(join_by ', ' "${installed_modules[@]}")"
-  transaction_begin "upgrade-${HEXTUNNEL_VERSION}"
-  trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM HUP
-  install_framework
+  if ((${#installed_modules[@]} == 0)) && ! module_is_installed legacy-all; then
+    die "No hay módulos instalados que actualizar."
+  fi
+  if ((${#installed_modules[@]} > 0)); then
+    log_info "Actualizando módulos instalados: $(join_by ', ' "${installed_modules[@]}")"
+  else
+    log_info "Solo legacy-all instalado: se actualiza el framework y los componentes con registro; legacy-all queda para reinstalación manual."
+  fi
   install_update_public_key_if_shipped
-  for module in "${installed_modules[@]}"; do module_install "$module"; done
-  validate_selected_modules "${installed_modules[@]}"
+  # El orquestador gestiona respaldo, manifiesto, transacciones por
+  # componente y registro de corrida. Se corre en primer plano: este
+  # install.sh upgrade ya es el proceso verificado del bootstrap y debe
+  # terminar antes de devolver el control; y sin re-ejecución, porque
+  # este install.sh YA es el código nuevo del framework.
+  export HEXTUNNEL_UPDATE_NO_REEXEC=1
+  update_apply_all --all --foreground \
+    --channel "${HEXTUNNEL_UPDATE_CHANNEL:-stable}"
   upgrade_verify_installed_version
-  transaction_commit
-  trap - ERR INT TERM HUP
-  log_success "Actualización completada: $(join_by ', ' "${installed_modules[@]}")"
+  log_success "Actualización completada."
   log_info "Comprueba el sistema con: sudo hextunnel doctor"
 }
 

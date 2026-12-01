@@ -7,9 +7,16 @@ on:
       - bin/hextunnel
       - bin/hextunnel-update
       - lib/update.sh
+      - lib/update-run.sh
+      - lib/versions.sh
+      - config/versions.env
       - lib/rollback.sh
       - lib/backup.sh
       - lib/framework.sh
+      - tests/unit/test-update-run.sh
+      - tests/unit/test-versions.sh
+      - tests/integration/test-updater-hup.sh
+      - docs/UPDATER.md
       - .github/workflows/signed-update-integration.yml
   pull_request:
     paths:
@@ -17,9 +24,16 @@ on:
       - bin/hextunnel
       - bin/hextunnel-update
       - lib/update.sh
+      - lib/update-run.sh
+      - lib/versions.sh
+      - config/versions.env
       - lib/rollback.sh
       - lib/backup.sh
       - lib/framework.sh
+      - tests/unit/test-update-run.sh
+      - tests/unit/test-versions.sh
+      - tests/integration/test-updater-hup.sh
+      - docs/UPDATER.md
       - .github/workflows/signed-update-integration.yml
   workflow_dispatch:
 concurrency:
@@ -109,6 +123,12 @@ jobs:
                     sha256: $installer_sha
                   }
                 }
+              },
+              # ssh no tiene artefacto (va por apt) y el manifiesto fija
+              # su versión a FRAMEWORK_VERSION ("signed-update-v2" aquí).
+              ssh: {
+                version: "signed-update-v2",
+                changelog: "CI signed update"
               }
             }
           }' > "$work/manifest.json"
@@ -144,6 +164,29 @@ jobs:
           sudo test ! -e /opt/hextunnel/SIGNED-UPDATE-VERSION
           sudo test -x /opt/hextunnel/install.sh
           [[ "$(sudo cat "$transaction/status")" == ROLLED_BACK ]]
+
+      - name: Apply ssh per component via the orchestrator
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # El manifiesto fija ssh = FRAMEWORK_VERSION ("signed-update-v2"
+          # aquí); el registro quedó en 1.0.0 tras la instalación, así que
+          # ssh sale "actualizar" y apply lo re-ejecuta (drop-ins +
+          # validación) sin reiniciar sshd. La corrida va en primer plano
+          # (--foreground) para que el paso espere a que termine.
+          sudo hextunnel-update apply --only ssh --foreground --channel stable \
+            2>&1 | tee /tmp/update-apply-ssh.log
+          sudo hextunnel-update status > /tmp/update-status-ssh.out 2>&1
+          grep -q 'Estado: terminada' /tmp/update-status-ssh.out
+          grep -q 'ssh 1.0.0 -> signed-update-v2 done' /tmp/update-status-ssh.out
+          sudo hextunnel-update check --channel stable > /tmp/update-check-ssh.out 2>&1
+          grep -q '^ssh | signed-update-v2 | signed-update-v2 | al día$' /tmp/update-check-ssh.out
+          # Rollback del componente (COMMITTED exige --force) y el registro
+          # vuelve a 1.0.0, así que el check lo marca pendiente otra vez.
+          sudo hextunnel-update rollback --component ssh --force \
+            2>&1 | tee /tmp/update-rollback-ssh.log
+          sudo hextunnel-update check --channel stable > /tmp/update-check-ssh-rolled-back.out 2>&1
+          grep -q '^ssh | 1.0.0 | signed-update-v2 | actualizar$' /tmp/update-check-ssh-rolled-back.out
 
       - name: Reject a tampered signed manifest
         shell: bash
@@ -258,6 +301,11 @@ jobs:
             /tmp/update-check.json
             /tmp/update-check-installer.json
             /tmp/update-apply.log
+            /tmp/update-apply-ssh.log
+            /tmp/update-status-ssh.out
+            /tmp/update-check-ssh.out
+            /tmp/update-check-ssh-rolled-back.out
+            /tmp/update-rollback-ssh.log
             /tmp/update-installer.log
             /tmp/update-rollback.log
             /tmp/tampered.out
@@ -266,3 +314,33 @@ jobs:
             /tmp/installer-upgrade.marker
           if-no-files-found: warn
           retention-days: 7
+
+  # Fase 3: orquestador (stubbed, sin servicios reales). Cubre el orden
+  # de aplicación por componente, --only, --dry-run, no-changes,
+  # backup-fail, fallo por componente, continue-on-error, badvpn con
+  # udp-custom, Xray al final, detach, status y rollback, más el kill
+  # con SIGHUP a mitad de componente (test-updater-hup.sh). Los tests
+  # usan transacciones reales (stubbed) y exigen root.
+  update-orchestrator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax and lint for the updater
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y shellcheck jq
+          bash -n lib/update-run.sh lib/update.sh lib/versions.sh install.sh bin/hextunnel-update
+          bash -n tests/unit/test-update-run.sh tests/unit/test-versions.sh tests/integration/test-updater-hup.sh
+          shellcheck -S warning lib/update-run.sh lib/update.sh lib/versions.sh install.sh bin/hextunnel-update tests/unit/test-update-run.sh tests/unit/test-versions.sh tests/integration/test-updater-hup.sh
+
+      - name: Run orchestrator unit and HUP tests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo bash tests/unit/test-versions.sh
+          sudo bash tests/unit/test-update-run.sh
+          sudo bash tests/integration/test-updater-hup.sh

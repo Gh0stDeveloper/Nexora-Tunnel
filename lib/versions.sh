@@ -24,6 +24,16 @@
 #   - slowdns / udp-custom: SHA del binario primero (el artefacto del
 #     manifiesto ES el binario, así que la comparación del check usa el
 #     SHA del artefacto); registro como respaldo si falta el binario.
+#   - ssh / webmin (corrección Fase 3, hallazgo Fase 2/Worker B): el
+#     manifiesto fija ssh = FRAMEWORK_VERSION (sin pin; ssh va por apt)
+#     y webmin = pin 2.111; la detección dpkg nunca iguala esos valores
+#     (p. ej. openssh-server 1:9.2p1-2+deb12u4), así que ssh saldría
+#     SIEMPRE "actualizar". installed_version prefiere el registro y
+#     solo cae a dpkg/sshd -V cuando no hay registro; el registro lo
+#     escriben el instalador y el actualizador con la versión del
+#     manifiesto. Limitación documentada de la v1: si alguien actualiza
+#     webmin (u openssh) por apt fuera del actualizador, el registro
+#     sigue mandando y el check lo verá "al día".
 #
 # Overrides para tests (nunca en producción):
 #   HEXTUNNEL_VERSIONS_DIR   directorio del registro (defecto:
@@ -346,12 +356,16 @@ installed_version() {
       [[ -n "$version" ]] || version="$(versions_registry_value "$component" version 2>/dev/null || true)"
       ;;
     webmin)
-      version="$(versions_detect_webmin)"
-      [[ -n "$version" ]] || version="$(versions_registry_value "$component" version 2>/dev/null || true)"
+      # Registry-first (ver cabecera): el manifiesto fija el pin y la
+      # detección dpkg nunca lo iguala; el registro es la autoridad.
+      version="$(versions_registry_value "$component" version 2>/dev/null || true)"
+      [[ -n "$version" ]] || version="$(versions_detect_webmin)"
       ;;
     ssh)
-      version="$(versions_detect_ssh)"
-      [[ -n "$version" ]] || version="$(versions_registry_value "$component" version 2>/dev/null || true)"
+      # Registry-first (ver cabecera): el manifiesto fija ssh =
+      # FRAMEWORK_VERSION; la detección dpkg nunca lo iguala.
+      version="$(versions_registry_value "$component" version 2>/dev/null || true)"
+      [[ -n "$version" ]] || version="$(versions_detect_ssh)"
       ;;
     menu)
       version="$(versions_registry_value "$component" version 2>/dev/null || true)"
@@ -365,15 +379,19 @@ installed_version() {
 # versions_record_module_install <módulo>: registra la versión del módulo
 # recién instalado. Mejor esfuerzo: devuelve 1 si no se pudo determinar
 # ninguna versión (el llamador avisa, la instalación no falla por esto).
-# La versión sale del pin de versions.env cuando existe; si no (ssh), de
-# la detección viva. Para los componentes de binario sin flag se guarda
-# además el SHA-256 del binario instalado.
+# La versión sale del pin de versions.env cuando existe; ssh no tiene pin
+# y registra FRAMEWORK_VERSION (la versión del framework que aplicó por
+# última vez el módulo ssh, que es justo la versión que el manifiesto
+# publica para ssh); si no, de la detección viva. Para los componentes de
+# binario sin flag se guarda además el SHA-256 del binario instalado.
 versions_record_module_install() {
   local module="$1" component key version="" sha=""
   [[ -n "$module" ]] || return 1
   component="$(versions_component_for_module "$module")"
   key="$(versions_env_key_for_component "$component")"
-  if [[ -n "$key" ]]; then
+  if [[ "$component" == ssh ]]; then
+    version="$(versions_env_value FRAMEWORK_VERSION 2>/dev/null || true)"
+  elif [[ -n "$key" ]]; then
     version="$(versions_env_value "$key" 2>/dev/null || true)"
   fi
   if [[ -z "$version" ]]; then

@@ -251,7 +251,9 @@ versions_record_module_install slowdns
 [[ "$(versions_registry_value slowdns version)" == b667b0d15be0589cd89cd2f997873296ceb07ce2 ]]
 [[ "$(versions_registry_value slowdns sha256)" == "$SLOWDNS_SHA" ]]
 versions_record_module_install ssh
-[[ "$(versions_registry_value ssh version)" == 1:9.2p1-2+deb12u4 ]]
+# ssh registra FRAMEWORK_VERSION, no la versión dpkg detectada
+# (corrección Fase 3: el manifiesto fija ssh = FRAMEWORK_VERSION).
+[[ "$(versions_registry_value ssh version)" == 1.0.0 ]]
 versions_record_module_install legacy-all
 [[ "$(versions_registry_value menu version)" == 1.0.0 ]]
 
@@ -263,6 +265,50 @@ module_mark_installed xray
 [[ "$(module_installed_version xray)" == v26.3.27 ]]
 [[ "$(module_installed_version hysteria)" == 1.12.22 ]]
 [[ "$(module_installed_version legacy-all)" == 1.0.0 ]]
+
+stage detection-registry-first-ssh-webmin
+# Con registro, el registro manda aunque dpkg diga otra cosa (corrección
+# Fase 3: el manifiesto fija ssh = FRAMEWORK_VERSION y webmin = pin, y la
+# detección dpkg nunca los iguala).
+record_installed_version ssh 1.0.0 "" install
+record_installed_version webmin 2.111 "" install
+[[ "$(installed_version ssh)" == 1.0.0 ]]
+[[ "$(installed_version webmin)" == 2.111 ]]
+# Cambiar el registro cambia lo detectado (dpkg sigue en 1:9.2p1-2+deb12u4 / 2.111).
+record_installed_version ssh 9.9.9 "" update
+record_installed_version webmin 9.9.9 "" update
+[[ "$(installed_version ssh)" == 9.9.9 ]]
+[[ "$(installed_version webmin)" == 9.9.9 ]]
+# Sin registro, vuelve la detección dpkg.
+rm -f "$VERSIONS_DIR/ssh" "$VERSIONS_DIR/webmin"
+[[ "$(installed_version ssh)" == 1:9.2p1-2+deb12u4 ]]
+[[ "$(installed_version webmin)" == 2.111 ]]
+record_installed_version ssh 1.0.0 "" install
+record_installed_version webmin 2.111 "" install
+
+stage check-al-dia-ssh-webmin
+# Registro == manifiesto para ssh y webmin: el check los marca "al día".
+# Sin registro, dpkg 1:9.2p1-2+deb12u4 nunca igualaría FRAMEWORK_VERSION.
+CHECK_MANIFEST="$(mktemp /tmp/hextunnel-versions-check.XXXXXX.json)"
+jq -n '{
+  channel: "stable",
+  released_at: "2026-12-01T00:00:00Z",
+  components: {
+    framework: {version: "1.0.0", changelog: ""},
+    ssh: {version: "1.0.0", changelog: ""},
+    webmin: {version: "2.111", changelog: ""}
+  }
+}' > "$CHECK_MANIFEST"
+CHECK_OUT="$(versions_check_compare "$CHECK_MANIFEST")"
+printf '%s\n' "$CHECK_OUT" | grep -q '^ssh | 1.0.0 | 1.0.0 | al día$'
+printf '%s\n' "$CHECK_OUT" | grep -q '^webmin | 2.111 | 2.111 | al día$'
+# Al subir el framework, ssh (registro 1.0.0) sale "actualizar" y apply
+# lo re-ejecuta (drop-ins + validación).
+jq '.components.ssh.version = "1.0.1" | .components.framework.version = "1.0.1"' \
+  "$CHECK_MANIFEST" > "$CHECK_MANIFEST.2"
+CHECK_OUT="$(versions_check_compare "$CHECK_MANIFEST.2")"
+printf '%s\n' "$CHECK_OUT" | grep -q '^ssh | 1.0.0 | 1.0.1 | actualizar$'
+rm -f "$CHECK_MANIFEST" "$CHECK_MANIFEST.2"
 
 stage version-normalize
 [[ "$(versions_normalize app/v2.9.3)" == 2.9.3 ]]

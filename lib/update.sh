@@ -49,6 +49,8 @@ update_validate_manifest_schema() {
   # rechazado. El cambio es solo ese: cuando no hay artefactos no hay
   # nada que validar; cuando los hay, cada uno sigue exigiendo URL no
   # vacía y SHA-256. `ref`, cuando existe, debe ser una cadena.
+  # (Fase 3: la relajación del validador es la misma; se conserva la
+  # versión de la Fase 2, que además exige `ref` cadena.)
   jq -e '
     type == "object"
     and (.channel | type == "string")
@@ -90,10 +92,17 @@ update_fetch_verified_manifest() {
   update_validate_manifest_schema "$directory/manifest.json"
 }
 
+update_manifest_component_name() {
+  case "$1" in
+    hysteria) printf 'sing-box' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 update_manifest_artifact_fields() {
   local manifest="$1" component="$2" arch
   arch="${HEXTUNNEL_ARCH:-$(normalize_architecture)}"
-  jq -r --arg component "$component" --arg arch "$arch" '
+  jq -r --arg component "$(update_manifest_component_name "$component")" --arg arch "$arch" '
     (.components[$component].artifacts[$arch] // .components[$component].artifacts.all // empty)
     | [.url, .sha256] | @tsv
   ' "$manifest"
@@ -105,6 +114,19 @@ update_download_artifact() {
   IFS=$'\t' read -r url expected <<< "$fields"
   [[ -n "$url" && "$expected" =~ ^[A-Fa-f0-9]{64}$ ]] \
     || die "El manifiesto no contiene $component para ${HEXTUNNEL_ARCH:-$(normalize_architecture)}."
+  # Fase 3: si el orquestador ya descargó y verificó este artefacto en la
+  # fase de prefetch, se reutiliza la copia (se re-verifica su SHA aquí).
+  if [[ -n "${HEXTUNNEL_UPDATE_PREFETCH_DIR:-}" && -s "$HEXTUNNEL_UPDATE_PREFETCH_DIR/$component" ]]; then
+    actual="$(sha256sum "$HEXTUNNEL_UPDATE_PREFETCH_DIR/$component" | awk '{print tolower($1)}')"
+    if [[ "$actual" == "${expected,,}" ]]; then
+      UPDATE_ARTIFACT_SHA256="${expected,,}"
+      install -d -m 700 "$(dirname "$destination")"
+      cp -f "$HEXTUNNEL_UPDATE_PREFETCH_DIR/$component" "$destination"
+      log_debug "Artefacto reutilizado desde el prefetch verificado: $component"
+      return 0
+    fi
+    log_warn "El prefetch de $component no coincide con el manifiesto; se descarga de nuevo."
+  fi
   update_validate_url "$url"
   run_cmd curl -fL --retry 3 --connect-timeout 10 -o "$destination" "$url"
   UPDATE_ARTIFACT_SHA256="${expected,,}"
@@ -305,13 +327,94 @@ update_verify_installed_version() {
   log_success "Versión instalada verificada: $installed"
 }
 
+# Fase 3: BadVPN viaja con udp-custom (no tiene artefacto: se compila en la
+# caja). Si el manifiesto trae un ref distinto del registrado, se recompila
+# con udp_custom_install_badvpn. La recompilación exige el SHA-256 bloqueado
+# del fuente (config/component-lock.env) o HEXTUNNEL_ALLOW_UNVERIFIED_
+# DOWNLOADS=1; sin él, se avisa y BadVPN queda pendiente (el check lo
+# seguirá mostrando como desactualizado) en lugar de compilar sin verificar.
+update_badvpn_from_manifest() {
+  local manifest="$1" ref installed_ref=""
+  ref="$(jq -r '.components.badvpn.ref // .components.badvpn.version // empty' "$manifest" 2>/dev/null || true)"
+  [[ -n "$ref" ]] || { log_debug "El manifiesto no publica badvpn; se conserva el instalado."; return 0; }
+  if declare -F versions_registry_value >/dev/null 2>&1; then
+    installed_ref="$(versions_registry_value badvpn version 2>/dev/null || true)"
+  fi
+  if [[ "$installed_ref" == "$ref" ]]; then
+    log_debug "BadVPN ya está en $ref."
+    return 0
+  fi
+  if ! declare -F udp_custom_install_badvpn >/dev/null 2>&1; then
+    log_warn "No se pudo recompilar BadVPN (falta udp_custom_install_badvpn); queda en ${installed_ref:-desconocido}."
+    return 0
+  fi
+  if [[ -z "${HEXTUNNEL_BADVPN_SHA256:-}" && "${HEXTUNNEL_ALLOW_UNVERIFIED_DOWNLOADS:-0}" != 1 ]]; then
+    log_warn "BadVPN $ref no se recompila: falta el SHA-256 bloqueado del fuente (config/component-lock.env)."
+    return 0
+  fi
+  log_info "Recompilando BadVPN $ref (ref registrado: ${installed_ref:-ninguno})."
+  HEXTUNNEL_BADVPN_REF="$ref" udp_custom_install_badvpn
+  safe_restart_service hextunnel-badvpn "test -x /usr/local/libexec/hextunnel-badvpn-udpgw"
+}
+
+# Fase 3: registra la versión instalada tras una actualización correcta.
+# El nombre de registro es el del componente del manifiesto
+# (hysteria -> sing-box). Para ssh/webmin se registra la versión del
+# MANIFIESTO (ver el case de abajo), para que el check converja.
+# BadVPN se registra con el ref del manifiesto cuando viaja con
+# udp-custom. El archivo del registro
+# se respalda primero (backup_path) para que un rollback de la transacción
+# restaure también la versión registrada anterior. Mejor esfuerzo: devuelve
+# 1 si no se pudo registrar (el llamador avisa, la actualización no falla).
+update_record_component_version() {
+  local component="$1" version="$2" manifest="$3"
+  local record_component record_version record_sha badvpn_ref=""
+  if declare -F versions_component_for_module >/dev/null 2>&1; then
+    record_component="$(versions_component_for_module "$component")"
+  else
+    record_component="$component"
+  fi
+  record_version="$version"
+  record_sha="${UPDATE_ARTIFACT_SHA256:-}"
+  case "$record_component" in
+    ssh|webmin)
+      # Se registra la versión del MANIFIESTO, no la detectada: para ssh
+      # el manifiesto fija FRAMEWORK_VERSION y para webmin el pin; con
+      # installed_version registry-first, la detección devolvería el
+      # registro VIEJO (p. ej. ssh 1.0.0 tras subir el framework a 1.0.1)
+      # y el check nunca convergería. El registro es la autoridad y lo
+      # escribe el actualizador con la versión que acaba de aplicar.
+      record_sha=""
+      ;;
+    slipstream)
+      record_sha=""
+      ;;
+  esac
+  if declare -F versions_registry_file >/dev/null 2>&1 \
+    && declare -F record_installed_version >/dev/null 2>&1; then
+    backup_path "$(versions_registry_file "$record_component")" 2>/dev/null || true
+    record_installed_version "$record_component" "$record_version" "$record_sha" "update" || return 1
+  else
+    log_warn "lib/versions.sh no está cargado; no se registra la versión de $component."
+    return 1
+  fi
+  if [[ "$component" == udp-custom ]]; then
+    badvpn_ref="$(jq -r '.components.badvpn.ref // .components.badvpn.version // empty' "$manifest" 2>/dev/null || true)"
+    if [[ -n "$badvpn_ref" ]]; then
+      backup_path "$(versions_registry_file badvpn)" 2>/dev/null || true
+      record_installed_version badvpn "$badvpn_ref" "" "update" || return 1
+    fi
+  fi
+  return 0
+}
+
 update_component() {
   local component="$1" work manifest version changelog artifact=""
   work="$(mktemp -d /tmp/hextunnel-update.XXXXXX)"
   update_fetch_verified_manifest "$work"
   manifest="$work/manifest.json"
-  version="$(jq -r --arg component "$component" '.components[$component].version // empty' "$manifest")"
-  changelog="$(jq -r --arg component "$component" '.components[$component].changelog // empty' "$manifest")"
+  version="$(jq -r --arg component "$(update_manifest_component_name "$component")" '.components[$component].version // empty' "$manifest")"
+  changelog="$(jq -r --arg component "$(update_manifest_component_name "$component")" '.components[$component].changelog // empty' "$manifest")"
   [[ -n "$version" ]] || { rm -rf "$work"; die "Componente desconocido en el manifiesto: $component"; }
   log_info "Actualizando $component a $version"
   [[ -z "$changelog" ]] || log_info "Cambios: $changelog"
@@ -326,7 +429,14 @@ update_component() {
       update_download_artifact "$manifest" xray "$artifact"
       [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_xray_archive "$artifact" "$UPDATE_ARTIFACT_SHA256"
       xray_validate
-      safe_restart_service xray "/usr/local/bin/xray run -test -config /etc/xray/config.json"
+      # Fase 3: con HEXTUNNEL_UPDATE_DEFER_XRAY_RESTART=1 el orquestador
+      # difiere el reinicio al final de la corrida (Xray se reinicia el
+      # último); sin él, el comportamiento es el de siempre.
+      if [[ "${HEXTUNNEL_UPDATE_DEFER_XRAY_RESTART:-0}" == 1 ]]; then
+        log_info "Reinicio de Xray diferido al final de la corrida."
+      else
+        safe_restart_service xray "/usr/local/bin/xray run -test -config /etc/xray/config.json"
+      fi
       ;;
     hysteria2)
       artifact="$work/hysteria2"
@@ -366,6 +476,9 @@ update_component() {
       artifact="$work/udp-custom"
       update_download_artifact "$manifest" udp-custom "$artifact"
       [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_udp_custom_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
+      # Fase 3: BadVPN viaja con udp-custom (se compila en la caja; ver
+      # update_badvpn_from_manifest). Sin SHA bloqueado no se recompila.
+      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_badvpn_from_manifest "$manifest"
       udp_custom_validate
       safe_restart_service udp-custom "jq empty /etc/udp-custom/config.json"
       ;;
@@ -398,6 +511,13 @@ update_component() {
       die "La actualización individual de $component no está implementada."
       ;;
   esac
+  # Fase 3: registrar la versión instalada tras el éxito, antes del commit
+  # (el registro queda cubierto por el backup transaccional). Mejor
+  # esfuerzo: si no se puede registrar, se avisa y no falla la actualización.
+  if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
+    update_record_component_version "$component" "$version" "$manifest" \
+      || log_warn "No se pudo registrar la versión instalada de $component."
+  fi
   transaction_commit
   trap - ERR INT TERM HUP
   rm -rf "$work"

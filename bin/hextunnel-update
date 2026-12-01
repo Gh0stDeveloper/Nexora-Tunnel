@@ -2,7 +2,8 @@
 set -Eeuo pipefail
 ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
 [[ -f "$ROOT/lib/common.sh" ]] || ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-for file in common logging backup rollback systemd firewall secrets validation modules versions update; do
+for file in common logging backup rollback systemd firewall secrets validation modules versions update update-run; do
+  # shellcheck disable=SC1090
   source "$ROOT/lib/$file.sh"
 done
 HEXTUNNEL_DRY_RUN="${HEXTUNNEL_DRY_RUN:-0}"
@@ -12,28 +13,24 @@ load_hextunnel_secrets
 load_module_registry
 HEXTUNNEL_ARCH="$(normalize_architecture)"
 export HEXTUNNEL_ARCH
+# Ruta de este comando: el orquestador la usa para desacoplarse
+# (setsid + re-invocación) y para re-ejecutarse tras actualizar el framework.
+# Se respeta un valor previo (tests) y si no se calcula desde $0.
+HEXTUNNEL_UPDATE_SELF="${HEXTUNNEL_UPDATE_SELF:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/$(basename -- "${BASH_SOURCE[0]}")}"
+export HEXTUNNEL_UPDATE_SELF
 
 usage() {
   cat <<'EOF'
 hextunnel-update check [--channel stable|testing]
-hextunnel-update apply <framework|xray|hysteria2|zivpn|ssh|hysteria|slowdns|slipstream|udp-custom|webmin|installer> [--channel stable|testing]
+hextunnel-update apply <framework|xray|hysteria2|zivpn|ssh|hysteria|slowdns|slipstream|udp-custom|webmin|installer> [--channel stable|testing] [--dry-run]
+hextunnel-update apply [--all|--only <componente,componente...>] [--channel stable|testing] [--dry-run] [--detach] [--foreground] [--continue-on-error]
+hextunnel-update status [--run <id>]
+hextunnel-update rollback [--component <componente> | --run <id>] [--force]
 EOF
 }
 
 command="${1:-check}"
 shift || true
-component=""
-if [[ "$command" == apply ]]; then component="${1:-}"; shift || true; fi
-while (($# > 0)); do
-  case "$1" in
-    --channel) shift; HEXTUNNEL_UPDATE_CHANNEL="${1:-}" ;;
-    --channel=*) HEXTUNNEL_UPDATE_CHANNEL="${1#*=}" ;;
-    --dry-run) HEXTUNNEL_DRY_RUN=1 ;;
-    *) die "Opción desconocida: $1" ;;
-  esac
-  shift
-done
-export HEXTUNNEL_UPDATE_CHANNEL HEXTUNNEL_DRY_RUN
 case "$command" in
   check)
     # Fase 1: el check es comparativo (instalada vs disponible). El
@@ -42,12 +39,49 @@ case "$command" in
     # inválidos mueren ahí (die, salida no cero) antes de comparar nada.
     # El check no escribe fuera de directorios temporales ni reinicia
     # ningún servicio.
+    while (($# > 0)); do
+      case "$1" in
+        --channel) shift; HEXTUNNEL_UPDATE_CHANNEL="${1:-}" ;;
+        --channel=*) HEXTUNNEL_UPDATE_CHANNEL="${1#*=}" ;;
+        --dry-run) HEXTUNNEL_DRY_RUN=1 ;;
+        *) die "Opción desconocida: $1" ;;
+      esac
+      shift
+    done
+    export HEXTUNNEL_UPDATE_CHANNEL HEXTUNNEL_DRY_RUN
     work="$(mktemp -d /tmp/hextunnel-update.XXXXXX)"
     trap 'rm -rf "$work"' EXIT
     update_fetch_verified_manifest "$work"
     versions_check_compare "$work/manifest.json"
     ;;
-  apply) [[ -n "$component" ]] || { usage; exit 64; }; update_component "$component" ;;
+  apply)
+    # Con un componente explícito, la ruta individual de siempre
+    # (update_component, en primer plano). Sin componente (o con --all /
+    # --only), el orquestador de la Fase 3: desacoplado por defecto.
+    if [[ $# -eq 0 || "${1:-}" == --* ]]; then
+      update_apply_all "$@"
+    else
+      component="$1"
+      shift
+      while (($# > 0)); do
+        case "$1" in
+          --channel) shift; HEXTUNNEL_UPDATE_CHANNEL="${1:-}" ;;
+          --channel=*) HEXTUNNEL_UPDATE_CHANNEL="${1#*=}" ;;
+          --dry-run) HEXTUNNEL_DRY_RUN=1 ;;
+          *) die "Opción desconocida: $1" ;;
+        esac
+        shift
+      done
+      export HEXTUNNEL_UPDATE_CHANNEL HEXTUNNEL_DRY_RUN
+      update_component "$component"
+    fi
+    ;;
+  status)
+    update_status "$@"
+    ;;
+  rollback)
+    update_rollback_run "$@"
+    ;;
   help|--help|-h) usage ;;
   *) usage; exit 64 ;;
 esac

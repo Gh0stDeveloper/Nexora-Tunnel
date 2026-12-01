@@ -60,19 +60,43 @@ Los respaldos deben copiarse fuera del VPS. Un respaldo almacenado únicamente e
 
 Las actualizaciones de producción utilizan manifiestos firmados y SHA-256. Hasta que el servidor privado esté disponible, no configure URLs de actualización públicas ficticias.
 
-Antes de aplicar una actualización:
+Flujo recomendado: **check → backup → apply → doctor**.
 
 ```bash
-sudo hextunnel-backup create
+# 1. Ver qué hay disponible (solo lectura, no toca nada).
 sudo hextunnel update check
-```
 
-Después:
+# 2. Respaldo manual antes de aplicar.
+sudo hextunnel-backup create
 
-```bash
-sudo systemctl --failed
+# 3. Aplicar (se desacopla por defecto; sigue en segundo plano).
+sudo hextunnel update apply
+
+# 4. Seguir la corrida y verificar al final.
+sudo hextunnel update status
 sudo hextunnel doctor
 ```
+
+`apply` crea SIEMPRE su propio respaldo antes de comparar nada; si ese
+respaldo falla, la corrida se detiene sin tocar nada. El respaldo manual
+del paso 2 es la copia extra del operador.
+
+- Si no hay nada que actualizar, `apply` imprime "todo al día" y termina
+  sin instalar nada (el único efecto es el respaldo que creó).
+- `apply` descarga y verifica TODOS los artefactos antes de tocar nada;
+  si una descarga falla, aborta antes de instalar.
+- Cada componente se actualiza en su propia transacción, en orden de
+  dependencias; si uno falla, se revierte solo ese componente y la
+  corrida se detiene (salvo `--continue-on-error`).
+- Xray se reinicia al final de la corrida y solo si su binario o su
+  unidad cambiaron. Si la sesión SSH viene por el túnel, `apply` avisa
+  antes del reinicio pero no se detiene.
+- Para aplicar solo algunos componentes: `sudo hextunnel update apply --only xray,zivpn`.
+- Para verlo en primer plano: `sudo hextunnel update apply --foreground`.
+- Para simular sin tocar nada: `sudo hextunnel update apply --dry-run`.
+- Rollback de un componente: `sudo hextunnel update rollback --component xray` (las transacciones confirmadas exigen `--force`).
+
+El detalle completo está en `docs/UPDATER.md`.
 
 ## Reinicio controlado
 

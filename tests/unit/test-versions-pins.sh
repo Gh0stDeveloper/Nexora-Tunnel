@@ -101,8 +101,10 @@ stage webmin-and-framework
 # Webmin moderno se actualiza por apt y no fija versión en el código:
 # el pin vive solo en versions.env (y en el legacy, informativo abajo).
 # scripts/prepare-legacy-runtime.sh lo trae en la regla del sanitizador
-# que casa la línea webmin del legacy (no es un pin que instale nada).
-pin_files_only "$WEBMIN_VERSION" "scripts/prepare-legacy-runtime.sh"
+# que casa la línea webmin del legacy (no es un pin que instale nada) y
+# lib/versions.sh solo lo menciona en el comentario de la corrección
+# registry-first de la Fase 3 (tampoco es un pin).
+pin_files_only "$WEBMIN_VERSION" "lib/versions.sh scripts/prepare-legacy-runtime.sh"
 [[ "$FRAMEWORK_VERSION" == "$(tr -d '\r\n' < "$ROOT/VERSION")" ]] \
   || { printf 'FRAMEWORK_VERSION (%s) no es igual a VERSION (%s)\n' \
     "$FRAMEWORK_VERSION" "$(tr -d '\r\n' < "$ROOT/VERSION")" >&2; exit 1; }

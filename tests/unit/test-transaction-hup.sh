@@ -15,9 +15,13 @@ stage() { printf 'TEST: %s\n' "$1"; }
 
 # --- Comprobación estática: HUP en cada trampa y en cada cierre ------------
 stage static-traps
-# install.sh: 3 trampas de transacción (upgrade/install/uninstall) + 3 cierres
-[[ "$(grep -cF "trap 'transaction_fail" "$ROOT/install.sh")" == 3 ]]
-[[ "$(grep -cF 'ERR INT TERM HUP' "$ROOT/install.sh")" == 6 ]]
+# install.sh: 2 trampas de transacción (install/uninstall) + 2 cierres.
+# upgrade ya no abre transacción propia (Fase 3): delega en el orquestador
+# (lib/update-run.sh), que corre cada componente en un hijo con su propia
+# transacción dentro de update_component (ver abajo, con HUP); el manejo de
+# señales del orquestador lo cubre tests/integration/test-updater-hup.sh.
+[[ "$(grep -cF "trap 'transaction_fail" "$ROOT/install.sh")" == 2 ]]
+[[ "$(grep -cF 'ERR INT TERM HUP' "$ROOT/install.sh")" == 4 ]]
 # lib/update.sh: 1 trampa (update_component) + 1 cierre
 [[ "$(grep -cF "trap 'transaction_fail" "$ROOT/lib/update.sh")" == 1 ]]
 [[ "$(grep -cF 'ERR INT TERM HUP' "$ROOT/lib/update.sh")" == 2 ]]
