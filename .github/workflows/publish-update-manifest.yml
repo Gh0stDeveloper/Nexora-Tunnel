@@ -145,13 +145,25 @@ jobs:
             || { echo '::error::slipstream: ref no es el commit'; exit 1; }
           # Cada artefacto: descargable + SHA-256 del manifiesto; si es un
           # asset de release de GitHub, también contra el digest de la API.
+          # installer y framework apuntan al release que se crea en el
+          # paso siguiente (aún no existe): se verifican contra los
+          # archivos locales que ese paso publicará, no por descarga.
+          version="$(tr -d '\r\n' < VERSION)"
           while IFS=$'\t' read -r component arch url sha; do
-            file="$work/$component-$arch"
-            echo "Verificando $component/$arch: $url"
-            curl -fL --retry 3 --connect-timeout 15 --max-time 300 -o "$file" "$url"
+            if [[ "$component" == installer ]]; then
+              file="install.sh"
+            elif [[ "$component" == framework ]]; then
+              file="dist/hextunnel-$version.tar.gz"
+            else
+              file="$work/$component-$arch"
+              echo "Verificando $component/$arch: $url"
+              curl -fL --retry 3 --connect-timeout 15 --max-time 300 -o "$file" "$url"
+            fi
             actual="$(sha256sum "$file" | awk '{print tolower($1)}')"
             [[ "$actual" == "${sha,,}" ]] \
               || { echo "::error::$component/$arch: SHA-256 $actual, el manifiesto dice $sha"; exit 1; }
+            # Los artefactos locales no tienen digest en la API todavía.
+            [[ "$component" == installer || "$component" == framework ]] && continue
             if [[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/releases/download/([^/]+)/(.+)$ ]]; then
               owner="${BASH_REMATCH[1]}"
               repo="${BASH_REMATCH[2]}"
@@ -162,10 +174,15 @@ jobs:
                 "https://api.github.com/repos/$owner/$repo/releases/tags/$tag")"
               digest="$(jq -r --arg asset "$asset" \
                 '.assets[] | select(.name == $asset) | (.digest // empty)' <<< "$metadata" | head -n1)"
-              [[ -n "$digest" ]] \
-                || { echo "::error::$component/$arch: la API no devuelve digest para $asset"; exit 1; }
-              [[ "$digest" == "sha256:$actual" ]] \
-                || { echo "::error::$component/$arch: digest de GitHub $digest, descarga $actual"; exit 1; }
+              if [[ -z "$digest" ]]; then
+                # Algunos upstreams (p. ej. ZiVPN) no publican digest en
+                # la API: se avisa y se sigue (el SHA-256 de la descarga
+                # ya se comprobó arriba; la ruta estricta son los
+                # secretos HEXTUNNEL_LOCK_*_SHA256).
+                echo "::warning::$component/$arch: la API no devuelve digest para $asset; se omite el cruce"
+              elif [[ "$digest" != "sha256:$actual" ]]; then
+                echo "::error::$component/$arch: digest de GitHub $digest, descarga $actual"; exit 1
+              fi
             fi
           done < <(jq -r '.components | to_entries[] | .key as $c | (.value.artifacts // {}) | to_entries[] | [$c, .key, .value.url, .value.sha256] | @tsv' "$manifest")
           echo 'Todos los artefactos del manifiesto verificados.'
