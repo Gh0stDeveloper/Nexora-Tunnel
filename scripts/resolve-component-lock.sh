@@ -1,4 +1,23 @@
 #!/usr/bin/env bash
+# Resuelve y fija (lock) los binarios de terceros: descarga cada artefacto
+# y registra su URL + SHA-256 en config/component-lock.env.
+#
+# Fuente de los pins: config/versions.env cuando existe (única fuente de
+# verdad); las variables HEXTUNNEL_LOCK_* lo anulan. Sin versions.env el
+# script falla cerrado (los pins no se inventan ni se duplican aquí).
+#
+# Lo consume scripts/build-update-manifest.sh, que lee de este lock:
+#   HEXTUNNEL_XRAY_AMD64/ARM64_BINARY_URL|SHA256,
+#   HEXTUNNEL_HYSTERIA2_AMD64/ARM64_BINARY_URL|SHA256,
+#   HEXTUNNEL_SINGBOX_BINARY_URL|SHA256 (amd64) y
+#   HEXTUNNEL_SINGBOX_ARM64_BINARY_URL|SHA256,
+#   HEXTUNNEL_ZIVPN_AMD64/ARM64_BINARY_URL|SHA256,
+#   HEXTUNNEL_SLOWDNS_BINARY_URL|SHA256,
+#   HEXTUNNEL_UDP_CUSTOM_BINARY_URL|SHA256,
+#   HEXTUNNEL_BADVPN_SOURCE_URL|SHA256 (tarball del tag; el binario se
+#   compila en la caja, así que este SHA es del fuente, no del binario).
+# El lock se carga como valores predeterminados; el entorno o
+# /etc/hextunnel/hextunnel.env pueden anularlos.
 set -Eeuo pipefail
 umask 077
 
@@ -8,23 +27,54 @@ WORK="$(mktemp -d /tmp/hextunnel-component-lock.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 mkdir -p "$(dirname "$OUTPUT")"
 
-UDP_REF="${HEXTUNNEL_LOCK_UDP_REF:-d7bb82abb6b36f1320bc349f36c0746b335a9ff9}"
-SLOWDNS_REF="${HEXTUNNEL_LOCK_SLOWDNS_REF:-b667b0d15be0589cd89cd2f997873296ceb07ce2}"
-BADVPN_REF="${HEXTUNNEL_LOCK_BADVPN_REF:-1.999.130}"
-SINGBOX_VERSION="${HEXTUNNEL_LOCK_SINGBOX_VERSION:-1.12.22}"
-ZIVPN_VERSION="${HEXTUNNEL_LOCK_ZIVPN_VERSION:-udp-zivpn_1.4.9}"
+# Pins desde versions.env (sin duplicarlos aquí). Cada HEXTUNNEL_LOCK_*
+# sigue pudiendo anular el pin para un caso puntual. Sin versions.env
+# (o sin override) el script falla cerrado: los pins no se inventan.
+if [[ -r "$ROOT/config/versions.env" ]]; then
+  # shellcheck disable=SC1091
+  source "$ROOT/config/versions.env"
+fi
+UDP_REF="${HEXTUNNEL_LOCK_UDP_REF:-${UDPCUSTOM_REF:-}}"
+SLOWDNS_REF="${HEXTUNNEL_LOCK_SLOWDNS_REF:-${SLOWDNS_REF:-}}"
+BADVPN_REF="${HEXTUNNEL_LOCK_BADVPN_REF:-${BADVPN_TAG:-}}"
+SINGBOX_VERSION="${HEXTUNNEL_LOCK_SINGBOX_VERSION:-${SINGBOX_VERSION:-}}"
+ZIVPN_VERSION="${HEXTUNNEL_LOCK_ZIVPN_VERSION:-udp-zivpn_${ZIVPN_VERSION:-}}"
+XRAY_VERSION="${HEXTUNNEL_LOCK_XRAY_VERSION:-${XRAY_VERSION:-}}"
+HYSTERIA2_VERSION="${HEXTUNNEL_LOCK_HYSTERIA2_VERSION:-${HYSTERIA2_VERSION:-}}"
+# ZiVPN: el pin de versions.env es la versión (1.4.9); el tag del release
+# es udp-zivpn_<versión>. Si el override ya trae el prefijo, se respeta.
+case "$ZIVPN_VERSION" in
+  udp-zivpn_) ZIVPN_VERSION="" ;;
+  udp-zivpn_*) ;;
+  *) ZIVPN_VERSION="udp-zivpn_${ZIVPN_VERSION}" ;;
+esac
+for pin in "$UDP_REF" "$SLOWDNS_REF" "$BADVPN_REF" "$SINGBOX_VERSION" \
+  "$ZIVPN_VERSION" "$XRAY_VERSION" "$HYSTERIA2_VERSION"; do
+  [[ -n "$pin" ]] || {
+    printf 'ERROR: falta un pin: config/versions.env no fija todas las versiones (o usa HEXTUNNEL_LOCK_* para anularlo).\n' >&2
+    exit 1
+  }
+done
+unset pin
 
 # INF-M2: los hashes esperados son entradas obligatorias, publicadas fuera de
 # banda (el operador/CI los fija antes de ejecutar). Sin ellos, el lock solo
 # registraría "lo que haya devuelto el servidor", y un origen comprometido
 # quedaría plasmado como válido. El script falla antes de descargar si falta
-# alguno; cada descarga se compara con su hash esperado.
+# alguno; cada descarga se compara con su hash esperado. Son cinco: los
+# tres archivos sin digest en API (UDP Custom, SlowDNS, BadVPN) más los
+# dos de ZiVPN, cuyo release NO publica digest en la API de GitHub
+# (verificado en vivo 2026-12-01: los 3 assets del release de ZiVPN no
+# tienen `digest`); sin estos dos, el lock de ZiVPN no se puede verificar.
 UDP_SHA_EXPECTED="${HEXTUNNEL_LOCK_UDP_SHA256:-}"
 SLOWDNS_SHA_EXPECTED="${HEXTUNNEL_LOCK_SLOWDNS_SHA256:-}"
 BADVPN_SHA_EXPECTED="${HEXTUNNEL_LOCK_BADVPN_SHA256:-}"
-for expected_hash in "$UDP_SHA_EXPECTED" "$SLOWDNS_SHA_EXPECTED" "$BADVPN_SHA_EXPECTED"; do
+ZIVPN_AMD64_SHA_EXPECTED="${HEXTUNNEL_LOCK_ZIVPN_AMD64_SHA256:-}"
+ZIVPN_ARM64_SHA_EXPECTED="${HEXTUNNEL_LOCK_ZIVPN_ARM64_SHA256:-}"
+for expected_hash in "$UDP_SHA_EXPECTED" "$SLOWDNS_SHA_EXPECTED" "$BADVPN_SHA_EXPECTED" \
+  "$ZIVPN_AMD64_SHA_EXPECTED" "$ZIVPN_ARM64_SHA_EXPECTED"; do
   [[ -n "$expected_hash" && "$expected_hash" =~ ^[0-9a-fA-F]{64}$ ]] || {
-    printf 'ERROR: HEXTUNNEL_LOCK_UDP_SHA256, HEXTUNNEL_LOCK_SLOWDNS_SHA256 y HEXTUNNEL_LOCK_BADVPN_SHA256 son obligatorios (SHA-256 hex de 64 caracteres).\n' >&2
+    printf 'ERROR: HEXTUNNEL_LOCK_UDP_SHA256, HEXTUNNEL_LOCK_SLOWDNS_SHA256, HEXTUNNEL_LOCK_BADVPN_SHA256, HEXTUNNEL_LOCK_ZIVPN_AMD64_SHA256 y HEXTUNNEL_LOCK_ZIVPN_ARM64_SHA256 son obligatorios (SHA-256 hex de 64 caracteres).\n' >&2
     exit 1
   }
 done
@@ -64,6 +114,32 @@ release_asset() {
   printf '%s\t%s\n' "$url" "$actual"
 }
 
+# release_asset_expected <repo> <tag> <asset> <output> <sha-esperado>:
+# como release_asset, pero para releases cuya API no publica digest
+# (ZiVPN): la verificación es contra el SHA esperado fuera de banda,
+# el mismo patrón INF-M2 que UDP Custom, SlowDNS y BadVPN. Sin digest
+# ni SHA esperado no hay verificación independiente, así que el SHA
+# esperado es obligatorio y se comprueba antes de descargar.
+release_asset_expected() {
+  local repository="$1" tag="$2" asset="$3" output="$4" expected="$5" metadata url actual
+  [[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]] || {
+    printf 'ERROR: SHA esperado inválido para %s\n' "$asset" >&2
+    exit 1
+  }
+  metadata="$(curl -fsSL --retry 4 --retry-all-errors \
+    -H 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/${repository}/releases/tags/${tag}")"
+  url="$(jq -r --arg asset "$asset" '.assets[] | select(.name == $asset) | .browser_download_url' <<< "$metadata" | head -n1)"
+  [[ -n "$url" && "$url" != null ]] || { printf 'ERROR: falta %s en %s %s\n' "$asset" "$repository" "$tag" >&2; exit 1; }
+  fetch "$url" "$output"
+  actual="$(sha256sum "$output" | awk '{print tolower($1)}')"
+  [[ "$actual" == "${expected,,}" ]] || {
+    printf 'ERROR: SHA-256 de %s no coincide con el esperado fuera de banda\n' "$asset" >&2
+    exit 1
+  }
+  printf '%s\t%s\n' "$url" "$actual"
+}
+
 emit_default() {
   local name="$1" value="$2"
   printf '%s="${%s:-%s}"\n' "$name" "$name" "$(printf '%q' "$value")"
@@ -81,20 +157,41 @@ BADVPN_SHA="$(sha256sum "$WORK/badvpn.tar.gz" | awk '{print tolower($1)}')"
 
 IFS=$'\t' read -r SINGBOX_URL SINGBOX_SHA < <(
   release_asset SagerNet/sing-box "v${SINGBOX_VERSION}" \
-    "sing-box_${SINGBOX_VERSION}_linux_amd64.deb" "$WORK/sing-box.deb"
+    "sing-box_${SINGBOX_VERSION}_linux_amd64.deb" "$WORK/sing-box-amd64.deb"
+)
+IFS=$'\t' read -r SINGBOX_ARM64_URL SINGBOX_ARM64_SHA < <(
+  release_asset SagerNet/sing-box "v${SINGBOX_VERSION}" \
+    "sing-box_${SINGBOX_VERSION}_linux_arm64.deb" "$WORK/sing-box-arm64.deb"
 )
 IFS=$'\t' read -r ZIVPN_AMD64_URL ZIVPN_AMD64_SHA < <(
-  release_asset zahidbd2/udp-zivpn "$ZIVPN_VERSION" \
-    udp-zivpn-linux-amd64 "$WORK/zivpn-amd64"
+  release_asset_expected zahidbd2/udp-zivpn "$ZIVPN_VERSION" \
+    udp-zivpn-linux-amd64 "$WORK/zivpn-amd64" "$ZIVPN_AMD64_SHA_EXPECTED"
 )
 IFS=$'\t' read -r ZIVPN_ARM64_URL ZIVPN_ARM64_SHA < <(
-  release_asset zahidbd2/udp-zivpn "$ZIVPN_VERSION" \
-    udp-zivpn-linux-arm64 "$WORK/zivpn-arm64"
+  release_asset_expected zahidbd2/udp-zivpn "$ZIVPN_VERSION" \
+    udp-zivpn-linux-arm64 "$WORK/zivpn-arm64" "$ZIVPN_ARM64_SHA_EXPECTED"
+)
+IFS=$'\t' read -r XRAY_AMD64_URL XRAY_AMD64_SHA < <(
+  release_asset XTLS/Xray-core "$XRAY_VERSION" \
+    Xray-linux-64.zip "$WORK/xray-amd64.zip"
+)
+IFS=$'\t' read -r XRAY_ARM64_URL XRAY_ARM64_SHA < <(
+  release_asset XTLS/Xray-core "$XRAY_VERSION" \
+    Xray-linux-arm64-v8a.zip "$WORK/xray-arm64.zip"
+)
+IFS=$'\t' read -r HYSTERIA2_AMD64_URL HYSTERIA2_AMD64_SHA < <(
+  release_asset apernet/hysteria "$HYSTERIA2_VERSION" \
+    hysteria-linux-amd64 "$WORK/hysteria2-amd64"
+)
+IFS=$'\t' read -r HYSTERIA2_ARM64_URL HYSTERIA2_ARM64_SHA < <(
+  release_asset apernet/hysteria "$HYSTERIA2_VERSION" \
+    hysteria-linux-arm64 "$WORK/hysteria2-arm64"
 )
 
 {
   printf '%s\n' '# Generado por scripts/resolve-component-lock.sh. No editar manualmente.'
   printf '%s\n' '# Se carga como valores predeterminados; el entorno o /etc/hextunnel/hextunnel.env pueden anularlos.'
+  printf '%s\n' '# Lo consume scripts/build-update-manifest.sh (Fase 2): URL+SHA de cada binario de terceros.'
   printf '%s\n' 'HEXTUNNEL_COMPONENT_LOCK_VERSION=1'
   emit_default HEXTUNNEL_UDP_CUSTOM_REF "$UDP_REF"
   emit_default HEXTUNNEL_UDP_CUSTOM_BINARY_URL "$UDP_URL"
@@ -108,22 +205,39 @@ IFS=$'\t' read -r ZIVPN_ARM64_URL ZIVPN_ARM64_SHA < <(
   emit_default HEXTUNNEL_SINGBOX_VERSION "$SINGBOX_VERSION"
   emit_default HEXTUNNEL_SINGBOX_BINARY_URL "$SINGBOX_URL"
   emit_default HEXTUNNEL_SINGBOX_SHA256 "$SINGBOX_SHA"
+  emit_default HEXTUNNEL_SINGBOX_ARM64_BINARY_URL "$SINGBOX_ARM64_URL"
+  emit_default HEXTUNNEL_SINGBOX_ARM64_SHA256 "$SINGBOX_ARM64_SHA"
   emit_default HEXTUNNEL_ZIVPN_VERSION "$ZIVPN_VERSION"
   emit_default HEXTUNNEL_ZIVPN_AMD64_BINARY_URL "$ZIVPN_AMD64_URL"
   emit_default HEXTUNNEL_ZIVPN_AMD64_SHA256 "$ZIVPN_AMD64_SHA"
   emit_default HEXTUNNEL_ZIVPN_ARM64_BINARY_URL "$ZIVPN_ARM64_URL"
   emit_default HEXTUNNEL_ZIVPN_ARM64_SHA256 "$ZIVPN_ARM64_SHA"
+  emit_default HEXTUNNEL_XRAY_VERSION "$XRAY_VERSION"
+  emit_default HEXTUNNEL_XRAY_AMD64_BINARY_URL "$XRAY_AMD64_URL"
+  emit_default HEXTUNNEL_XRAY_AMD64_SHA256 "$XRAY_AMD64_SHA"
+  emit_default HEXTUNNEL_XRAY_ARM64_BINARY_URL "$XRAY_ARM64_URL"
+  emit_default HEXTUNNEL_XRAY_ARM64_SHA256 "$XRAY_ARM64_SHA"
+  emit_default HEXTUNNEL_HYSTERIA2_VERSION "$HYSTERIA2_VERSION"
+  emit_default HEXTUNNEL_HYSTERIA2_AMD64_BINARY_URL "$HYSTERIA2_AMD64_URL"
+  emit_default HEXTUNNEL_HYSTERIA2_AMD64_SHA256 "$HYSTERIA2_AMD64_SHA"
+  emit_default HEXTUNNEL_HYSTERIA2_ARM64_BINARY_URL "$HYSTERIA2_ARM64_URL"
+  emit_default HEXTUNNEL_HYSTERIA2_ARM64_SHA256 "$HYSTERIA2_ARM64_SHA"
   # Compatibilidad con instalaciones y herramientas que todavía leen las variables genéricas.
   emit_default HEXTUNNEL_ZIVPN_BINARY_URL "$ZIVPN_AMD64_URL"
   emit_default HEXTUNNEL_ZIVPN_SHA256 "$ZIVPN_AMD64_SHA"
+  emit_default HEXTUNNEL_XRAY_BINARY_URL "$XRAY_AMD64_URL"
+  emit_default HEXTUNNEL_XRAY_SHA256 "$XRAY_AMD64_SHA"
+  emit_default HEXTUNNEL_HYSTERIA2_BINARY_URL "$HYSTERIA2_AMD64_URL"
+  emit_default HEXTUNNEL_HYSTERIA2_SHA256 "$HYSTERIA2_AMD64_SHA"
 } > "$OUTPUT"
 chmod 600 "$OUTPUT"
 
 bash -n "$OUTPUT"
 grep -Eq '^HEXTUNNEL_COMPONENT_LOCK_VERSION=1$' "$OUTPUT"
 for sha in \
-  "$UDP_SHA" "$SLOWDNS_SHA" "$BADVPN_SHA" "$SINGBOX_SHA" \
-  "$ZIVPN_AMD64_SHA" "$ZIVPN_ARM64_SHA"; do
+  "$UDP_SHA" "$SLOWDNS_SHA" "$BADVPN_SHA" "$SINGBOX_SHA" "$SINGBOX_ARM64_SHA" \
+  "$ZIVPN_AMD64_SHA" "$ZIVPN_ARM64_SHA" "$XRAY_AMD64_SHA" "$XRAY_ARM64_SHA" \
+  "$HYSTERIA2_AMD64_SHA" "$HYSTERIA2_ARM64_SHA"; do
   [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { printf 'ERROR: lock contiene SHA-256 inválido\n' >&2; exit 1; }
 done
 

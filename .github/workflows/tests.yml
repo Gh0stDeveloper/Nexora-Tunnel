@@ -30,6 +30,10 @@ jobs:
           bash tests/unit/test-legacy-runtime.sh 2>&1 | tee /tmp/legacy-runtime-test.log
       - name: Test current tree security invariants
         run: bash tests/security/test-current-tree.sh
+      - name: Test update manifest builder
+        run: bash tests/unit/test-build-manifest.sh
+      - name: Test versions pins
+        run: bash tests/unit/test-versions-pins.sh
       - name: Upload test diagnostics
         if: always()
         uses: actions/upload-artifact@v4

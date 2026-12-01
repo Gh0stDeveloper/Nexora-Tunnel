@@ -42,6 +42,13 @@ update_validate_public_key() {
 
 update_validate_manifest_schema() {
   local manifest="$1" channel
+  # Fase 2: los artefactos son OPCIONALES por componente (ssh, webmin y
+  # menú no tienen artefacto; badvpn y slipstream llevan `ref` en su
+  # lugar). Antes se exigía `.artifacts` como objeto en TODOS los
+  # componentes, así que un manifiesto por componente válido era
+  # rechazado. El cambio es solo ese: cuando no hay artefactos no hay
+  # nada que validar; cuando los hay, cada uno sigue exigiendo URL no
+  # vacía y SHA-256. `ref`, cuando existe, debe ser una cadena.
   jq -e '
     type == "object"
     and (.channel | type == "string")
@@ -49,11 +56,12 @@ update_validate_manifest_schema() {
     and (.components | type == "object")
     and all(.components[];
       (.version | type == "string" and length > 0)
-      and (.artifacts | type == "object")
-      and all(.artifacts[];
+      and ((.artifacts // {}) | type == "object")
+      and all((.artifacts // [])[];
         (.url | type == "string" and length > 0)
         and (.sha256 | type == "string" and test("^[A-Fa-f0-9]{64}$"))
       )
+      and ((.ref // "") | type == "string")
     )
   ' "$manifest" >/dev/null || die "El manifiesto firmado no cumple el esquema requerido."
   channel="$(jq -r '.channel' "$manifest")"
