@@ -9,6 +9,31 @@ MODE="${3:-}"
 [[ -n "$OUTPUT" ]] || { echo "ERROR: falta el archivo de salida." >&2; exit 1; }
 [[ "$MODE" == beta || "$MODE" == licensed ]] || { echo "ERROR: modo de preparación inválido." >&2; exit 1; }
 
+# Manifiesto legacy (Fase 1): antes del awk, verificar que cada módulo
+# listado en legacy/manifest.sha256 sigue teniendo el SHA-256 esperado.
+# Si un módulo cambió sin actualizar el manifiesto, fallar cerrado.
+# El manifiesto vive junto al instalador (mismo directorio que SOURCE) y
+# sus rutas son relativas a ese directorio. Si no hay manifiesto, el
+# chequeo solo se exige para el monolito (install-all.sh); los fixtures
+# de los tests (otros nombres) no están cubiertos por el manifiesto.
+SOURCE_DIR="$(cd -- "$(dirname -- "$SOURCE")" && pwd -P)"
+MANIFEST_FILE="$SOURCE_DIR/manifest.sha256"
+if [[ -r "$MANIFEST_FILE" ]]; then
+  manifest_output="$(cd -- "$SOURCE_DIR" && sha256sum -c -- "$MANIFEST_FILE" 2>&1 || true)"
+  if printf '%s\n' "$manifest_output" | grep -q ': FAILED'; then
+    bad_module="$(printf '%s\n' "$manifest_output" | grep ': FAILED' | head -n 1 | sed 's/: FAILED.*//')"
+    printf 'ERROR: manifiesto legacy desactualizado: %s\n' "$bad_module" >&2
+    exit 1
+  fi
+  if printf '%s\n' "$manifest_output" | grep -q 'no properly formatted'; then
+    printf 'ERROR: manifiesto legacy desactualizado: manifest.sha256 (formato inválido)\n' >&2
+    exit 1
+  fi
+elif [[ "$(basename -- "$SOURCE")" == "install-all.sh" ]]; then
+  printf 'ERROR: manifiesto legacy no encontrado: %s\n' "$MANIFEST_FILE" >&2
+  exit 1
+fi
+
 awk -v mode="$MODE" '
 function emit_header() {
   print "HEXTUNNEL_PACKAGE_ROOT=\"${HEXTUNNEL_PACKAGE_ROOT:?HEXTUNNEL_PACKAGE_ROOT no configurado}\""

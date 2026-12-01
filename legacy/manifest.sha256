@@ -1,0 +1,9 @@
+# legacy/manifest.sha256 — módulos legacy y orden de ensamblado (Fase 1)
+# Formato: una línea por módulo, en orden de ensamblado, como `sha256sum`:
+#   <sha256>  <ruta relativa al directorio legacy/>
+# El ensamblador (scripts/build-legacy.sh) concatena los módulos en este
+# orden para producir legacy/install-all.sh; el saneador
+# (scripts/prepare-legacy-runtime.sh) verifica estos hashes antes del awk
+# y falla cerrado si un módulo cambió sin actualizar el manifiesto.
+# Fase 1: una sola entrada, el monolito sin partir.
+7c42367613138eab6c555ca67fc999e84810f6f530a880fef90704c7165545df  install-all.sh

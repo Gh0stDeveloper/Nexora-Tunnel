@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# tests/unit/test-legacy-manifest.sh — manifiesto legacy (Fase 1).
+#
+# Comprueba que:
+#   1. legacy/manifest.sha256 existe y `sha256sum -c` lo verifica
+#      (hashes == módulos).
+#   2. scripts/build-legacy.sh --check reproduce legacy/install-all.sh
+#      byte a byte (orden == manifiesto).
+#   3. Ningún módulo fuera del manifiesto: si existe legacy/modules/,
+#      cada *.sh debe estar listado en el manifiesto.
+#   4. El saneador falla cerrado si el monolito cambia sin actualizar el
+#      manifiesto, y si falta el manifiesto junto al monolito.
+set -Eeuo pipefail
+umask 077
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+LEGACY="$ROOT/legacy"
+MANIFEST="$LEGACY/manifest.sha256"
+WORK="$(mktemp -d /tmp/hextunnel-legacy-manifest-test.XXXXXX)"
+trap 'rm -rf "${WORK:-}"' EXIT
+
+[[ -r "$MANIFEST" ]] || { echo "falta legacy/manifest.sha256" >&2; exit 1; }
+
+# 1. hashes == módulos (formato sha256sum, rutas relativas a legacy/).
+(cd -- "$LEGACY" && sha256sum -c -- "$MANIFEST" >/dev/null) \
+  || { echo "hashes del manifiesto legacy no verifican" >&2; exit 1; }
+
+# 2. orden == manifiesto: el ensamblado reproduce install-all.sh.
+bash "$ROOT/scripts/build-legacy.sh" --check >/dev/null
+
+# 3. ningún módulo fuera del manifiesto.
+if [[ -d "$LEGACY/modules" ]]; then
+  while IFS= read -r -d '' module; do
+    rel="modules/$(basename -- "$module")"
+    awk -v want="$rel" '$1 ~ /^#/ {next} $2 == want {found=1} END {exit !found}' "$MANIFEST" \
+      || { echo "módulo fuera del manifiesto: $rel" >&2; exit 1; }
+  done < <(find "$LEGACY/modules" -maxdepth 1 -name '*.sh' -type f -print0 | sort -z)
+fi
+
+# 4. el saneador falla cerrado con el monolito cambiado sin actualizar
+#    el manifiesto (mensaje distinto, exit 1, antes del awk).
+mkdir -p "$WORK/legacy"
+cp -- "$LEGACY/install-all.sh" "$LEGACY/manifest.sha256" "$WORK/legacy/"
+printf '# cambio sin actualizar el manifiesto\n' >> "$WORK/legacy/install-all.sh"
+if bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
+    "$WORK/legacy/install-all.sh" "$WORK/out-tampered.sh" beta \
+    >"$WORK/tampered.log" 2>&1; then
+  echo "el saneador aceptó un monolito con hash distinto al manifiesto" >&2
+  exit 1
+fi
+grep -Fq 'ERROR: manifiesto legacy desactualizado: install-all.sh' "$WORK/tampered.log"
+
+# 5. el saneador falla cerrado si falta el manifiesto junto al monolito
+#    (los fixtures de test-legacy-runtime.sh, con otro nombre, no están
+#    cubiertos por el manifiesto y siguen exentos).
+mkdir -p "$WORK/solo"
+cp -- "$LEGACY/install-all.sh" "$WORK/solo/"
+if bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
+    "$WORK/solo/install-all.sh" "$WORK/out-solo.sh" beta \
+    >"$WORK/missing.log" 2>&1; then
+  echo "el saneador aceptó un monolito sin manifiesto" >&2
+  exit 1
+fi
+grep -Fq 'ERROR: manifiesto legacy no encontrado' "$WORK/missing.log"
+
+printf 'legacy manifest: ok\n'
