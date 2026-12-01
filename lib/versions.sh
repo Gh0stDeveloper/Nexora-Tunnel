@@ -24,6 +24,15 @@
 #   - slowdns / udp-custom: SHA del binario primero (el artefacto del
 #     manifiesto ES el binario, así que la comparación del check usa el
 #     SHA del artefacto); registro como respaldo si falta el binario.
+#   - legacy-runtime (Fase 5 del split): su versión es el SHA-256 del
+#     install-all.sh saneado en modo licensed
+#     (config/versions.env: LEGACY_RUNTIME_SHA256). installed_version
+#     es registry-first (como menu/ssh/webmin); sin registro, el SHA
+#     del menú generado. Ese SHA nunca iguala a la versión del
+#     manifiesto (SHA del instalador), así que sin registro el check
+#     dice "actualizar" y el primer apply escribe el registro, con el
+#     que ya converge. El pin es ciego a cambios solo del menú (el
+#     instalador saneado no incrusta su contenido).
 #   - ssh / webmin (corrección Fase 3, hallazgo Fase 2/Worker B): el
 #     manifiesto fija ssh = FRAMEWORK_VERSION (sin pin; ssh va por apt)
 #     y webmin = pin 2.111; la detección dpkg nunca iguala esos valores
@@ -48,7 +57,7 @@ HEXTUNNEL_VERSIONS_LOADED=1
 HEXTUNNEL_VERSIONS_SCRIPT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 # Componentes del actualizador, en el orden de la tabla comparativa.
-HEXTUNNEL_UPDATE_COMPONENTS=(framework installer xray hysteria2 sing-box zivpn slowdns udp-custom badvpn slipstream webmin ssh menu)
+HEXTUNNEL_UPDATE_COMPONENTS=(framework installer xray hysteria2 sing-box zivpn slowdns udp-custom badvpn slipstream webmin ssh menu legacy-runtime)
 
 versions_warn() {
   if declare -F log_warn >/dev/null 2>&1; then
@@ -114,6 +123,7 @@ versions_env_value() {
 versions_env_key_for_component() {
   case "$1" in
     framework|installer|menu) printf 'FRAMEWORK_VERSION' ;;
+    legacy-runtime) printf 'LEGACY_RUNTIME_SHA256' ;;
     xray) printf 'XRAY_VERSION' ;;
     hysteria2) printf 'HYSTERIA2_VERSION' ;;
     sing-box) printf 'SINGBOX_VERSION' ;;
@@ -303,6 +313,12 @@ versions_detect_ssh() {
   return 0
 }
 
+versions_detect_legacy_runtime_menu() {
+  local file="${HEXTUNNEL_MENU_FILE:-/usr/local/bin/menu}"
+  [[ -f "$file" ]] || return 0
+  sha256sum "$file" 2>/dev/null | awk '{print tolower($1)}'
+}
+
 versions_detect_menu() {
   local file="${HEXTUNNEL_MENU_FILE:-/usr/local/bin/menu}" line token
   [[ -f "$file" ]] || return 0
@@ -370,6 +386,14 @@ installed_version() {
     menu)
       version="$(versions_registry_value "$component" version 2>/dev/null || true)"
       [[ -n "$version" ]] || version="$(versions_detect_menu)"
+      ;;
+    legacy-runtime)
+      # Registry-first (como menu/ssh/webmin); sin registro, el SHA
+      # del menú generado (ver cabecera: nunca iguala a la versión del
+      # manifiesto, así que sin registro el check dice "actualizar" y
+      # el primer apply escribe el registro).
+      version="$(versions_registry_value "$component" version 2>/dev/null || true)"
+      [[ -n "$version" ]] || version="$(versions_detect_legacy_runtime_menu)"
       ;;
     *) version="" ;;
   esac

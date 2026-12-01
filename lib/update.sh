@@ -72,13 +72,25 @@ update_validate_manifest_schema() {
 }
 
 update_fetch_verified_manifest() {
-  local directory="$1" url
+  local directory="$1" url saved_dry_run
   url="$(update_manifest_url)"
   [[ -n "$url" ]] || die "Configura la URL del manifiesto para el canal $HEXTUNNEL_UPDATE_CHANNEL."
   update_validate_url "$url"
   update_validate_public_key
+  # La descarga del manifiesto es solo lectura (directorio temporal) y
+  # debe ocurrir TAMBIÉN en dry-run: sin ella, update_component no puede
+  # leer la versión y muere con "Componente desconocido" (la ruta
+  # individual `apply <componente> --dry-run` y `check --dry-run`
+  # estaban rotas para todos los componentes; el orquestador ya
+  # descargaba así, con HEXTUNNEL_DRY_RUN=0 temporal). La firma se
+  # sigue omitiendo en dry-run (return de más abajo).
+  saved_dry_run="${HEXTUNNEL_DRY_RUN:-0}"
+  HEXTUNNEL_DRY_RUN=0
+  export HEXTUNNEL_DRY_RUN
   run_cmd curl -fL --retry 3 --connect-timeout 10 -o "$directory/manifest.json" "$url"
   run_cmd curl -fL --retry 3 --connect-timeout 10 -o "$directory/manifest.sig" "${url}.sig"
+  HEXTUNNEL_DRY_RUN="$saved_dry_run"
+  export HEXTUNNEL_DRY_RUN
   [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   # MEN-H7: la firma se verifica ANTES de descargar o ejecutar ningún
   # artefacto. Un manifiesto o una firma vacíos (descarga truncada) también
@@ -408,6 +420,119 @@ update_record_component_version() {
   return 0
 }
 
+# Fase 5 (split de legacy): regenera el menú instalado desde
+# legacy/menu/menu.sh del framework, sin re-ejecutar el instalador
+# completo ni reiniciar ningún servicio.
+#
+# Pasos (PLAN.md §d.3):
+#   1. Reproduce el instalador saneado (modo licensed, el de producción)
+#      desde el árbol del framework y verifica su SHA-256 contra la
+#      versión del manifiesto (LEGACY_RUNTIME_SHA256) ANTES de tocar el
+#      menú vivo: si el árbol del framework no corresponde al manifiesto
+#      (p. ej. framework sin actualizar), se muere cerrado.
+#   2. bash -n del instalador saneado y del menú saneado generado.
+#   3. El menú generado debe llevar `# hextunnel-version:
+#      <FRAMEWORK_VERSION>`; si no, se aborta sin sustituir.
+#   4. backup_path de los tres menús instalados ANTES de tocarlos (el
+#      rollback restaura el menú anterior).
+#   5. Regenera copiando el menú saneado + sed DOMAIN_PLACEHOLDER +
+#      chmod +x + copias a /usr/bin/menu y /usr/bin/Menu (el mismo flujo
+#      que legacy/modules/70-menu.sh). El menú actual no lleva el
+#      placeholder (lee el dominio en runtime de
+#      /etc/deekayvpn/domain.txt), así que el sed es hoy un no-op que se
+#      conserva por paridad con el instalador.
+#   6. Valida que las funciones de cuentas estén presentes en el menú
+#      generado (create_user, delete_user, add_xray, del_xray, list_xray,
+#      online_users, add_zivpn, add_hysteria2).
+#   7. El registro de versión lo escribe update_component después del
+#      éxito (update_record_component_version); en dry-run no se registra.
+#   8. Reinicio: ninguno. No se toca Xray ni ningún binario, ni cuentas,
+#      límites, DBs ni /etc/deekayvpn/*.
+#
+# En dry-run las verificaciones (1-3, 6) se ejecutan —solo leen el árbol
+# del framework y escriben en un temporal— y la sustitución solo se
+# registra con log_dry; no se toca nada instalado.
+#
+# Overrides para tests (nunca en producción):
+#   HEXTUNNEL_MENU_FILE_ALT      ruta de /usr/bin/menu.
+#   HEXTUNNEL_MENU_FILE_ALT_CAP  ruta de /usr/bin/Menu.
+#   HEXTUNNEL_DOMAIN_FILE        ruta de /etc/deekayvpn/domain.txt.
+update_legacy_runtime_menu() {
+  local version="$1"
+  local root framework_version menu_source installer_source preparer
+  local work sane_installer sane_menu generated_menu marker domain
+  local primary alt alt_cap actual fn
+  root="${HEXTUNNEL_ROOT:-/opt/hextunnel}"
+  framework_version="$(versions_env_value FRAMEWORK_VERSION 2>/dev/null || true)"
+  [[ -n "$framework_version" ]] || die "No se pudo leer FRAMEWORK_VERSION de versions.env."
+  menu_source="$root/legacy/menu/menu.sh"
+  installer_source="$root/legacy/install-all.sh"
+  preparer="$root/scripts/prepare-legacy-runtime.sh"
+  primary="${HEXTUNNEL_MENU_FILE:-/usr/local/bin/menu}"
+  alt="${HEXTUNNEL_MENU_FILE_ALT:-/usr/bin/menu}"
+  alt_cap="${HEXTUNNEL_MENU_FILE_ALT_CAP:-/usr/bin/Menu}"
+  [[ -r "$menu_source" ]] || die "No se encontró el menú del framework: $menu_source"
+  [[ -r "$installer_source" ]] || die "No se encontró el instalador legacy: $installer_source"
+  [[ -r "$preparer" ]] || die "No se encontró el saneador legacy: $preparer"
+  work="$(mktemp -d /tmp/hextunnel-update-legacy-runtime.XXXXXX)"
+  sane_installer="$work/install-all.sh"
+  sane_menu="$work/menu.sh"
+  generated_menu="$work/menu.generated"
+  # 1. Reproducir el instalador saneado y verificar su SHA contra la
+  # versión publicada ANTES de tocar el menú vivo.
+  if ! bash "$preparer" "$installer_source" "$sane_installer" licensed \
+    "$menu_source" "$sane_menu" > "$work/sanitizer.log" 2>&1; then
+    cat "$work/sanitizer.log" >&2 || true
+    rm -rf "$work"
+    die "El saneador legacy falló; no se regenera el menú."
+  fi
+  actual="$(sha256sum "$sane_installer" | awk '{print tolower($1)}')"
+  if [[ "$actual" != "${version,,}" ]]; then
+    rm -rf "$work"
+    die "El instalador saneado del framework ($actual) no coincide con la versión publicada de legacy-runtime ($version); actualiza el framework antes de regenerar el menú."
+  fi
+  # 2. Sintaxis del instalador saneado y del menú generado.
+  bash -n "$sane_installer" || { rm -rf "$work"; die "El instalador saneado no pasó la revisión de sintaxis."; }
+  bash -n "$sane_menu" || { rm -rf "$work"; die "El menú generado no pasó la revisión de sintaxis."; }
+  # 3. El menú generado debe llevar el marcador de la versión del framework.
+  marker="# hextunnel-version: $framework_version"
+  grep -Fq "$marker" "$sane_menu" || { rm -rf "$work"; die "El menú generado no lleva el marcador $marker; se aborta sin sustituir."; }
+  # 6. Funciones de cuentas presentes en el menú generado.
+  for fn in create_user delete_user add_xray del_xray list_xray online_users add_zivpn add_hysteria2; do
+    grep -Eq "^${fn}\(\) \{" "$sane_menu" || { rm -rf "$work"; die "El menú generado no trae la función de cuentas $fn; se aborta sin sustituir."; }
+  done
+  # 4. Respaldo transaccional de los menús instalados ANTES de tocarlos.
+  backup_path "$primary"
+  backup_path "$alt"
+  backup_path "$alt_cap"
+  # 5. Regenerar desde el menú saneado (el mismo flujo que 70-menu.sh).
+  cp -f "$sane_menu" "$generated_menu"
+  domain="$(cat "${HEXTUNNEL_DOMAIN_FILE:-/etc/deekayvpn/domain.txt}" 2>/dev/null || true)"
+  if [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]]; then
+    sed -i "s|DOMAIN_PLACEHOLDER|$domain|g" "$generated_menu"
+  elif [[ -n "$domain" ]]; then
+    log_warn "Dominio instalado con caracteres inesperados; se conserva el menú sin sustituir el placeholder: $domain"
+  fi
+  chmod +x "$generated_menu"
+  bash -n "$generated_menu" || { rm -rf "$work"; die "El menú regenerado no pasó la revisión de sintaxis."; }
+  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    log_dry "regenerar $primary desde $menu_source (menú saneado verificado, $marker)"
+    log_dry "copiar $primary a $alt y $alt_cap"
+    rm -rf "$work"
+    return 0
+  fi
+  install -d -m 755 "$(dirname "$primary")"
+  install -m 755 "$generated_menu" "$primary"
+  install -d -m 755 "$(dirname "$alt")"
+  install -m 755 "$primary" "$alt"
+  install -m 755 "$primary" "$alt_cap"
+  # Verificación posterior: el menú instalado pasa bash -n y lleva el marcador.
+  bash -n "$primary" || { rm -rf "$work"; die "El menú instalado no pasó la revisión de sintaxis."; }
+  grep -Fq "$marker" "$primary" || { rm -rf "$work"; die "El menú instalado no lleva el marcador $marker."; }
+  rm -rf "$work"
+  log_success "Menú regenerado desde legacy-runtime $version ($marker)"
+}
+
 update_component() {
   local component="$1" work manifest version changelog artifact=""
   work="$(mktemp -d /tmp/hextunnel-update.XXXXXX)"
@@ -423,6 +548,9 @@ update_component() {
   case "$component" in
     framework)
       update_framework_from_manifest "$manifest"
+      ;;
+    legacy-runtime)
+      update_legacy_runtime_menu "$version"
       ;;
     xray)
       artifact="$work/xray.zip"

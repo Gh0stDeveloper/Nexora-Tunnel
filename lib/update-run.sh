@@ -55,8 +55,10 @@
 HEXTUNNEL_UPDATE_RUN_LOADED=1
 
 # Orden de aplicación (dependencias, PLAN.md §3.4). "hysteria" es el nombre
-# del módulo para el componente "sing-box" del manifiesto.
-UPDATE_APPLY_ORDER=(framework ssh xray hysteria hysteria2 zivpn slowdns slipstream udp-custom webmin)
+# del módulo para el componente "sing-box" del manifiesto. legacy-runtime
+# va justo después de framework: regenera el menú desde el árbol nuevo
+# del framework (Fase 5 del split de legacy).
+UPDATE_APPLY_ORDER=(framework legacy-runtime ssh xray hysteria hysteria2 zivpn slowdns slipstream udp-custom webmin)
 
 # update_compare_name <nombre de aplicación>: nombre del componente en el
 # manifiesto y en el registro de versiones (hysteria -> sing-box).
@@ -68,10 +70,12 @@ update_compare_name() {
 }
 
 # update_apply_module <componente>: módulo para module_doctor (vacío para
-# framework, que no es un módulo).
+# framework, que no es un módulo, y para legacy-runtime, cuya validación
+# vive dentro de update_legacy_runtime_menu; sin esto, module_doctor
+# moriría con "Módulo desconocido" tras aplicar legacy-runtime).
 update_apply_module() {
   case "$1" in
-    framework) printf '' ;;
+    framework|legacy-runtime) printf '' ;;
     *) printf '%s' "$1" ;;
   esac
 }

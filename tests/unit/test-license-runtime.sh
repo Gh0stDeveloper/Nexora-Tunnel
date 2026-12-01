@@ -443,8 +443,9 @@ else
 fi
 
 # El estado simulado anterior permanece en rc.4 para comprobar compatibilidad.
-# La fuente actual debe conservar un número de release candidate válido sin
-# acoplar este test a cada incremento de versión.
+# La fuente actual debe conservar un número de versión válido (release o
+# release candidate) sin acoplar este test a cada incremento de versión:
+# el framework ya está en 1.1.0, así que 1.0.0-rc.N dejó de ser la forma.
 current_version="$(tr -d '\r\n' < "$ROOT/VERSION")"
-[[ "$current_version" =~ ^1\.0\.0-rc\.[0-9]+$ ]]
+[[ "$current_version" =~ ^1\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
 echo 'permanent activation runtime: ok'

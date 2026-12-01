@@ -22,7 +22,7 @@ export HEXTUNNEL_UPDATE_SELF
 usage() {
   cat <<'EOF'
 hextunnel-update check [--channel stable|testing] [--json]
-hextunnel-update apply <framework|xray|hysteria2|zivpn|ssh|hysteria|slowdns|slipstream|udp-custom|webmin|installer> [--channel stable|testing] [--dry-run]
+hextunnel-update apply <framework|legacy-runtime|xray|hysteria2|zivpn|ssh|hysteria|slowdns|slipstream|udp-custom|webmin|installer> [--channel stable|testing] [--dry-run]
 hextunnel-update apply [--all|--only <componente,componente...>] [--channel stable|testing] [--dry-run] [--detach] [--foreground] [--continue-on-error]
 hextunnel-update status [--run <id>]
 hextunnel-update rollback [--component <componente> | --run <id>] [--force]

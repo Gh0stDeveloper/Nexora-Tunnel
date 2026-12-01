@@ -434,6 +434,23 @@ grep -q "^# hextunnel-version: $(tr -d '\r\n' < "$ROOT/VERSION")\$" "$TMPDIR_TES
 bash -n "$TMPDIR_TEST/install-beta.sh"
 bash -n "$TMPDIR_TEST/menu-beta.sh"
 
+stage legacy-runtime-pin-matches-sanitized-installer
+# Fase 5 del split: la versión del componente legacy-runtime es el SHA-256
+# del install-all.sh saneado en modo licensed (el modo de producción).
+# El pin vive en config/versions.env y debe recalcularse cada vez que el
+# legacy cambie; si queda obsoleto, este stage falla.
+# shellcheck disable=SC1091
+source "$ROOT/config/versions.env"
+[[ "$LEGACY_RUNTIME_SHA256" =~ ^[0-9a-f]{64}$ ]]
+[[ "$(versions_env_key_for_component legacy-runtime)" == LEGACY_RUNTIME_SHA256 ]]
+[[ "$(versions_env_value LEGACY_RUNTIME_SHA256)" == "$LEGACY_RUNTIME_SHA256" ]]
+bash "$ROOT/scripts/prepare-legacy-runtime.sh" "$ROOT/legacy/install-all.sh" \
+  "$TMPDIR_TEST/install-licensed.sh" licensed "$ROOT/legacy/menu/menu.sh" \
+  "$TMPDIR_TEST/menu-licensed.sh" >/dev/null
+[[ "$(sha256sum "$TMPDIR_TEST/install-licensed.sh" | awk '{print tolower($1)}')" == "$LEGACY_RUNTIME_SHA256" ]]
+bash -n "$TMPDIR_TEST/install-licensed.sh"
+bash -n "$TMPDIR_TEST/menu-licensed.sh"
+
 stage dry-run-writes-nothing
 reset_migrate_state
 printf 'alice\n' > "$REGISTRY"

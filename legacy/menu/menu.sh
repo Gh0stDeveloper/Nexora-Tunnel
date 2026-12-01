@@ -342,7 +342,8 @@ xray_recent_count() {
 # --- Reinicio Xray (ACC-L4) ---
 # NOTA ACC-L4 (recarga Xray): Xray-core NO admite recarga de configuración
 # sin reiniciar. Evidencia: el instalador fija XRAY_VER=v26.3.27 y
-# update_xray_core actualiza a v26.5.9; en AMBAS versiones, main/run.go de
+# update_xray_core instala v26.3.27 (alineado al pin del framework en la
+# Fase 5 del split de legacy); en esa versión, main/run.go de
 # Xray-core solo atrapa SIGINT y SIGTERM
 #   (signal.Notify(osSignals, os.Interrupt, syscall.SIGTERM))
 # y no hay ningún manejador de SIGHUP: enviar SIGHUP MATARÍA el proceso
@@ -2044,8 +2045,8 @@ remove_script() {
 
 # --- Main Dashboard ---
 update_xray_core() {
-  local arch asset ver tmpdir expected actual old_bin
-  ver="v26.5.9"
+  local arch asset ver tmpdir expected actual old_bin reg_dir reg_sha reg_tmp
+  ver="v26.3.27"
   case "$(uname -m 2>/dev/null)" in
     x86_64|amd64) asset="Xray-linux-64.zip" ;;
     aarch64|arm64) asset="Xray-linux-arm64-v8a.zip" ;;
@@ -2091,6 +2092,26 @@ update_xray_core() {
   if systemctl is-active --quiet xray 2>/dev/null; then
     echo -e "${GREEN}✔ ¡Xray actualizado a ${ver}!${NC}"
     [[ -f "$old_bin" ]] && echo -e "Respaldo anterior: ${YELLOW}$old_bin${NC}"
+    # Fase 5 del split: registrar la versión instalada para que el
+    # `check` del actualizador no quede desactualizado. El check
+    # detecta Xray por el flag del binario, pero el registro es la
+    # fuente que escriben el instalador y el actualizador; sin este
+    # registro seguiría diciendo la versión anterior. Mejor esfuerzo
+    # con aviso: el binario ya quedó instalado y en marcha.
+    reg_dir="/etc/hextunnel/versions"
+    reg_sha="$(sha256sum /usr/local/bin/xray 2>/dev/null | awk '{print $1}')"
+    reg_tmp=""
+    if install -d -m 700 "$reg_dir" 2>/dev/null \
+      && reg_tmp="$(mktemp "$reg_dir/.xray.tmp.XXXXXX" 2>/dev/null)" \
+      && printf 'version=%s\nsha256=%s\ninstalled_at=%s\nsource=%s\n' \
+        "$ver" "$reg_sha" "$(date -Is)" "menu" > "$reg_tmp" \
+      && chmod 600 "$reg_tmp" 2>/dev/null \
+      && mv -f "$reg_tmp" "$reg_dir/xray" 2>/dev/null; then
+      echo -e "${GREEN}✔ Versión registrada: ${ver} (registro /etc/hextunnel/versions/xray).${NC}"
+    else
+      echo -e "${YELLOW}Advertencia: no se pudo registrar la versión en /etc/hextunnel/versions/xray; el binario sí quedó en ${ver}.${NC}"
+      [[ -n "$reg_tmp" ]] && rm -f "$reg_tmp" 2>/dev/null || true
+    fi
   else
     echo -e "${RED}Error: xray no levantó tras la actualización. Respaldo en ${old_bin}.${NC}"
     rm -rf "$tmpdir"; pause_return; return 1

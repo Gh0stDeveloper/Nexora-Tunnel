@@ -8,7 +8,7 @@
 # con una clave RSA generada para el test y se valida con el esquema de
 # lib/update.sh (update_validate_manifest_schema), incluida la corrección
 # de la Fase 2 que acepta componentes sin artefactos. Debe:
-#   - emitir los 13 componentes con la forma fijada (binarios por
+#   - emitir los 14 componentes con la forma fijada (binarios por
 #     arquitectura, `ref` para badvpn/slipstream, solo versión para
 #     ssh/webmin/menú),
 #   - tomar TODAS las versiones de config/versions.env (nada fijado a
@@ -33,7 +33,7 @@ trap cleanup EXIT
 stage() { printf 'TEST: %s\n' "$1"; }
 
 cp "$ROOT/config/versions.env" "$OVERLAY/config/versions.env"
-printf '1.0.0\n' > "$OVERLAY/VERSION"
+printf '1.1.0\n' > "$OVERLAY/VERSION"
 cp "$ROOT/scripts/build-update-manifest.sh" "$OVERLAY/scripts/build-update-manifest.sh"
 cp "$ROOT/lib/update.sh" "$OVERLAY/lib/update.sh"
 
@@ -93,7 +93,7 @@ BUILDER="$OVERLAY/scripts/build-update-manifest.sh"
 build_with_lock() {
   local out="$1"
   SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-    --tag v1.0.0 --channel stable --version 1.0.0 \
+    --tag v1.1.0 --channel stable --version 1.1.0 \
     --installer "$TEST_TMP/install.sh" \
     --framework "$TEST_TMP/framework.tar.gz" \
     --private-key "$TEST_TMP/private.pem" \
@@ -125,14 +125,14 @@ openssl dgst -sha256 -verify "$TEST_TMP/public.pem" \
 stage schema-validates
 update_validate_manifest_schema "$OUT/manifest.json"
 
-stage thirteen-components
+stage fourteen-components
 [[ "$(manifest_value '.components | keys | sort | join(" ")')" == \
-  "badvpn framework hysteria2 installer menu sing-box slipstream slowdns ssh udp-custom webmin xray zivpn" ]]
+  "badvpn framework hysteria2 installer legacy-runtime menu sing-box slipstream slowdns ssh udp-custom webmin xray zivpn" ]]
 
 stage installer-framework-shape
-[[ "$(manifest_value '.components.installer.version')" == 1.0.0 ]]
+[[ "$(manifest_value '.components.installer.version')" == 1.1.0 ]]
 [[ "$(manifest_value '.components.installer.artifacts.all.sha256')" == "$INSTALLER_SHA" ]]
-[[ "$(manifest_value '.components.framework.version')" == 1.0.0 ]]
+[[ "$(manifest_value '.components.framework.version')" == 1.1.0 ]]
 [[ "$(manifest_value '.components.framework.artifacts.all.sha256')" == "$FRAMEWORK_SHA" ]]
 
 stage binary-components-shape
@@ -170,12 +170,21 @@ stage apt-and-menu-shape
 [[ "$(manifest_value '.components.webmin.version')" == 2.111 ]]
 [[ "$(manifest_value '.components.webmin | has("artifacts")')" == false ]]
 [[ "$(manifest_value '.components.webmin | has("ref")')" == false ]]
-[[ "$(manifest_value '.components.ssh.version')" == 1.0.0 ]]
+[[ "$(manifest_value '.components.ssh.version')" == 1.1.0 ]]
 [[ "$(manifest_value '.components.ssh | has("artifacts")')" == false ]]
 [[ "$(manifest_value '.components.ssh | has("ref")')" == false ]]
-[[ "$(manifest_value '.components.menu.version')" == 1.0.0 ]]
+[[ "$(manifest_value '.components.menu.version')" == 1.1.0 ]]
 [[ "$(manifest_value '.components.menu | has("artifacts")')" == false ]]
 [[ "$(manifest_value '.components.menu | has("ref")')" == false ]]
+
+stage legacy-runtime-shape
+# Fase 5 del split: la versión es el SHA del install-all.sh saneado en
+# modo licensed (config/versions.env: LEGACY_RUNTIME_SHA256), sin
+# artefacto ni ref.
+[[ "$(manifest_value '.components."legacy-runtime".version')" == "$LEGACY_RUNTIME_SHA256" ]]
+[[ "$(manifest_value '.components."legacy-runtime" | has("artifacts")')" == false ]]
+[[ "$(manifest_value '.components."legacy-runtime" | has("ref")')" == false ]]
+[[ -n "$(manifest_value '.components."legacy-runtime".changelog')" ]]
 
 stage versions-come-from-versions-env
 # Si versions.env cambia, el manifiesto debe seguirlo sin tocar el builder:
@@ -183,7 +192,7 @@ stage versions-come-from-versions-env
 sed 's/^XRAY_VERSION=v26.3.27$/XRAY_VERSION=v26.3.28/' \
   "$OVERLAY/config/versions.env" > "$TEST_TMP/versions-bumped.env"
 SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-  --tag v1.0.0 --channel stable --version 1.0.0 \
+  --tag v1.1.0 --channel stable --version 1.1.0 \
   --installer "$TEST_TMP/install.sh" \
   --framework "$TEST_TMP/framework.tar.gz" \
   --private-key "$TEST_TMP/private.pem" \
@@ -239,7 +248,7 @@ stage builder-fails-closed
 # Lock incompleto (falta una clave).
 grep -v HEXTUNNEL_XRAY_AMD64_SHA256 "$TEST_TMP/component-lock.env" > "$TEST_TMP/lock-incomplete.env"
 if SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-  --tag v1.0.0 --channel stable --version 1.0.0 \
+  --tag v1.1.0 --channel stable --version 1.1.0 \
   --installer "$TEST_TMP/install.sh" --framework "$TEST_TMP/framework.tar.gz" \
   --private-key "$TEST_TMP/private.pem" --public-key "$TEST_TMP/public.pem" \
   --versions-env "$OVERLAY/config/versions.env" \
@@ -252,7 +261,7 @@ fi
 sed "s|${SLOWDNS_REF}|0000000000000000000000000000000000000000|" \
   "$TEST_TMP/component-lock.env" > "$TEST_TMP/lock-other-ref.env"
 if SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-  --tag v1.0.0 --channel stable --version 1.0.0 \
+  --tag v1.1.0 --channel stable --version 1.1.0 \
   --installer "$TEST_TMP/install.sh" --framework "$TEST_TMP/framework.tar.gz" \
   --private-key "$TEST_TMP/private.pem" --public-key "$TEST_TMP/public.pem" \
   --versions-env "$OVERLAY/config/versions.env" \
@@ -262,10 +271,10 @@ if SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
   exit 1
 fi
 # FRAMEWORK_VERSION distinto de --version.
-sed 's/^FRAMEWORK_VERSION=1.0.0$/FRAMEWORK_VERSION=9.9.9/' \
+sed 's/^FRAMEWORK_VERSION=1.1.0$/FRAMEWORK_VERSION=9.9.9/' \
   "$OVERLAY/config/versions.env" > "$TEST_TMP/versions-mismatch.env"
 if SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-  --tag v1.0.0 --channel stable --version 1.0.0 \
+  --tag v1.1.0 --channel stable --version 1.1.0 \
   --installer "$TEST_TMP/install.sh" --framework "$TEST_TMP/framework.tar.gz" \
   --private-key "$TEST_TMP/private.pem" --public-key "$TEST_TMP/public.pem" \
   --versions-env "$TEST_TMP/versions-mismatch.env" \
@@ -354,7 +363,7 @@ chmod +x "$STUB_BIN/curl"
 OUT_NOLOCK="$TEST_TMP/out-nolock"
 mkdir -p "$OUT_NOLOCK"
 PATH="$STUB_BIN:$PATH" SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-  --tag v1.0.0 --channel stable --version 1.0.0 \
+  --tag v1.1.0 --channel stable --version 1.1.0 \
   --installer "$TEST_TMP/install.sh" \
   --framework "$TEST_TMP/framework.tar.gz" \
   --private-key "$TEST_TMP/private.pem" \

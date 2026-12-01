@@ -112,8 +112,9 @@ jobs:
           manifest=dist/manifest.json
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
-          # Los 13 componentes de la Fase 2, ni uno más ni uno menos.
-          expected_components="badvpn framework hysteria2 installer menu sing-box slipstream slowdns ssh udp-custom webmin xray zivpn"
+          # Los 14 componentes (13 de la Fase 2 + legacy-runtime de la
+          # Fase 5 del split de legacy), ni uno más ni uno menos.
+          expected_components="badvpn framework hysteria2 installer legacy-runtime menu sing-box slipstream slowdns ssh udp-custom webmin xray zivpn"
           actual_components="$(jq -r '.components | keys | sort | join(" ")' "$manifest")"
           [[ "$actual_components" == "$expected_components" ]] \
             || { echo "::error::Componentes del manifiesto: $actual_components"; exit 1; }
@@ -139,6 +140,7 @@ jobs:
           check_version badvpn "$BADVPN_TAG"
           check_version slipstream "$SLIPSTREAM_REF"
           check_version webmin "$WEBMIN_VERSION"
+          check_version legacy-runtime "$LEGACY_RUNTIME_SHA256"
           [[ "$(jq -r '.components.badvpn.ref' "$manifest")" == "$BADVPN_TAG" ]] \
             || { echo '::error::badvpn: ref no es el tag'; exit 1; }
           [[ "$(jq -r '.components.slipstream.ref' "$manifest")" == "$SLIPSTREAM_REF" ]] \
@@ -231,9 +233,10 @@ jobs:
             -signature "$work/manifest.json.sig" "$work/manifest.json"
           jq -e '.components.installer.artifacts.all.sha256 | test("^[A-Fa-f0-9]{64}$")' "$work/manifest.json" >/dev/null
           jq -e '.components.framework.artifacts.all.sha256 | test("^[A-Fa-f0-9]{64}$")' "$work/manifest.json" >/dev/null
-          # Fase 2: el manifiesto publicado lleva los 13 componentes con
-          # su forma (artefactos por arquitectura, ref, o solo versión).
-          jq -e '.components | keys | sort | join(" ") == "badvpn framework hysteria2 installer menu sing-box slipstream slowdns ssh udp-custom webmin xray zivpn"' "$work/manifest.json" >/dev/null
+          # Fase 2 (14 componentes desde la Fase 5 del split de legacy):
+          # el manifiesto publicado lleva los componentes con su forma
+          # (artefactos por arquitectura, ref, o solo versión).
+          jq -e '.components | keys | sort | join(" ") == "badvpn framework hysteria2 installer legacy-runtime menu sing-box slipstream slowdns ssh udp-custom webmin xray zivpn"' "$work/manifest.json" >/dev/null
           jq -e '.components.xray.artifacts.amd64.sha256 | test("^[A-Fa-f0-9]{64}$")' "$work/manifest.json" >/dev/null
           jq -e '.components.xray.artifacts.arm64.sha256 | test("^[A-Fa-f0-9]{64}$")' "$work/manifest.json" >/dev/null
           jq -e '.components."udp-custom".artifacts | has("amd64") and (has("arm64") | not)' "$work/manifest.json" >/dev/null
@@ -242,6 +245,7 @@ jobs:
           jq -e '.components.badvpn | has("ref") and (has("artifacts") | not)' "$work/manifest.json" >/dev/null
           jq -e '.components.ssh | (has("artifacts") | not) and (has("ref") | not)' "$work/manifest.json" >/dev/null
           jq -e '.components.webmin | (has("artifacts") | not) and (has("ref") | not)' "$work/manifest.json" >/dev/null
+          jq -e '.components."legacy-runtime" | (has("artifacts") | not) and (has("ref") | not)' "$work/manifest.json" >/dev/null
           echo "Manifiesto publicado verificado: $manifest_url"
 
       - name: Remove signing key

@@ -23,7 +23,8 @@ source "$ROOT/config/versions.env"
   && -n "${HYSTERIA2_VERSION:-}" && -n "${SINGBOX_VERSION:-}" \
   && -n "${ZIVPN_VERSION:-}" && -n "${SLOWDNS_REF:-}" \
   && -n "${UDPCUSTOM_REF:-}" && -n "${BADVPN_TAG:-}" \
-  && -n "${SLIPSTREAM_REF:-}" && -n "${WEBMIN_VERSION:-}" ]]
+  && -n "${SLIPSTREAM_REF:-}" && -n "${WEBMIN_VERSION:-}" \
+  && -n "${LEGACY_RUNTIME_SHA256:-}" ]]
 
 # pin_default <archivo> <variable> <esperado>: el valor predeterminado
 # `${VAR:-<valor>}` del archivo debe ser exactamente el esperado.
@@ -97,6 +98,13 @@ stage slipstream
 pin_default modules/slipstream.sh HEXTUNNEL_SLIPSTREAM_COMMIT "$SLIPSTREAM_REF"
 pin_files_only "$SLIPSTREAM_REF" "modules/slipstream.sh"
 
+stage legacy-runtime
+# Fase 5 del split: el SHA del instalador saneado vive solo en
+# versions.env (lo leen el builder y lib/versions.sh por su clave, nunca
+# como literal).
+[[ "$LEGACY_RUNTIME_SHA256" =~ ^[0-9a-f]{64}$ ]]
+pin_files_only "$LEGACY_RUNTIME_SHA256" ""
+
 stage webmin-and-framework
 # Webmin moderno se actualiza por apt y no fija versión en el código:
 # el pin vive solo en versions.env (y en el legacy, informativo abajo).
@@ -124,8 +132,10 @@ done
 
 stage legacy-informative-only
 # legacy/install-all.sh está congelado: solo se informa, nunca se falla.
-# Discrepancia conocida y documentada (PLAN.md §2.2): update_xray_core
-# fija v26.5.9 mientras el instalador y versions.env fijan v26.3.27.
+# Discrepancia RESUELTA en la Fase 5 del split (decisión confirmada por
+# Pedro 2026-12-01): update_xray_core ya no fija v26.5.9; está alineado
+# al pin del framework (v26.3.27) y registra la versión. El bloque
+# siguiente es el tripwire: si el pin viejo reaparece, se informa.
 legacy_report() {
   local label="$1" pattern="$2"
   if grep -q -F -- "$pattern" "$ROOT/legacy/install-all.sh" "$ROOT/legacy/menu/menu.sh" 2>/dev/null; then
@@ -144,7 +154,9 @@ legacy_report "badvpn-tag" "$BADVPN_TAG"
 legacy_report "slipstream-ref" "$SLIPSTREAM_REF"
 legacy_report "webmin" "$WEBMIN_VERSION"
 if grep -q -F 'ver="v26.5.9"' "$ROOT/legacy/menu/menu.sh" 2>/dev/null; then
-  printf 'LEGACY (informativo): DISCREPANCIA conocida: update_xray_core fija v26.5.9, versions.env fija %s\n' "$XRAY_VERSION"
+  printf 'LEGACY (informativo): DISCREPANCIA: update_xray_core volvió a fijar v26.5.9, versions.env fija %s\n' "$XRAY_VERSION"
+elif grep -q -F 'ver="v26.3.27"' "$ROOT/legacy/menu/menu.sh" 2>/dev/null; then
+  printf 'LEGACY (informativo): update_xray_core alineado a %s (Fase 5)\n' "$XRAY_VERSION"
 fi
 
 printf 'versions-pins tests: ok\n'

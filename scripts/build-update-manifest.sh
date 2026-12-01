@@ -2,7 +2,7 @@
 # Genera el manifiesto firmado de actualización (manifest.json + .sig) con
 # un componente por pieza del sistema (Fase 2, PLAN.md §3.3):
 #   installer, framework, xray, hysteria2, sing-box, zivpn, slowdns,
-#   udp-custom, badvpn, slipstream, webmin, ssh, menu.
+#   udp-custom, badvpn, slipstream, webmin, ssh, menu, legacy-runtime.
 #
 # Esquema por componente (lo consume lib/update.sh y lib/update-run.sh):
 #   - binario de terceros: {version, changelog,
@@ -15,6 +15,10 @@
 #     compila en la caja desde el tag; su SHA depende del toolchain).
 #   - ssh, webmin, menu: {version, changelog} (sin artefacto ni ref;
 #     ssh y webmin se actualizan por apt, el menú viaja con el framework).
+#   - legacy-runtime: {version, changelog} (sin artefacto ni ref; su
+#     versión es el SHA-256 del install-all.sh saneado en modo licensed,
+#     config/versions.env: LEGACY_RUNTIME_SHA256; el actualizador
+#     regenera el menú desde el framework, Fase 5 del split de legacy).
 #   - installer, framework: {version, changelog,
 #       artifacts: {all: {url, sha256}}} (como antes).
 #
@@ -154,7 +158,8 @@ command -v curl >/dev/null 2>&1 || manifest_error "Falta curl."
 # shellcheck disable=SC1090
 source "$VERSIONS_ENV"
 for key in FRAMEWORK_VERSION XRAY_VERSION HYSTERIA2_VERSION SINGBOX_VERSION \
-  ZIVPN_VERSION SLOWDNS_REF UDPCUSTOM_REF BADVPN_TAG SLIPSTREAM_REF WEBMIN_VERSION; do
+  ZIVPN_VERSION SLOWDNS_REF UDPCUSTOM_REF BADVPN_TAG SLIPSTREAM_REF WEBMIN_VERSION \
+  LEGACY_RUNTIME_SHA256; do
   [[ -n "${!key:-}" ]] || manifest_error "versions.env no fija $key."
 done
 [[ "$FRAMEWORK_VERSION" == "$VERSION" ]] \
@@ -177,6 +182,8 @@ done
   || manifest_error "SLIPSTREAM_REF inválido: $SLIPSTREAM_REF (se espera un commit completo)."
 [[ "$WEBMIN_VERSION" =~ ^[0-9]+\.[0-9]+$ ]] \
   || manifest_error "WEBMIN_VERSION inválido: $WEBMIN_VERSION."
+[[ "$LEGACY_RUNTIME_SHA256" =~ ^[0-9a-f]{64}$ ]] \
+  || manifest_error "LEGACY_RUNTIME_SHA256 inválido: $LEGACY_RUNTIME_SHA256 (se espera un SHA-256 en minúsculas)."
 # SSH no tiene pin: se actualiza por apt y su versión de manifiesto sigue
 # a la del framework (el módulo ssh viaja dentro del framework). El menú
 # también sigue a la versión del framework (PLAN.md §3.2).
@@ -393,6 +400,8 @@ jq -n \
   --arg badvpn_tag "$BADVPN_TAG" \
   --arg slipstream_ref "$SLIPSTREAM_REF" \
   --arg webmin_version "$WEBMIN_VERSION" \
+  --arg legacy_runtime_sha "$LEGACY_RUNTIME_SHA256" \
+  --arg legacy_runtime_short "${LEGACY_RUNTIME_SHA256:0:12}" \
   '{
     channel: $channel,
     released_at: $released_at,
@@ -470,6 +479,10 @@ jq -n \
       menu: {
         version: $version,
         changelog: ("Menú Hex Tunnel " + $version)
+      },
+      "legacy-runtime": {
+        version: $legacy_runtime_sha,
+        changelog: ("Legacy runtime " + $legacy_runtime_short + " (menú)")
       }
     }
   }' > "$MANIFEST"
@@ -518,3 +531,4 @@ printf 'slipstream: %s (ref)\n' "$SLIPSTREAM_REF"
 printf 'webmin: %s (apt)\n' "$WEBMIN_VERSION"
 printf 'ssh: %s (apt)\n' "$VERSION"
 printf 'menu: %s\n' "$VERSION"
+printf 'legacy-runtime: %s (menú)\n' "$LEGACY_RUNTIME_SHA256"
