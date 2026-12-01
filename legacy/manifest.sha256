@@ -16,6 +16,10 @@
 # prefijo de ruta mantiene el manifiesto compatible con `sha256sum -c`;
 # un campo de rol por línea rompería ese formato.
 # Fase 3 completa: los 16 módulos cubren el instalador entero
+# Fase 4: la definición XRAY_COUNT_AWK vive UNA sola vez en
+# lib/xray-count.awk (verificada, no concatenada: el ensamblador la
+# inyecta en modules/55-expiry-crons.sh y el saneador en menu/menu.sh,
+# donde cada consumidor lleva la directiva XRAY-COUNT-AWK-INJECT).
 # (L1-2016); ya no queda ningún archivo 90-remainder-*.sh. En las olas
 # 1-2 esos archivos fueron el andamiaje temporal que mantuvo el
 # manifiesto cubriendo el archivo entero mientras quedaban rangos sin
@@ -26,7 +30,7 @@ c77b5decd8912ac3ccee39aae4706a018cdab0f289ec9d71a1f2ad8ee5c81375  modules/10-log
 c43949b797c18be34a7c35eabbe9a63a8edc698598e90e6292142193fe0a3476  modules/30-prompts.sh
 babf50ef90acbecef7a70fad3ea8438f604b2f536a4472273642806849f766e6  modules/40-base.sh
 dffb169c366596e5f4cc9e6cc43f1ca31f2a56601781efd09f36def4c547aae0  modules/50-xray.sh
-65adf79362f09a62eb9aed09da9bb05634824fe08b50f5248751eeb5565c2666  modules/55-expiry-crons.sh
+a27020ec4bedfff6ba71747cc253bc9b2e881fe26638c34aa760e73ece6e9de7  modules/55-expiry-crons.sh
 05226a7e5b5b3736cf0bf3315de048b324bf650d3c462816a2d3e6fadfbc2e43  modules/56-proxies.sh
 2bb066f3f9b2c3c8b172939c0a9059828cf6ec28bb1a81eac3e8c753633aff35  modules/60-slowdns.sh
 d806d19624968bfd68beb7018e99a48cac278cecdfd2481da67ae01a7e29d8eb  modules/61-slipstream.sh
@@ -37,4 +41,5 @@ f2c845596edd2a675ea6690797d08eadb86680fb242931c4db576e184ede4c71  modules/65-udp
 c9d850a536911023cc37e90057c40b05b4ac9dbce9c3d6f8167df6d34ea6954a  modules/70-menu.sh
 e3a06a634d535163dac89db42517343b3cb9a31de32039448e58e03711b6c8f1  modules/80-finishing.sh
 326e6a35340464cea55e9f850f2b9c8e8243c65042f26c6f936e1846f0359599  install-all.sh
-90feaebd2be37024b89f0adb644ab5ddcd1e1254492c2ee4373628fe2bd5b2e9  menu/menu.sh
+dc0b5537e509b1715c9f37275c994756ece292651b183e8d854d76d2e07e11f0  menu/menu.sh
+0127b8d6aa9264e5f33024c62bec9dbe486f5fe5be644292b0ea07f9d40bd851  lib/xray-count.awk

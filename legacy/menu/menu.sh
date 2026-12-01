@@ -322,14 +322,7 @@ backup_snapshot_quiet() {
 # (últimos 15 min) en el monitor (online_users) y en el verificador de
 # límites (/usr/local/bin/xray-limit-check). Debe ser idéntico en ambos
 # sitios; tests/unit/test-legacy-limits.sh lo comprueba.
-XRAY_COUNT_AWK='
-  $1 >= cutoff && /accepted/ {
-    email=""
-    for (i=NF; i>=1; i--) { if ($i ~ /^\[.*\]$/) { email=$i; break } }
-    if (email != "") { gsub(/[\[\]]/, "", email); count[email]++ }
-  }
-  END { for (e in count) print e "\t" count[e] }
-'
+# XRAY-COUNT-AWK-INJECT: legacy/lib/xray-count.awk
 # XRAY-COUNT-AWK-END
 xray_recent_counts() {
   # xray_recent_counts [log] — imprime "usuario<TAB>conexiones" por cada

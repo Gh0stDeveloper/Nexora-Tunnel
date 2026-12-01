@@ -258,18 +258,39 @@ bash -n "$OUTPUT"
 
 if [[ -n "$MENU_SOURCE" ]]; then
 # --- Paso del menú (Fase 2) ---
-# El menú vive en legacy/menu/menu.sh y la única regla del saneador con
-# ancla en él es el rango slipstream (install_slipstream -> llamada a
+# El menú vive en legacy/menu/menu.sh y las reglas del saneador con
+# ancla en él son el rango slipstream (install_slipstream -> llamada a
 # hextunnel-slipstream-compat; el 2.º setLocal queda tragado por el
-# rango, como antes). Verificado empíricamente: con el awk actual sobre
-# el menú solo, menu_slip es el ÚNICO contador que dispara y la única
-# reescritura es ese rango (aparte de la inyección de encabezado, que
-# aquí NO se aplica: el menú no es un instalador). El END exige
-# menu_slip == 1 con exit 42: si la función cambia de nombre o
-# desaparece, el saneador falla cerrado en vez de instalar un menú sin
-# reescribir. Sin inyección de encabezado, sin reglas del instalador.
-awk '
-BEGIN { menu_slip=0; skip_menu_slip=0 }
+# rango, como antes) y, desde la Fase 4, la expansión de la definición
+# compartida XRAY_COUNT_AWK (ver abajo). Verificado empíricamente: con
+# el awk actual sobre el menú solo, menu_slip es el ÚNICO contador que
+# dispara y las únicas reescrituras son ese rango y la expansión XRAY
+# (aparte de la inyección de encabezado, que aquí NO se aplica: el menú
+# no es un instalador). El END exige menu_slip == 1 con exit 42: si la
+# función cambia de nombre o desaparece, el saneador falla cerrado en
+# vez de instalar un menú sin reescribir. Sin inyección de encabezado,
+# sin reglas del instalador.
+# Fase 4 — XRAY_COUNT_AWK: la definición única vive en
+# legacy/lib/xray-count.awk. El menú lleva UNA directiva
+# `# XRAY-COUNT-AWK-INJECT: legacy/lib/xray-count.awk` entre los
+# marcadores `# XRAY-COUNT-AWK-BEGIN/END`; el awk la sustituye por el
+# contenido de ese archivo. La ruta se deriva del menú (su directorio
+# ../lib/); si no existe (fixtures mínimos sin el bloque), xray_lib
+# queda vacía y el awk solo la necesita si encuentra la directiva:
+# un menú con directiva y sin lib falla cerrado (exit 42). Un menú sin
+# marcadores (fixture) pasa tal cual, sin exigir nada: el test de
+# definición única (tests/unit/test-xray-count-single-definition.sh)
+# es el que exige el bloque en el menú real. Los lanzadores
+# (hextunnel-beta-install, hextunnel-private-install) instalan el menú
+# saneado sobre el archivo del paquete antes de ejecutar el instalador,
+# así que el menú instalado lleva la definición expandida.
+XRAY_COUNT_LIB=""
+_menu_dir="$(dirname -- "$MENU_SOURCE")"
+if [[ -r "$_menu_dir/../lib/xray-count.awk" ]]; then
+  XRAY_COUNT_LIB="$(cd -- "$_menu_dir/.." && pwd -P)/lib/xray-count.awk"
+fi
+awk -v xray_lib="$XRAY_COUNT_LIB" '
+BEGIN { menu_slip=0; skip_menu_slip=0; xray_begin=0; xray_end=0; xray_expand=0; in_xray=0; xray_bad=0 }
 skip_menu_slip {
   if ($0 == "change_status() {") {
     skip_menu_slip=0
@@ -296,9 +317,28 @@ skip_menu_slip {
   next
 }
 $0 == "install_slipstream() {" { menu_slip++; skip_menu_slip=1; next }
+# Fase 4: expansión XRAY_COUNT_AWK (definición única en
+# legacy/lib/xray-count.awk). Los marcadores delimitan el bloque; la
+# directiva INJECT se sustituye por el contenido de la lib. Las líneas
+# de comentario del menú dentro del bloque pasan tal cual.
+$0 == "# XRAY-COUNT-AWK-BEGIN" { xray_begin++; in_xray=1; print; next }
+$0 == "# XRAY-COUNT-AWK-END" { xray_end++; in_xray=0; print; next }
+$0 == "# XRAY-COUNT-AWK-INJECT: legacy/lib/xray-count.awk" {
+  if (!in_xray) { xray_bad=1; print "ERROR: directiva XRAY-COUNT-AWK-INJECT fuera del bloque BEGIN/END" > "/dev/stderr"; next }
+  if (xray_lib == "") { print "ERROR: directiva XRAY-COUNT-AWK-INJECT sin lib/xray-count.awk disponible" > "/dev/stderr"; exit 42 }
+  xray_expand++
+  _n = 0
+  while ((getline _xl < xray_lib) > 0) { print _xl; _n++ }
+  close(xray_lib)
+  if (_n == 0) { print "ERROR: lib/xray-count.awk vacía o ilegible" > "/dev/stderr"; exit 42 }
+  next
+}
 { print }
 END {
   if (menu_slip != 1) { print "ERROR: install_slipstream del menú no identificado" > "/dev/stderr"; exit 42 }
+  if (xray_begin || xray_end || xray_expand || xray_bad) {
+    if (xray_begin != 1 || xray_end != 1 || xray_expand != 1 || xray_bad) { print "ERROR: bloque XRAY_COUNT_AWK del menú incompleto o duplicado" > "/dev/stderr"; exit 42 }
+  }
 }
 ' "$MENU_SOURCE" > "$MENU_OUTPUT"
 

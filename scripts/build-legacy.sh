@@ -27,6 +27,13 @@
 # ser sobrescrito): tras regenerar, se actualiza su hash en el manifiesto
 # y se vuelve a correr --check. Las entradas bajo menu/ siguen siendo
 # archivos de runtime: se verifican, no se concatenan.
+# Fase 4: las entradas bajo lib/ (definiciones compartidas, hoy solo
+# lib/xray-count.awk) también se verifican y no se concatenan: el
+# ensamblador las INYECTA donde el módulo correspondiente lleva la
+# directiva `# XRAY-COUNT-AWK-INJECT: legacy/lib/xray-count.awk` (ver el
+# paso de expansión tras el bucle). El hash de lib/ ya quedó verificado
+# por el bucle antes de expandir, así que una lib cambiada sin actualizar
+# el manifiesto falla cerrado antes de tocar el ensamblado.
 # Los módulos se concatenan sin marcadores de frontera: cualquier línea
 # añadida rompería la identidad byte a byte que exige el plan.
 set -euo pipefail
@@ -52,6 +59,7 @@ ASSEMBLED="$WORK/install-all.sh"
 count=0
 verified=0
 saw_installer=0
+saw_lib=0
 while IFS= read -r line || [[ -n "$line" ]]; do
   case "$line" in
     ''|'#'*) continue ;;
@@ -93,8 +101,12 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   # como archivo real). Se verifican contra su hash como el resto, pero
   # NO se concatenan en install-all.sh: el instalador las copia en la
   # caja (cp $HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh).
+  # Fase 4: igual para las entradas bajo lib/ (definiciones compartidas):
+  # se verifican, no se concatenan; el paso de expansión tras el bucle
+  # inyecta su contenido donde corresponde.
   case "$rel" in
     menu/*) continue ;;
+    lib/*) saw_lib=1; continue ;;
   esac
   cat -- "$module" >> "$ASSEMBLED"
   count=$((count + 1))
@@ -107,6 +119,38 @@ if [[ "$count" -eq 0 ]]; then
   # su propia fuente (el monolito sin partir). El ensamblado es el propio
   # install-all.sh; en --check su hash ya se verificó arriba.
   cp -- "$LEGACY_DIR/install-all.sh" "$ASSEMBLED"
+fi
+
+# Fase 4 — expansión de definiciones compartidas (XRAY_COUNT_AWK).
+# El módulo 55-expiry-crons.sh lleva UNA directiva
+# `# XRAY-COUNT-AWK-INJECT: legacy/lib/xray-count.awk` entre los
+# marcadores `# XRAY-COUNT-AWK-BEGIN/END`; aquí se sustituye por el
+# contenido de legacy/lib/xray-count.awk (la definición única). El
+# hash de lib/ ya se verificó en el bucle (saw_lib==1), así que la
+# expansión usa el contenido aprobado por el manifiesto. Falla cerrado
+# si el manifiesto no lista lib/ (árbol anterior a Fase 4: no se
+# expande nada, el artefacto es su propia fuente) o si el ensamblado
+# no trae exactamente una directiva (módulo sin directiva = instalador
+# sin definición; dos o más = duplicado).
+if [[ "$saw_lib" == 1 ]]; then
+  XRAY_LIB="$LEGACY_DIR/lib/xray-count.awk"
+  [[ -r "$XRAY_LIB" ]] || { echo "ERROR: no se puede leer la definición compartida: $XRAY_LIB" >&2; exit 1; }
+  EXPANDED="$WORK/install-all-expanded.sh"
+  awk -v lib="$XRAY_LIB" '
+    /^# XRAY-COUNT-AWK-INJECT: legacy\/lib\/xray-count\.awk$/ {
+      inject++
+      n = 0
+      while ((getline _xl < lib) > 0) { print _xl; n++ }
+      if (n == 0) { print "ERROR: definición compartida vacía o ilegible: " lib > "/dev/stderr"; exit 1 }
+      close(lib)
+      next
+    }
+    { print }
+    END {
+      if (inject != 1) { print "ERROR: se esperaba exactamente 1 directiva XRAY-COUNT-AWK-INJECT en el ensamblado, hay " inject+0 > "/dev/stderr"; exit 1 }
+    }
+  ' "$ASSEMBLED" > "$EXPANDED"
+  mv -- "$EXPANDED" "$ASSEMBLED"
 fi
 
 read -r assembled_sha _ < <(sha256sum -- "$ASSEMBLED")

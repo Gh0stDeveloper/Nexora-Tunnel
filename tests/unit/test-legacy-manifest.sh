@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# tests/unit/test-legacy-manifest.sh — manifiesto legacy (Fase 3).
+# tests/unit/test-legacy-manifest.sh — manifiesto legacy (Fase 3; Fase 4:
+# la entrada lib/xray-count.awk se verifica como el resto, no se
+# concatena, y el saneador falla cerrado si cambia sin actualizar el
+# manifiesto).
 #
 # Comprueba que:
 #   1. legacy/manifest.sha256 existe y `sha256sum -c` lo verifica
@@ -8,13 +11,16 @@
 #      byte a byte (orden == manifiesto).
 #   3. Ningún módulo fuera del manifiesto: si existe legacy/modules/,
 #      cada *.sh debe estar listado en el manifiesto; lo mismo para
-#      legacy/menu/ (el menú como archivo real, Fase 2).
+#      legacy/menu/ (el menú como archivo real, Fase 2) y legacy/lib/
+#      (definiciones compartidas, Fase 4).
 #   4. El saneador falla cerrado si el monolito cambia sin actualizar el
 #      manifiesto, y si falta el manifiesto junto al monolito.
 #   5. El saneador falla cerrado si el menú cambia sin actualizar el
 #      manifiesto (la misma red cubre menu/menu.sh).
 #   6. El saneador falla cerrado si un módulo cambia sin actualizar el
 #      manifiesto (la misma red cubre modules/*.sh; Fase 3).
+#   8. El saneador falla cerrado si lib/xray-count.awk cambia sin
+#      actualizar el manifiesto (misma red, sobre lib/; Fase 4).
 set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -46,6 +52,13 @@ if [[ -d "$LEGACY/menu" ]]; then
     awk -v want="$rel" '$1 ~ /^#/ {next} $2 == want {found=1} END {exit !found}' "$MANIFEST" \
       || { echo "módulo fuera del manifiesto: $rel" >&2; exit 1; }
   done < <(find "$LEGACY/menu" -maxdepth 1 -name '*.sh' -type f -print0 | sort -z)
+fi
+if [[ -d "$LEGACY/lib" ]]; then
+  while IFS= read -r -d '' module; do
+    rel="lib/$(basename -- "$module")"
+    awk -v want="$rel" '$1 ~ /^#/ {next} $2 == want {found=1} END {exit !found}' "$MANIFEST" \
+      || { echo "definición compartida fuera del manifiesto: $rel" >&2; exit 1; }
+  done < <(find "$LEGACY/lib" -maxdepth 1 -type f -print0 | sort -z)
 fi
 
 # 4. el saneador falla cerrado con el monolito cambiado sin actualizar
@@ -104,5 +117,21 @@ if bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
   exit 1
 fi
 grep -Fq 'ERROR: manifiesto legacy desactualizado: modules/80-finishing.sh' "$WORK/module-tampered.log"
+
+# 8. el saneador falla cerrado si la definición compartida cambia sin
+#    actualizar el manifiesto (misma red, sobre lib/xray-count.awk;
+#    Fase 4). El chequeo es el `sha256sum -c` previo al awk: da igual
+#    que la lib solo se expanda en el ensamblador y en el paso del menú.
+mkdir -p "$WORK/legacy-lib"
+cp -r -- "$LEGACY" "$WORK/legacy-lib/"
+printf '# cambio sin actualizar el manifiesto\n' >> "$WORK/legacy-lib/legacy/lib/xray-count.awk"
+if bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
+    "$WORK/legacy-lib/legacy/install-all.sh" "$WORK/out-lib-tampered.sh" beta \
+    "$WORK/legacy-lib/legacy/menu/menu.sh" "$WORK/out-lib-tampered-menu.sh" \
+    >"$WORK/lib-tampered.log" 2>&1; then
+  echo "el saneador aceptó una lib con hash distinto al manifiesto" >&2
+  exit 1
+fi
+grep -Fq 'ERROR: manifiesto legacy desactualizado: lib/xray-count.awk' "$WORK/lib-tampered.log"
 
 printf 'legacy manifest: ok\n'

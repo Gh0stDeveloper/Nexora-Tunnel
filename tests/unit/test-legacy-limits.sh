@@ -32,64 +32,84 @@ expect_eq() { # expect_eq <descripción> <esperado> <obtenido>
   if [[ "$2" == "$3" ]]; then ok "$1"; else fail "$1 (esperado [$2], obtenido [$3])"; fi
 }
 
+# §f.1 (Fase 4): el test necesita python3, jq y script; fallar claro si
+# falta alguno en vez de romperse a mitad (antes se asumía que existían).
+for tool in python3 jq script; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "falta la herramienta requerida: $tool" >&2; exit 1; }
+done
+
 # ---------- Extracción de funciones y variables ----------
-# Fase 2: las funciones viven repartidas entre el instalador y el menú
-# (legacy/menu/menu.sh). El mapa función -> módulo es explícito: si una
-# función se mueve sin actualizar el mapa, el test falla con "función no
-# encontrada en su módulo", que es el comportamiento deseado.
-python3 - "$INSTALLER" "$MENU" "$WORK/lib.sh" <<'PYEOF'
+# Fase 4: las funciones se buscan en su módulo declarado según el
+# manifiesto (legacy/manifest.sha256). El mapa función -> módulo es
+# explícito: si una función se mueve sin actualizar el mapa, el test
+# falla con "función no encontrada en su módulo", que es el
+# comportamiento deseado (§f.1 del plan). La asignación XRAY_COUNT_AWK
+# se toma de su definición única (legacy/lib/xray-count.awk), no del
+# instalador ni del menú.
+python3 - "$ROOT/legacy/manifest.sha256" "$ROOT/legacy" "$WORK/lib.sh" <<'PYEOF'
 import re, sys
-installer, menu, out = sys.argv[1], sys.argv[2], sys.argv[3]
-files = {
-    "installer": open(installer, encoding="utf-8").read().split("\n"),
-    "menu": open(menu, encoding="utf-8").read().split("\n"),
-}
+manifest_path, legacy_dir, out = sys.argv[1], sys.argv[2], sys.argv[3]
+declared = set()
+with open(manifest_path, encoding="utf-8") as f:
+    for line in f:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        declared.add(line.split()[1])
+files = {}
+def load(rel):
+    if rel not in declared:
+        sys.exit("módulo no listado en el manifiesto: %s" % rel)
+    if rel not in files:
+        with open(legacy_dir + "/" + rel, encoding="utf-8") as f:
+            files[rel] = f.read().split("\n")
+    return files[rel]
 funcs = {
-    # instalador (helpers de enmascarado)
-    "hextunnel_mask_stream": "installer",
-    "_hextunnel_mask_literal": "installer",
-    "_hextunnel_mask_chain": "installer",
-    "mask_install_log": "installer",
+    # helpers de enmascarado (módulo 10-logmask.sh)
+    "hextunnel_mask_stream": "modules/10-logmask.sh",
+    "_hextunnel_mask_literal": "modules/10-logmask.sh",
+    "_hextunnel_mask_chain": "modules/10-logmask.sh",
+    "mask_install_log": "modules/10-logmask.sh",
     # menú (límites, atómicas, cuentas Xray, validadores)
-    "proto_limit_get": "menu",
-    "proto_limit_set": "menu",
-    "proto_limit_del": "menu",
-    "xray_limit_get": "menu",
-    "xray_limit_set": "menu",
-    "xray_limit_del": "menu",
-    "hysteria_limit_get": "menu",
-    "hysteria_limit_set": "menu",
-    "hysteria_limit_del": "menu",
-    "hysteria2_limit_get": "menu",
-    "hysteria2_limit_set": "menu",
-    "hysteria2_limit_del": "menu",
-    "zivpn_limit_get": "menu",
-    "zivpn_limit_set": "menu",
-    "zivpn_limit_del": "menu",
-    "hextunnel_lock_acquire": "menu",
-    "hextunnel_lock_release": "menu",
-    "atomic_replace_file": "menu",
-    "atomic_install_json": "menu",
-    "atomic_install_db": "menu",
-    "atomic_append_db": "menu",
-    "atomic_remove_db_line": "menu",
-    "atomic_remove_db_user": "menu",
-    "atomic_update_db_line_expiry": "menu",
-    "atomic_update_db_user_expiry": "menu",
-    "backup_snapshot_quiet": "menu",
-    "xray_recent_counts": "menu",
-    "xray_recent_count": "menu",
-    "xray_service_restart": "menu",
-    "prompt_conn_limit": "menu",
-    "confirm_secret": "menu",
-    "add_xray": "menu",
-    "del_xray": "menu",
-    "valid_username": "menu",
-    "valid_days": "menu",
+    "proto_limit_get": "menu/menu.sh",
+    "proto_limit_set": "menu/menu.sh",
+    "proto_limit_del": "menu/menu.sh",
+    "xray_limit_get": "menu/menu.sh",
+    "xray_limit_set": "menu/menu.sh",
+    "xray_limit_del": "menu/menu.sh",
+    "hysteria_limit_get": "menu/menu.sh",
+    "hysteria_limit_set": "menu/menu.sh",
+    "hysteria_limit_del": "menu/menu.sh",
+    "hysteria2_limit_get": "menu/menu.sh",
+    "hysteria2_limit_set": "menu/menu.sh",
+    "hysteria2_limit_del": "menu/menu.sh",
+    "zivpn_limit_get": "menu/menu.sh",
+    "zivpn_limit_set": "menu/menu.sh",
+    "zivpn_limit_del": "menu/menu.sh",
+    "hextunnel_lock_acquire": "menu/menu.sh",
+    "hextunnel_lock_release": "menu/menu.sh",
+    "atomic_replace_file": "menu/menu.sh",
+    "atomic_install_json": "menu/menu.sh",
+    "atomic_install_db": "menu/menu.sh",
+    "atomic_append_db": "menu/menu.sh",
+    "atomic_remove_db_line": "menu/menu.sh",
+    "atomic_remove_db_user": "menu/menu.sh",
+    "atomic_update_db_line_expiry": "menu/menu.sh",
+    "atomic_update_db_user_expiry": "menu/menu.sh",
+    "backup_snapshot_quiet": "menu/menu.sh",
+    "xray_recent_counts": "menu/menu.sh",
+    "xray_recent_count": "menu/menu.sh",
+    "xray_service_restart": "menu/menu.sh",
+    "prompt_conn_limit": "menu/menu.sh",
+    "confirm_secret": "menu/menu.sh",
+    "add_xray": "menu/menu.sh",
+    "del_xray": "menu/menu.sh",
+    "valid_username": "menu/menu.sh",
+    "valid_days": "menu/menu.sh",
 }
 buf = []
 for name, where in funcs.items():
-    lines = files[where]
+    lines = load(where)
     pat = re.compile(r"^" + re.escape(name) + r"\(\) \{")
     for i, ln in enumerate(lines):
         if pat.match(ln):
@@ -104,24 +124,21 @@ for name, where in funcs.items():
             break
     else:
         sys.exit("función no encontrada en su módulo (%s): %s" % (where, name))
-# Asignación XRAY_COUNT_AWK: una copia en cada archivo (instalador:
-# verificador de límites; menú: monitor). Deben ser idénticas.
-def awk_prog(lines, path):
-    idxs = [i for i, ln in enumerate(lines) if ln.startswith("XRAY_COUNT_AWK='")]
-    assert len(idxs) == 1, "se esperaba 1 XRAY_COUNT_AWK en " + path
-    i = idxs[0]
-    prog = []
-    while lines[i] != "'":
-        prog.append(lines[i])
-        i += 1
-    prog.append("'")
-    return "\n".join(prog)
-prog_installer = awk_prog(files["installer"], installer)
-prog_menu = awk_prog(files["menu"], menu)
-assert prog_installer == prog_menu, "los programas XRAY_COUNT_AWK difieren"
-buf.append(prog_menu)
+# Asignación XRAY_COUNT_AWK: definición única en lib/xray-count.awk
+# (Fase 4). El instalador ensamblado y el menú saneado la llevan
+# expandida; aquí se usa la de la lib, que es la fuente.
+lib_lines = load("lib/xray-count.awk")
+idxs = [i for i, ln in enumerate(lib_lines) if ln.startswith("XRAY_COUNT_AWK='")]
+assert len(idxs) == 1, "se esperaba 1 XRAY_COUNT_AWK en lib/xray-count.awk"
+i = idxs[0]
+prog = []
+while lib_lines[i] != "'":
+    prog.append(lib_lines[i])
+    i += 1
+prog.append("'")
+buf.append("\n".join(prog))
 # Variables de rutas de los TSV y del bloqueo de límites (viven en el menú).
-for ln in files["menu"]:
+for ln in load("menu/menu.sh"):
     if re.match(r"^(XRAY_LIMIT_TSV|HYST_LIMIT_TSV|HYST2_LIMIT_TSV|ZIVPN_LIMIT_TSV|HEXTUNNEL_LIMITS_LOCK)=", ln):
         buf.append(ln)
 text = "\n".join(buf) + "\n"
@@ -287,20 +304,28 @@ printf 'carol\n' | del_xray >/dev/null 2>&1
 expect_eq "del_xray con cambio en config reinicia 1 vez" "1" "$(restarts)"
 check_not "del_xray quita a carol de config" grep -q '"email": "carol"' "$CFG"
 
-# ---------- 6. Conteo Xray: paridad del awk y ventana de 15 min ----------
-# Fase 2: una copia en el instalador (verificador de límites) y otra en
-# el menú (monitor); deben seguir siendo idénticas.
-if python3 - "$INSTALLER" "$MENU" <<'PYEOF'
-import re, sys
+# ---------- 6. Conteo Xray: definición única y ventana de 15 min ----------
+# Fase 4: XRAY_COUNT_AWK tiene una sola definición (lib/xray-count.awk);
+# el instalador ensamblado la lleva expandida por el ensamblador y el
+# menú saneado por el saneador. La comprobación completa (incluido el
+# menú saneado) vive en test-xray-count-single-definition.sh; aquí se
+# comprueba que la lib coincide con el instalador ensamblado y que
+# ningún módulo ni el menú llevan ya una asignación propia.
+if python3 - "$ROOT/legacy/lib/xray-count.awk" "$INSTALLER" "$MENU" "$ROOT/legacy/modules" <<'PYEOF'
+import os, re, sys
+lib_path, installer, menu, modules_dir = sys.argv[1:5]
 def prog(path):
     s = open(path, encoding="utf-8").read()
     progs = re.findall(r"XRAY_COUNT_AWK='\n(.*?)\n'", s, re.S)
     assert len(progs) == 1, "se esperaba 1 programa awk en " + path
     return progs[0]
-assert prog(sys.argv[1]) == prog(sys.argv[2]), "los programas awk difieren"
-print("awk idéntico en monitor y verificador de límites")
+assert prog(lib_path) == prog(installer), "la lib difiere del instalador ensamblado"
+for path in [menu] + [os.path.join(modules_dir, f) for f in sorted(os.listdir(modules_dir))]:
+    assert "XRAY_COUNT_AWK='" not in open(path, encoding="utf-8").read(), \
+        "queda una asignación XRAY_COUNT_AWK en " + path
+print("definición única del awk (lib == instalador ensamblado)")
 PYEOF
-then ok "paridad del awk (monitor == verificador de límites)"; else fail "paridad del awk (monitor == verificador de límites)"; fi
+then ok "definición única del awk (lib == instalador ensamblado)"; else fail "definición única del awk (lib == instalador ensamblado)"; fi
 NOW=$(date '+%Y-%m-%dT%H:%M:%S')
 OLD=$(date -d '1 hour ago' '+%Y-%m-%dT%H:%M:%S')
 ACCLOG="$WORK/var/log/xray/access.log"

@@ -74,14 +74,7 @@ LOG="/var/log/xray/access.log"
 exec 9>/run/lock/hextunnel-xray-limit.lock 2>/dev/null || exit 0
 flock -n 9 || exit 0
 # XRAY-COUNT-AWK-BEGIN
-XRAY_COUNT_AWK='
-  $1 >= cutoff && /accepted/ {
-    email=""
-    for (i=NF; i>=1; i--) { if ($i ~ /^\[.*\]$/) { email=$i; break } }
-    if (email != "") { gsub(/[\[\]]/, "", email); count[email]++ }
-  }
-  END { for (e in count) print e "\t" count[e] }
-'
+# XRAY-COUNT-AWK-INJECT: legacy/lib/xray-count.awk
 # XRAY-COUNT-AWK-END
 cutoff=$(date -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')
 work=$(mktemp /tmp/xray-limit.XXXXXX) || exit 1

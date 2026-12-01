@@ -1,0 +1,55 @@
+# legacy-module-anchors.tsv — registro de anclas del saneador por módulo
+# (Fase 4; formaliza §(e) del plan; el END por módulo del awk es Fase 6).
+#
+# Formato (tabuladores): módulo | anclas-contadas | reescrituras-no-contadas
+#   módulo: ruta relativa a legacy/ (la del manifiesto).
+#   anclas-contadas: `nombre:cuenta` separadas por comas, o `-` si el módulo
+#     no tiene ninguna: esos módulos quedan en la allowlist explícita de
+#     "sin anclas" (un módulo nuevo sin anclas ni allowlist debe fallar
+#     cerrado: el test exige que todo módulo del manifiesto esté en este
+#     registro). Cada ancla contada vive en EXACTAMENTE UN módulo (el test
+#     lo comprueba en todo legacy/modules/ + legacy/menu/).
+#   reescrituras-no-contadas: nombres separados por comas, o `-`. Son reglas
+#     del saneador que reescriben sin contador (el END no las exige): el
+#     test verifica el conjunto exacto, así que si una aparece, desaparece
+#     o se mueve de módulo, el test falla y hay que actualizar el registro
+#     (o convertir la regla en contada, como pide §(e) para la Fase 6).
+#
+# Clasificación Fase 4 (verificada contra scripts/prepare-legacy-runtime.sh):
+#   10-logmask.sh: CON ANCLAS (os_gate:1 — la puerta de SO vive en este
+#     módulo, no en 40-base.sh). 20-license.sh: CON ANCLAS (license:1 — la
+#     invocación `validar_key_hextunnel`).
+#   Sin anclas contadas (allowlist): 00-header.sh, 30-prompts.sh,
+#     50-xray.sh, 55-expiry-crons.sh, 64-hysteria2.sh, 70-menu.sh,
+#     80-finishing.sh.
+#   El bloque XRAY_COUNT_AWK de 55-expiry-crons.sh NO es un ancla del
+#   saneador (el awk lo pasa tal cual); su expansión la hacen el
+#   ensamblador y el paso del menú, y la cubre
+#   tests/unit/test-xray-count-single-definition.sh.
+#   El 2.º setLocal("0.0.0.0:53") de menu/menu.sh NO es un ancla: el awk
+#   del menú no tiene regla dnsdist y el rango slipstream lo traga (§(e)
+#   del plan); por eso las anclas del instalador se cuentan solo en
+#   modules/ y menu_slip solo en menu/.
+#   legacy/lib/xray-count.awk NO está en este registro: no es un módulo
+#   que el saneador procese, sino la definición única que se inyecta.
+# Reglas muertas (disparador sin ocurrencia en ningún módulo ni en el
+# menú; §(e): decidir en Fase 6 si se eliminan o se conservan como
+# defensa con test): slowdns-chmod666, sslh-pid, chmod-hyst1-config,
+# chmod-xray-users, rustup. El test afirma que siguen muertas.
+modules/00-header.sh	-	-
+modules/10-logmask.sh	os_gate:1	-
+modules/20-license.sh	license:1	-
+modules/30-prompts.sh	-	myvps-time,slipstream-y
+modules/40-base.sh	upgrade:1,resolved_stop:1,resolved_disable:1,resolv_rm:1,resolv_write:1,webmin:1,profile:1,fd3:1	apt-upgrade-echo,permit-root,x11,loglevel,ipv6-echo,ipv6-sysctl
+modules/50-xray.sh	-	-
+modules/55-expiry-crons.sh	-	-
+modules/56-proxies.sh	syslog_guard:1	-
+modules/60-slowdns.sh	slowdns:1,dns_bind:1	-
+modules/61-slipstream.sh	dnsdist_bind:1	-
+modules/62-warp.sh	warp:1	-
+modules/63-hysteria.sh	singbox:1	dpkg-singbox,hold-singbox,rm-singbox-deb
+modules/64-hysteria2.sh	-	-
+modules/65-udp-zivpn.sh	badvpn:1,udp_binary:1,udp_config:1,zivpn:1	chmod-udp-config,chmod-zivpn-config,ipv6-echo,nameserver-dns1
+modules/70-menu.sh	-	-
+modules/80-finishing.sh	-	-
+menu/menu.sh	menu_slip:1	-
