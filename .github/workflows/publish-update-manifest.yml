@@ -164,7 +164,10 @@ jobs:
               || { echo "::error::$component/$arch: SHA-256 $actual, el manifiesto dice $sha"; exit 1; }
             # Los artefactos locales no tienen digest en la API todavía.
             [[ "$component" == installer || "$component" == framework ]] && continue
-            if [[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/releases/download/([^/]+)/(.+)$ ]]; then
+            # El tag puede llevar barras (p. ej. Hysteria 2: app/v2.9.3): el grupo
+            # del tag es (.+) voraz y el del asset ([^/]+)$; con ([^/]+) el
+            # tag se truncaba a 'app' y la llamada a la API devolvía 404.
+            if [[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/releases/download/(.+)/([^/]+)$ ]]; then
               owner="${BASH_REMATCH[1]}"
               repo="${BASH_REMATCH[2]}"
               tag="${BASH_REMATCH[3]}"
