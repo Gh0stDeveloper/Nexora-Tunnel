@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/unit/test-legacy-manifest.sh — manifiesto legacy (Fase 1).
+# tests/unit/test-legacy-manifest.sh — manifiesto legacy (Fase 2).
 #
 # Comprueba que:
 #   1. legacy/manifest.sha256 existe y `sha256sum -c` lo verifica
@@ -7,9 +7,12 @@
 #   2. scripts/build-legacy.sh --check reproduce legacy/install-all.sh
 #      byte a byte (orden == manifiesto).
 #   3. Ningún módulo fuera del manifiesto: si existe legacy/modules/,
-#      cada *.sh debe estar listado en el manifiesto.
+#      cada *.sh debe estar listado en el manifiesto; lo mismo para
+#      legacy/menu/ (el menú como archivo real, Fase 2).
 #   4. El saneador falla cerrado si el monolito cambia sin actualizar el
 #      manifiesto, y si falta el manifiesto junto al monolito.
+#   5. El saneador falla cerrado si el menú cambia sin actualizar el
+#      manifiesto (la misma red cubre menu/menu.sh).
 set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -34,6 +37,13 @@ if [[ -d "$LEGACY/modules" ]]; then
     awk -v want="$rel" '$1 ~ /^#/ {next} $2 == want {found=1} END {exit !found}' "$MANIFEST" \
       || { echo "módulo fuera del manifiesto: $rel" >&2; exit 1; }
   done < <(find "$LEGACY/modules" -maxdepth 1 -name '*.sh' -type f -print0 | sort -z)
+fi
+if [[ -d "$LEGACY/menu" ]]; then
+  while IFS= read -r -d '' module; do
+    rel="menu/$(basename -- "$module")"
+    awk -v want="$rel" '$1 ~ /^#/ {next} $2 == want {found=1} END {exit !found}' "$MANIFEST" \
+      || { echo "módulo fuera del manifiesto: $rel" >&2; exit 1; }
+  done < <(find "$LEGACY/menu" -maxdepth 1 -name '*.sh' -type f -print0 | sort -z)
 fi
 
 # 4. el saneador falla cerrado con el monolito cambiado sin actualizar
@@ -61,5 +71,19 @@ if bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
   exit 1
 fi
 grep -Fq 'ERROR: manifiesto legacy no encontrado' "$WORK/missing.log"
+
+# 6. el saneador falla cerrado si el menú cambia sin actualizar el
+#    manifiesto (misma red que el instalador, sobre menu/menu.sh).
+mkdir -p "$WORK/legacy-menu"
+cp -r -- "$LEGACY" "$WORK/legacy-menu/"
+printf '# cambio sin actualizar el manifiesto\n' >> "$WORK/legacy-menu/legacy/menu/menu.sh"
+if bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
+    "$WORK/legacy-menu/legacy/install-all.sh" "$WORK/out-menu-tampered.sh" beta \
+    "$WORK/legacy-menu/legacy/menu/menu.sh" "$WORK/out-menu-tampered-menu.sh" \
+    >"$WORK/menu-tampered.log" 2>&1; then
+  echo "el saneador aceptó un menú con hash distinto al manifiesto" >&2
+  exit 1
+fi
+grep -Fq 'ERROR: manifiesto legacy desactualizado: menu/menu.sh' "$WORK/menu-tampered.log"
 
 printf 'legacy manifest: ok\n'

@@ -128,7 +128,7 @@ stage legacy-informative-only
 # fija v26.5.9 mientras el instalador y versions.env fijan v26.3.27.
 legacy_report() {
   local label="$1" pattern="$2"
-  if grep -q -F -- "$pattern" "$ROOT/legacy/install-all.sh" 2>/dev/null; then
+  if grep -q -F -- "$pattern" "$ROOT/legacy/install-all.sh" "$ROOT/legacy/menu/menu.sh" 2>/dev/null; then
     printf 'LEGACY (informativo): %s presente: %s\n' "$label" "$pattern"
   else
     printf 'LEGACY (informativo): %s NO aparece como literal: %s\n' "$label" "$pattern"
@@ -143,7 +143,7 @@ legacy_report "udp-custom-ref" "$UDPCUSTOM_REF"
 legacy_report "badvpn-tag" "$BADVPN_TAG"
 legacy_report "slipstream-ref" "$SLIPSTREAM_REF"
 legacy_report "webmin" "$WEBMIN_VERSION"
-if grep -q -F 'ver="v26.5.9"' "$ROOT/legacy/install-all.sh" 2>/dev/null; then
+if grep -q -F 'ver="v26.5.9"' "$ROOT/legacy/menu/menu.sh" 2>/dev/null; then
   printf 'LEGACY (informativo): DISCREPANCIA conocida: update_xray_core fija v26.5.9, versions.env fija %s\n' "$XRAY_VERSION"
 fi
 

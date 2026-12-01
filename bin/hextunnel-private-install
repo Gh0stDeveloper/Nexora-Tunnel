@@ -251,11 +251,12 @@ case "$architecture" in
 esac
 
 LEGACY_INSTALLER="$ROOT/legacy/install-all.sh"
+LEGACY_MENU="$ROOT/legacy/menu/menu.sh"
 PREFLIGHT="$ROOT/bin/hextunnel-legacy-preflight"
 FINALIZER="$ROOT/bin/hextunnel-finalize-install"
 PREPARER="$ROOT/scripts/prepare-legacy-runtime.sh"
 LICENSE_RUNTIME="$ROOT/bin/hextunnel-install-license-runtime"
-[[ -f "$LEGACY_INSTALLER" ]] || private_install_error "No se encontró el instalador original completo."
+[[ -f "$LEGACY_INSTALLER" && -f "$LEGACY_MENU" ]] || private_install_error "No se encontró el instalador original completo."
 [[ -f "$PREFLIGHT" && -f "$FINALIZER" && -f "$PREPARER" && -f "$LICENSE_RUNTIME" ]] \
   || private_install_error "El paquete privado no contiene las fases protegidas requeridas."
 
@@ -264,10 +265,18 @@ run_hidden_phase 1 6 "Revisando sistema y puertos" bash "$PREFLIGHT"
 
 runtime_installer="$(mktemp /tmp/hextunnel-original.XXXXXX.sh)"
 runtime_env="$(mktemp /tmp/hextunnel-runtime-env.XXXXXX.sh)"
-trap 'rm -f "${runtime_installer:-}" "${runtime_env:-}"' EXIT
+runtime_menu="$(mktemp /tmp/hextunnel-menu.XXXXXX.sh)"
+trap 'rm -f "${runtime_installer:-}" "${runtime_env:-}" "${runtime_menu:-}"' EXIT
 prepare_visual_runtime_env "$runtime_env"
+# Fase 2: el menú es un archivo real y el instalador lo copia desde el
+# paquete ($HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh), así que el menú
+# saneado debe estar en el paquete antes de ejecutar el instalador (que
+# corre desde /tmp). Se instala sobre el archivo del paquete, como ya
+# hace resolve-component-lock.sh con config/component-lock.env.
 run_hidden_phase 2 6 "Preparando componentes verificados" \
-  bash "$PREPARER" "$LEGACY_INSTALLER" "$runtime_installer" licensed
+  bash "$PREPARER" "$LEGACY_INSTALLER" "$runtime_installer" licensed \
+    "$LEGACY_MENU" "$runtime_menu"
+install -m 644 "$runtime_menu" "$LEGACY_MENU"
 
 unset HEXTUNNEL_LICENSE_KEY
 export HEXTUNNEL_NO_REBOOT=1

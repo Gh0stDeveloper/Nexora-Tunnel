@@ -5,9 +5,18 @@ umask 077
 SOURCE="${1:-}"
 OUTPUT="${2:-}"
 MODE="${3:-}"
+# Fase 2: el menú es un segundo input opcional (origen y salida). Si se
+# pasa uno de los dos, el otro es obligatorio: un paso del menú a medias
+# dejaría el menú instalado sin sanear (o sin producir) en silencio.
+MENU_SOURCE="${4:-}"
+MENU_OUTPUT="${5:-}"
 [[ -r "$SOURCE" ]] || { echo "ERROR: no se puede leer el instalador original." >&2; exit 1; }
 [[ -n "$OUTPUT" ]] || { echo "ERROR: falta el archivo de salida." >&2; exit 1; }
 [[ "$MODE" == beta || "$MODE" == licensed ]] || { echo "ERROR: modo de preparación inválido." >&2; exit 1; }
+if [[ -n "$MENU_SOURCE" || -n "$MENU_OUTPUT" ]]; then
+  [[ -n "$MENU_SOURCE" && -n "$MENU_OUTPUT" ]] || { echo "ERROR: el saneador del menú necesita origen y salida (4.º y 5.º argumentos)." >&2; exit 1; }
+  [[ -r "$MENU_SOURCE" ]] || { echo "ERROR: no se puede leer el menú original." >&2; exit 1; }
+fi
 
 # Manifiesto legacy (Fase 1): antes del awk, verificar que cada módulo
 # listado en legacy/manifest.sha256 sigue teniendo el SHA-256 esperado.
@@ -70,9 +79,9 @@ function emit_header() {
 }
 BEGIN {
   license=upgrade=resolved_stop=resolved_disable=resolv_rm=resolv_write=os_gate=0
-  webmin=slowdns=singbox=badvpn=udp_binary=udp_config=zivpn=profile=menu_slip=0
+  webmin=slowdns=singbox=badvpn=udp_binary=udp_config=zivpn=profile=0
   dns_bind=dnsdist_bind=warp=fd3=syslog_guard=0
-  skip_webmin=skip_profile=skip_badvpn=skip_menu_slip=skip_warp=0
+  skip_webmin=skip_profile=skip_badvpn=skip_warp=0
 }
 NR == 1 { print; emit_header(); next }
 
@@ -118,32 +127,6 @@ $0 ~ /^# === HYSTERIA v1 .*CLOUDFLARE WARP ===$/ {
   next
 }
 
-skip_menu_slip {
-  if ($0 == "change_status() {") {
-    skip_menu_slip=0
-    print "install_slipstream() {"
-    print "    clear"
-    print "    current_ns=$(grep \047ExecStart=\047 /etc/systemd/system/server-sldns.service 2>/dev/null | sed \047s/.*server\\.key \\([^ ]*\\) .*/\\1/\047)"
-    print "    read -rp \" Ingresa el dominio para SlipStream: \" SlipstreamDomain"
-    print "    if [[ -z \"$SlipstreamDomain\" || \"$SlipstreamDomain\" == \"$current_ns\" ]]; then"
-    print "        echo \"Dominio inválido o igual al Nameserver de SlowDNS.\""
-    print "        pause_return; return"
-    print "    fi"
-    print "    if /usr/local/bin/hextunnel-slipstream-compat \"$SlipstreamDomain\" \"$current_ns\"; then"
-    print "        echo \"$SlipstreamDomain\" > /etc/deekayvpn/slipstream_domain.txt"
-    print "        chmod 600 /etc/deekayvpn/slipstream_domain.txt"
-    print "        echo \"SlipStream instalado mediante el módulo mantenido.\""
-    print "    else"
-    print "        echo \"No se pudo instalar SlipStream. Revisa hextunnel doctor.\""
-    print "    fi"
-    print "    pause_return"
-    print "}"
-    print ""
-    print $0
-  }
-  next
-}
-$0 == "install_slipstream() {" { menu_slip++; skip_menu_slip=1; next }
 
 $0 ~ /^[[:space:]]*validar_key_hextunnel[[:space:]]*$/ {
   license++
@@ -261,7 +244,7 @@ END {
   if (license != 1) { print "ERROR: llamada de licencia inesperada: " license > "/dev/stderr"; bad=1 }
   if (upgrade != 1 || resolved_stop != 1 || resolved_disable != 1) { print "ERROR: controles del sistema heredado no identificados" > "/dev/stderr"; bad=1 }
   if (resolv_rm != 1 || resolv_write != 1) { print "ERROR: controles de red heredados no identificados" > "/dev/stderr"; bad=1 }
-  if (webmin != 1 || profile != 1 || badvpn != 1 || menu_slip != 1) { print "ERROR: bloques heredados esperados no identificados" > "/dev/stderr"; bad=1 }
+  if (webmin != 1 || profile != 1 || badvpn != 1) { print "ERROR: bloques heredados esperados no identificados" > "/dev/stderr"; bad=1 }
   if (slowdns != 1 || singbox != 1 || udp_binary != 1 || udp_config != 1 || zivpn != 1) { print "ERROR: descargas heredadas esperadas no identificadas" > "/dev/stderr"; bad=1 }
   if (dns_bind != 1 || dnsdist_bind != 1) { print "ERROR: listeners DNS heredados no identificados" > "/dev/stderr"; bad=1 }
   if (warp != 1 || fd3 != 1 || syslog_guard != 1) { print "ERROR: saneamiento WARP/descriptor/syslog heredado no identificado" > "/dev/stderr"; bad=1 }
@@ -273,6 +256,58 @@ END {
 chmod 700 "$OUTPUT"
 bash -n "$OUTPUT"
 
+if [[ -n "$MENU_SOURCE" ]]; then
+# --- Paso del menú (Fase 2) ---
+# El menú vive en legacy/menu/menu.sh y la única regla del saneador con
+# ancla en él es el rango slipstream (install_slipstream -> llamada a
+# hextunnel-slipstream-compat; el 2.º setLocal queda tragado por el
+# rango, como antes). Verificado empíricamente: con el awk actual sobre
+# el menú solo, menu_slip es el ÚNICO contador que dispara y la única
+# reescritura es ese rango (aparte de la inyección de encabezado, que
+# aquí NO se aplica: el menú no es un instalador). El END exige
+# menu_slip == 1 con exit 42: si la función cambia de nombre o
+# desaparece, el saneador falla cerrado en vez de instalar un menú sin
+# reescribir. Sin inyección de encabezado, sin reglas del instalador.
+awk '
+BEGIN { menu_slip=0; skip_menu_slip=0 }
+skip_menu_slip {
+  if ($0 == "change_status() {") {
+    skip_menu_slip=0
+    print "install_slipstream() {"
+    print "    clear"
+    print "    current_ns=$(grep \047ExecStart=\047 /etc/systemd/system/server-sldns.service 2>/dev/null | sed \047s/.*server\\.key \\([^ ]*\\) .*/\\1/\047)"
+    print "    read -rp \" Ingresa el dominio para SlipStream: \" SlipstreamDomain"
+    print "    if [[ -z \"$SlipstreamDomain\" || \"$SlipstreamDomain\" == \"$current_ns\" ]]; then"
+    print "        echo \"Dominio inválido o igual al Nameserver de SlowDNS.\""
+    print "        pause_return; return"
+    print "    fi"
+    print "    if /usr/local/bin/hextunnel-slipstream-compat \"$SlipstreamDomain\" \"$current_ns\"; then"
+    print "        echo \"$SlipstreamDomain\" > /etc/deekayvpn/slipstream_domain.txt"
+    print "        chmod 600 /etc/deekayvpn/slipstream_domain.txt"
+    print "        echo \"SlipStream instalado mediante el módulo mantenido.\""
+    print "    else"
+    print "        echo \"No se pudo instalar SlipStream. Revisa hextunnel doctor.\""
+    print "    fi"
+    print "    pause_return"
+    print "}"
+    print ""
+    print $0
+  }
+  next
+}
+$0 == "install_slipstream() {" { menu_slip++; skip_menu_slip=1; next }
+{ print }
+END {
+  if (menu_slip != 1) { print "ERROR: install_slipstream del menú no identificado" > "/dev/stderr"; exit 42 }
+}
+' "$MENU_SOURCE" > "$MENU_OUTPUT"
+
+chmod 644 "$MENU_OUTPUT"
+bash -n "$MENU_OUTPUT"
+fi
+
+check_forbidden() { # check_forbidden <archivo> <etiqueta>
+  local file="$1" label="$2" forbidden
 for forbidden in \
   'apt-get upgrade' \
   'systemctl disable systemd-resolved' \
@@ -304,10 +339,19 @@ for forbidden in \
   'purge remove .* ufw firewalld' \
   'apt-get purge' \
   '>&3'; do
-  if grep -En "$forbidden" "$OUTPUT" >&2; then
-    printf 'ERROR: el runtime heredado conserva un patrón prohibido: %s\n' "$forbidden" >&2
-    exit 1
-  fi
-done
+    if grep -En "$forbidden" "$file" >&2; then
+      printf 'ERROR: %s conserva un patrón prohibido: %s\n' "$label" "$forbidden" >&2
+      exit 1
+    fi
+  done
+}
+
+check_forbidden "$OUTPUT" "el runtime heredado"
+if [[ -n "$MENU_SOURCE" ]]; then
+  check_forbidden "$MENU_OUTPUT" "el menú heredado"
+fi
 
 printf 'Runtime heredado saneado: %s\n' "$OUTPUT"
+if [[ -n "$MENU_SOURCE" ]]; then
+  printf 'Menú heredado saneado: %s\n' "$MENU_OUTPUT"
+fi

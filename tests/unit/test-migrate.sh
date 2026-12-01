@@ -422,12 +422,17 @@ grep -q 'legacy_all_adopt' "$ROOT/modules/legacy-all.sh"
 grep -q 'legacy_all_is_adopted' "$ROOT/modules/legacy-all.sh"
 
 stage menu-marker-matches-version
-marker_version="$(grep -E -m1 '^# hextunnel-version: ' "$ROOT/legacy/install-all.sh" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+')"
+# Fase 2: el marcador vive en legacy/menu/menu.sh (antes, en el heredoc
+# del instalador). Se comprueba en el módulo, y que sobreviva al
+# saneador del menú; el instalador saneado ya no lo lleva.
+marker_version="$(grep -E -m1 '^# hextunnel-version: ' "$ROOT/legacy/menu/menu.sh" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+')"
 [[ "$marker_version" == "$(tr -d '\r\n' < "$ROOT/VERSION")" ]]
 bash "$ROOT/scripts/prepare-legacy-runtime.sh" "$ROOT/legacy/install-all.sh" \
-  "$TMPDIR_TEST/install-beta.sh" beta >/dev/null
-grep -q '^# hextunnel-version: 1.1.0$' "$TMPDIR_TEST/install-beta.sh"
+  "$TMPDIR_TEST/install-beta.sh" beta "$ROOT/legacy/menu/menu.sh" \
+  "$TMPDIR_TEST/menu-beta.sh" >/dev/null
+grep -q "^# hextunnel-version: $(tr -d '\r\n' < "$ROOT/VERSION")\$" "$TMPDIR_TEST/menu-beta.sh"
 bash -n "$TMPDIR_TEST/install-beta.sh"
+bash -n "$TMPDIR_TEST/menu-beta.sh"
 
 stage dry-run-writes-nothing
 reset_migrate_state

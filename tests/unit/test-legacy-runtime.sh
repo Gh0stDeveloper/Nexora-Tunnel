@@ -7,15 +7,17 @@ trap 'rm -rf "${WORK:-}"' EXIT
 
 for mode in beta licensed; do
   output="$WORK/install-${mode}.sh"
+  menu_output="$WORK/menu-${mode}.sh"
   bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
-    "$ROOT/legacy/install-all.sh" "$output" "$mode" >/dev/null
+    "$ROOT/legacy/install-all.sh" "$output" "$mode" \
+    "$ROOT/legacy/menu/menu.sh" "$menu_output" >/dev/null
   bash -n "$output"
+  bash -n "$menu_output"
   grep -q 'hextunnel-install-locked-component.*slowdns' "$output"
   grep -q 'hextunnel-install-locked-component.*badvpn' "$output"
   grep -q 'hextunnel-install-locked-component.*udp-custom' "$output"
   grep -q 'hextunnel-install-locked-component.*zivpn' "$output"
   grep -q 'hextunnel-install-locked-component.*sing-box' "$output"
-  grep -q 'hextunnel-slipstream-compat' "$output"
   grep -q 'PermitRootLogin prohibit-password' "$output"
   grep -q 'X11Forwarding no' "$output"
   grep -q 'LogLevel INFO' "$output"
@@ -29,8 +31,21 @@ for mode in beta licensed; do
   grep -Fq 'Instalando paquetes necesarios (esto tarda unos minutos)' "$output"
   grep -Fq 'if [[ -e /var/log/syslog ]]; then chown syslog:adm /var/log/syslog && chmod 640 /var/log/syslog; fi' "$output"
 
-  if grep -Eq 'apt-get upgrade|chmod 777|ssl=0|raw\.githubusercontent\.com/.*/main/|sh\.rustup\.rs.*\|.*sh|dropbox\.com/.*/badvpn|SlowDNS_Listen=":53"|setLocal\("0\.0\.0\.0:53"\)|pkg\.cloudflareclient\.com/pubkey\.gpg|warp-cli --accept-tos|^chown root:root /var/log; chmod 755 /var/log; chown syslog:adm /var/log/syslog; chmod 640 /var/log/syslog$|>&3' "$output"; then
+  if grep -Eq 'apt-get upgrade|chmod 777|ssl=0|raw\.githubusercontent\.com/.*/main/|sh\.rustup\.rs.*\|.*sh|dropbox\.com/.*/badvpn|SlowDNS_Listen=":53"|setLocal\("0\.0\.0\.0:53"\)|pkg\.cloudflareclient\.com/pubkey\.gpg|warp-cli --accept-tos|^chown root:root /var/log; chmod 755 /var/log; chown syslog:adm /var/log/syslog; chmod 640 /var/log/syslog$|>&3' "$output" "$menu_output"; then
     echo "runtime $mode conserva un patrón prohibido" >&2
+    exit 1
+  fi
+  # Fase 2: el menú se sanea como segundo input; sus aserciones van
+  # sobre la salida del menú, no sobre la del instalador.
+  grep -q 'hextunnel-slipstream-compat' "$menu_output"
+  grep -Fq 'read -rp "  Contraseña: "' "$menu_output"
+  grep -Fq "# hextunnel-version: $(tr -d '\r\n' < "$ROOT/VERSION")" "$menu_output"
+  if grep -q 'slipstream-rust.git' "$menu_output"; then
+    echo "runtime $mode conserva el clon de SlipStream en el menú" >&2
+    exit 1
+  fi
+  if grep -Fq 'setLocal("0.0.0.0:53")' "$menu_output"; then
+    echo "runtime $mode conserva setLocal 0.0.0.0:53 en el menú" >&2
     exit 1
   fi
   # Worker B (mejoras): enmascarado del log de instalación, chequeo de
@@ -38,8 +53,7 @@ for mode in beta licensed; do
   grep -q 'mask_install_log' "$output"
   grep -q 'hextunnel_mask_stream' "$output"
   grep -q 'xray-limit-check' "$output"
-  grep -Fq 'read -rp "  Contraseña: "' "$output"
-  if grep -q 'read -rsp' "$output"; then
+  if grep -q 'read -rsp' "$output" || grep -q 'read -rsp' "$menu_output"; then
     echo "runtime $mode conserva lectura silenciosa de contraseña (read -rsp)" >&2
     exit 1
   fi
@@ -69,7 +83,9 @@ cat > /root/.profile <<'EOF_PROFILE'
 EOF_PROFILE
 # BadVPN Binary (Provides 127.0.0.1:7300 upstream for UDP Custom)
 chmod +x /usr/bin/badvpn-udpgw
-install_slipstream() {
+# Fase 2: install_slipstream() ya no vive en el instalador (está en
+# legacy/menu/menu.sh y su regla del rango se fue con él); el fixture
+# del instalador ya no necesita esa línea.
 change_status() {
   : # fixture body
 }
@@ -101,4 +117,54 @@ for mode in beta licensed; do
     exit 1
   fi
 done
-printf 'legacy runtime sanitization, DNS binding, WARP recovery and syslog guard: ok\n'
+printf 'legacy runtime sanitization, DNS binding, WARP recovery, syslog guard and menu slipstream: ok\n'
+
+# Paso del menú (Fase 2): el saneador reescribe install_slipstream del
+# menú con la llamada a hextunnel-slipstream-compat y falla cerrado
+# (exit 42) si la función no está.
+menu_fixture="$WORK/menu-fixture.sh"
+cat > "$menu_fixture" <<'EOF_MENU_FIXTURE'
+#!/usr/bin/env bash
+pause_return() { :; }
+install_slipstream() {
+    echo "SlipStream viejo (clon + build)"
+    setLocal("0.0.0.0:53")
+}
+change_status() {
+  : # fin del fixture
+}
+EOF_MENU_FIXTURE
+for mode in beta licensed; do
+  menu_out="$WORK/menu-fixture-${mode}.sh"
+  bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
+    "$ROOT/legacy/install-all.sh" "$WORK/install-menu-fixture-${mode}.sh" "$mode" \
+    "$menu_fixture" "$menu_out" >/dev/null
+  bash -n "$menu_out"
+  grep -q 'hextunnel-slipstream-compat' "$menu_out"
+  if grep -q 'setLocal("0.0.0.0:53")' "$menu_out"; then
+    echo "menú $mode conserva setLocal 0.0.0.0:53 tras el saneador" >&2
+    exit 1
+  fi
+  if grep -q 'slipstream-rust.git' "$menu_out"; then
+    echo "menú $mode conserva el clon de SlipStream tras el saneador" >&2
+    exit 1
+  fi
+done
+# Control negativo: menú sin install_slipstream -> exit 42.
+menu_fixture_no_slip="$WORK/menu-fixture-no-slip.sh"
+cat > "$menu_fixture_no_slip" <<'EOF_MENU_FIXTURE_NO_SLIP'
+#!/usr/bin/env bash
+pause_return() { :; }
+change_status() {
+  : # fin del fixture
+}
+EOF_MENU_FIXTURE_NO_SLIP
+if bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
+    "$ROOT/legacy/install-all.sh" "$WORK/install-menu-no-slip.sh" beta \
+    "$menu_fixture_no_slip" "$WORK/menu-no-slip-out.sh" \
+    >"$WORK/menu-no-slip.log" 2>&1; then
+  echo "el saneador aceptó un menú sin install_slipstream" >&2
+  exit 1
+fi
+grep -Fq 'ERROR: install_slipstream del menú no identificado' "$WORK/menu-no-slip.log"
+printf 'legacy menu sanitization (slipstream range + fail-closed counter): ok\n'

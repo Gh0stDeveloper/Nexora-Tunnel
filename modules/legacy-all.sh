@@ -127,6 +127,11 @@ legacy_all_install() {
   [[ -x "$script" ]] || die "No se encontró el instalador original."
   log_warn "El modo completo conserva el panel original; usa snapshot del proveedor antes de instalar."
   confirm_action "¿Ejecutar el instalador original completo?" || die "Operación cancelada."
+  # Fase 2: el instalador copia el menú desde
+  # $HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh. En este flujo el
+  # paquete es el framework instalado, así que apunta ahí (los
+  # lanzadores privado/beta ya exportan la variable con su paquete).
+  export HEXTUNNEL_PACKAGE_ROOT="$HEXTUNNEL_ROOT"
   run_cmd bash "$script"
 }
 
@@ -146,6 +151,7 @@ legacy_all_service_active() {
 
 legacy_all_validate() {
   bash -n "$HEXTUNNEL_ROOT/legacy/install-all.sh"
+  bash -n "$HEXTUNNEL_ROOT/legacy/menu/menu.sh"
   [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   [[ -x /usr/local/bin/menu ]] || die "El instalador completo no creó el menú."
   legacy_all_service_active ssh sshd || die "SSH no quedó activo."

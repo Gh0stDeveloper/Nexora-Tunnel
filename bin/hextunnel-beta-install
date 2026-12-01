@@ -19,7 +19,8 @@ PREFLIGHT="$ROOT/bin/hextunnel-legacy-preflight"
 FINALIZER="$ROOT/bin/hextunnel-finalize-install"
 PREPARER="$ROOT/scripts/prepare-legacy-runtime.sh"
 VERSION_FILE="$ROOT/VERSION"
-[[ -f "$LEGACY_INSTALLER" ]] || beta_install_error "No se encontró el instalador original completo."
+LEGACY_MENU="$ROOT/legacy/menu/menu.sh"
+[[ -f "$LEGACY_INSTALLER" && -f "$LEGACY_MENU" ]] || beta_install_error "No se encontró el instalador original completo."
 [[ -f "$PREFLIGHT" && -f "$FINALIZER" && -f "$PREPARER" ]] \
   || beta_install_error "El paquete beta no contiene las fases protegidas requeridas."
 [[ -s "$VERSION_FILE" ]] || beta_install_error "El paquete no contiene VERSION."
@@ -38,15 +39,21 @@ if [[ ! -s "$ROOT/config/component-lock.env" ]]; then
 fi
 
 runtime_installer="$(mktemp /tmp/hextunnel-beta-original.XXXXXX.sh)"
-trap 'rm -f "${runtime_installer:-}"' EXIT
-bash "$PREPARER" "$LEGACY_INSTALLER" "$runtime_installer" beta
+runtime_menu="$(mktemp /tmp/hextunnel-beta-menu.XXXXXX.sh)"
+trap 'rm -f "${runtime_installer:-}" "${runtime_menu:-}"' EXIT
+# Fase 2: el menú es un archivo real y el instalador lo copia desde el
+# paquete; el menú saneado debe estar en el paquete antes de ejecutar el
+# instalador (que corre desde /tmp). Ver hextunnel-private-install.
+bash "$PREPARER" "$LEGACY_INSTALLER" "$runtime_installer" beta \
+  "$LEGACY_MENU" "$runtime_menu"
+install -m 644 "$runtime_menu" "$LEGACY_MENU"
 
 export HEXTUNNEL_NO_REBOOT=1
 bash "$runtime_installer" "$@"
 bash "$FINALIZER"
 
 trap - EXIT
-rm -f "$runtime_installer"
+rm -f "$runtime_installer" "$runtime_menu"
 
 install -d -m 700 /etc/hextunnel
 cat > /etc/hextunnel/beta-state.env <<EOF

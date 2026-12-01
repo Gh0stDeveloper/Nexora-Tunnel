@@ -1,9 +1,17 @@
-# legacy/manifest.sha256 — módulos legacy y orden de ensamblado (Fase 1)
+# legacy/manifest.sha256 — módulos legacy y orden de ensamblado (Fase 2)
 # Formato: una línea por módulo, en orden de ensamblado, como `sha256sum`:
 #   <sha256>  <ruta relativa al directorio legacy/>
 # El ensamblador (scripts/build-legacy.sh) concatena los módulos en este
 # orden para producir legacy/install-all.sh; el saneador
 # (scripts/prepare-legacy-runtime.sh) verifica estos hashes antes del awk
 # y falla cerrado si un módulo cambió sin actualizar el manifiesto.
-# Fase 1: una sola entrada, el monolito sin partir.
-7c42367613138eab6c555ca67fc999e84810f6f530a880fef90704c7165545df  install-all.sh
+# Fase 2: el instalador sigue siendo una sola entrada (install-all.sh,
+# sin partir) y el menú vive como archivo real en menu/menu.sh.
+# Las entradas bajo menu/ son archivos de runtime: se verifican contra su
+# hash con la misma red fail-closed, pero NO se concatenan en
+# install-all.sh — el instalador las copia en la caja
+# (cp $HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh). Esta convención por
+# prefijo de ruta mantiene el manifiesto compatible con `sha256sum -c`;
+# un campo de rol por línea rompería ese formato.
+326e6a35340464cea55e9f850f2b9c8e8243c65042f26c6f936e1846f0359599  install-all.sh
+90feaebd2be37024b89f0adb644ab5ddcd1e1254492c2ee4373628fe2bd5b2e9  menu/menu.sh

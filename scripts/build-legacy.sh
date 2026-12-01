@@ -11,9 +11,13 @@
 # Cada módulo se verifica contra su hash antes de concatenarlo; si un
 # módulo cambió sin actualizar el manifiesto, el ensamblado falla cerrado
 # con "manifiesto legacy desactualizado: <módulo>".
-# Fase 1: el manifiesto tiene una sola entrada (el monolito), así que el
-# ensamblado reproduce el install-all.sh actual byte a byte; el objetivo
-# es probar el pipeline y congelar el estado con la red del hash.
+# Fase 1: el manifiesto tenía una sola entrada (el monolito), así que el
+# ensamblado reproducía el install-all.sh actual byte a byte; el objetivo
+# era probar el pipeline y congelar el estado con la red del hash.
+# Fase 2: el instalador sigue siendo una sola entrada y el menú vive como
+# archivo real en menu/menu.sh. Las entradas bajo menu/ son archivos de
+# runtime: se verifican contra su hash como el resto, pero NO se
+# concatenan en install-all.sh (el instalador las copia en la caja).
 # Los módulos se concatenan sin marcadores de frontera: cualquier línea
 # añadida rompería la identidad byte a byte que exige el plan.
 set -euo pipefail
@@ -37,6 +41,8 @@ ASSEMBLED="$WORK/install-all.sh"
 : > "$ASSEMBLED"
 
 count=0
+verified=0
+saw_installer=0
 while IFS= read -r line || [[ -n "$line" ]]; do
   case "$line" in
     ''|'#'*) continue ;;
@@ -56,16 +62,26 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     echo "ERROR: manifiesto legacy desactualizado: $rel" >&2
     exit 1
   fi
+  verified=$((verified + 1))
+  # Fase 2: las entradas bajo menu/ son archivos de runtime (el menú
+  # como archivo real). Se verifican contra su hash como el resto, pero
+  # NO se concatenan en install-all.sh: el instalador las copia en la
+  # caja (cp $HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh).
+  case "$rel" in
+    menu/*) continue ;;
+  esac
+  [[ "$rel" == "install-all.sh" ]] && saw_installer=1
   cat -- "$module" >> "$ASSEMBLED"
   count=$((count + 1))
 done < "$MANIFEST"
 
 [[ "$count" -gt 0 ]] || { echo "ERROR: manifiesto legacy vacío: $MANIFEST" >&2; exit 1; }
+[[ "$saw_installer" == 1 ]] || { echo "ERROR: el manifiesto legacy no lista install-all.sh como módulo de ensamblado" >&2; exit 1; }
 
 read -r assembled_sha _ < <(sha256sum -- "$ASSEMBLED")
 if [[ "$CHECK" == 1 ]]; then
   if cmp -s "$ASSEMBLED" "$OUTPUT"; then
-    printf 'legacy ensamblado OK (byte-idéntico): %s (sha256 %s, %s módulo(s))\n' "$OUTPUT" "$assembled_sha" "$count"
+    printf 'legacy ensamblado OK (byte-idéntico): %s (sha256 %s, %s módulo(s), %s archivo(s) legacy verificado(s))\n' "$OUTPUT" "$assembled_sha" "$count" "$verified"
   else
     echo "ERROR: el ensamblado no coincide con $OUTPUT (manifiesto u orden desactualizados)" >&2
     exit 1
@@ -73,5 +89,5 @@ if [[ "$CHECK" == 1 ]]; then
 else
   cp -- "$ASSEMBLED" "$OUTPUT"
   chmod 755 "$OUTPUT"
-  printf 'legacy ensamblado: %s (sha256 %s, %s módulo(s))\n' "$OUTPUT" "$assembled_sha" "$count"
+  printf 'legacy ensamblado: %s (sha256 %s, %s módulo(s), %s archivo(s) legacy verificado(s))\n' "$OUTPUT" "$assembled_sha" "$count" "$verified"
 fi

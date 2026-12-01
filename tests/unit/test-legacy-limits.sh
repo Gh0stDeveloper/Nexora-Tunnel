@@ -10,7 +10,8 @@
 set -u
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-SRC="$ROOT/legacy/install-all.sh"
+INSTALLER="$ROOT/legacy/install-all.sh"
+MENU="$ROOT/legacy/menu/menu.sh"
 WORK="$(mktemp -d /tmp/hextunnel-legacy-limits-test.XXXXXX)"
 export WORK
 trap 'rm -rf "${WORK:-}"' EXIT
@@ -31,31 +32,64 @@ expect_eq() { # expect_eq <descripción> <esperado> <obtenido>
   if [[ "$2" == "$3" ]]; then ok "$1"; else fail "$1 (esperado [$2], obtenido [$3])"; fi
 }
 
-# ---------- Extracción de funciones y variables del instalador ----------
-python3 - "$SRC" "$WORK/lib.sh" <<'PYEOF'
+# ---------- Extracción de funciones y variables ----------
+# Fase 2: las funciones viven repartidas entre el instalador y el menú
+# (legacy/menu/menu.sh). El mapa función -> módulo es explícito: si una
+# función se mueve sin actualizar el mapa, el test falla con "función no
+# encontrada en su módulo", que es el comportamiento deseado.
+python3 - "$INSTALLER" "$MENU" "$WORK/lib.sh" <<'PYEOF'
 import re, sys
-src, out = sys.argv[1], sys.argv[2]
-lines = open(src, encoding="utf-8").read().split("\n")
-funcs = [
-    "proto_limit_get", "proto_limit_set", "proto_limit_del",
-    "xray_limit_get", "xray_limit_set", "xray_limit_del",
-    "hysteria_limit_get", "hysteria_limit_set", "hysteria_limit_del",
-    "hysteria2_limit_get", "hysteria2_limit_set", "hysteria2_limit_del",
-    "zivpn_limit_get", "zivpn_limit_set", "zivpn_limit_del",
-    "hextunnel_lock_acquire", "hextunnel_lock_release",
-    "atomic_replace_file", "atomic_install_json", "atomic_install_db",
-    "atomic_append_db", "atomic_remove_db_line", "atomic_remove_db_user",
-    "atomic_update_db_line_expiry", "atomic_update_db_user_expiry",
-    "backup_snapshot_quiet",
-    "xray_recent_counts", "xray_recent_count", "xray_service_restart",
-    "prompt_conn_limit", "confirm_secret",
-    "hextunnel_mask_stream", "_hextunnel_mask_literal",
-    "_hextunnel_mask_chain", "mask_install_log",
-    "add_xray", "del_xray",
-    "valid_username", "valid_days",
-]
+installer, menu, out = sys.argv[1], sys.argv[2], sys.argv[3]
+files = {
+    "installer": open(installer, encoding="utf-8").read().split("\n"),
+    "menu": open(menu, encoding="utf-8").read().split("\n"),
+}
+funcs = {
+    # instalador (helpers de enmascarado)
+    "hextunnel_mask_stream": "installer",
+    "_hextunnel_mask_literal": "installer",
+    "_hextunnel_mask_chain": "installer",
+    "mask_install_log": "installer",
+    # menú (límites, atómicas, cuentas Xray, validadores)
+    "proto_limit_get": "menu",
+    "proto_limit_set": "menu",
+    "proto_limit_del": "menu",
+    "xray_limit_get": "menu",
+    "xray_limit_set": "menu",
+    "xray_limit_del": "menu",
+    "hysteria_limit_get": "menu",
+    "hysteria_limit_set": "menu",
+    "hysteria_limit_del": "menu",
+    "hysteria2_limit_get": "menu",
+    "hysteria2_limit_set": "menu",
+    "hysteria2_limit_del": "menu",
+    "zivpn_limit_get": "menu",
+    "zivpn_limit_set": "menu",
+    "zivpn_limit_del": "menu",
+    "hextunnel_lock_acquire": "menu",
+    "hextunnel_lock_release": "menu",
+    "atomic_replace_file": "menu",
+    "atomic_install_json": "menu",
+    "atomic_install_db": "menu",
+    "atomic_append_db": "menu",
+    "atomic_remove_db_line": "menu",
+    "atomic_remove_db_user": "menu",
+    "atomic_update_db_line_expiry": "menu",
+    "atomic_update_db_user_expiry": "menu",
+    "backup_snapshot_quiet": "menu",
+    "xray_recent_counts": "menu",
+    "xray_recent_count": "menu",
+    "xray_service_restart": "menu",
+    "prompt_conn_limit": "menu",
+    "confirm_secret": "menu",
+    "add_xray": "menu",
+    "del_xray": "menu",
+    "valid_username": "menu",
+    "valid_days": "menu",
+}
 buf = []
-for name in funcs:
+for name, where in funcs.items():
+    lines = files[where]
     pat = re.compile(r"^" + re.escape(name) + r"\(\) \{")
     for i, ln in enumerate(lines):
         if pat.match(ln):
@@ -69,17 +103,25 @@ for name in funcs:
                 buf.append("}")
             break
     else:
-        sys.exit("función no encontrada: " + name)
-# Asignación XRAY_COUNT_AWK (última aparición = bloque de helpers).
-idxs = [i for i, ln in enumerate(lines) if ln.startswith("XRAY_COUNT_AWK='")]
-assert len(idxs) == 2, "se esperaban 2 XRAY_COUNT_AWK"
-i = idxs[-1]
-while lines[i] != "'":
-    buf.append(lines[i])
-    i += 1
-buf.append("'")
-# Variables de rutas de los TSV y del bloqueo de límites.
-for ln in lines:
+        sys.exit("función no encontrada en su módulo (%s): %s" % (where, name))
+# Asignación XRAY_COUNT_AWK: una copia en cada archivo (instalador:
+# verificador de límites; menú: monitor). Deben ser idénticas.
+def awk_prog(lines, path):
+    idxs = [i for i, ln in enumerate(lines) if ln.startswith("XRAY_COUNT_AWK='")]
+    assert len(idxs) == 1, "se esperaba 1 XRAY_COUNT_AWK en " + path
+    i = idxs[0]
+    prog = []
+    while lines[i] != "'":
+        prog.append(lines[i])
+        i += 1
+    prog.append("'")
+    return "\n".join(prog)
+prog_installer = awk_prog(files["installer"], installer)
+prog_menu = awk_prog(files["menu"], menu)
+assert prog_installer == prog_menu, "los programas XRAY_COUNT_AWK difieren"
+buf.append(prog_menu)
+# Variables de rutas de los TSV y del bloqueo de límites (viven en el menú).
+for ln in files["menu"]:
     if re.match(r"^(XRAY_LIMIT_TSV|HYST_LIMIT_TSV|HYST2_LIMIT_TSV|ZIVPN_LIMIT_TSV|HEXTUNNEL_LIMITS_LOCK)=", ln):
         buf.append(ln)
 text = "\n".join(buf) + "\n"
@@ -246,12 +288,16 @@ expect_eq "del_xray con cambio en config reinicia 1 vez" "1" "$(restarts)"
 check_not "del_xray quita a carol de config" grep -q '"email": "carol"' "$CFG"
 
 # ---------- 6. Conteo Xray: paridad del awk y ventana de 15 min ----------
-if python3 - "$SRC" <<'PYEOF'
+# Fase 2: una copia en el instalador (verificador de límites) y otra en
+# el menú (monitor); deben seguir siendo idénticas.
+if python3 - "$INSTALLER" "$MENU" <<'PYEOF'
 import re, sys
-s = open(sys.argv[1], encoding="utf-8").read()
-progs = re.findall(r"XRAY_COUNT_AWK='\n(.*?)\n'", s, re.S)
-assert len(progs) == 2, "se esperaban 2 programas awk"
-assert progs[0] == progs[1], "los programas awk difieren"
+def prog(path):
+    s = open(path, encoding="utf-8").read()
+    progs = re.findall(r"XRAY_COUNT_AWK='\n(.*?)\n'", s, re.S)
+    assert len(progs) == 1, "se esperaba 1 programa awk en " + path
+    return progs[0]
+assert prog(sys.argv[1]) == prog(sys.argv[2]), "los programas awk difieren"
 print("awk idéntico en monitor y verificador de límites")
 PYEOF
 then ok "paridad del awk (monitor == verificador de límites)"; else fail "paridad del awk (monitor == verificador de límites)"; fi
@@ -301,7 +347,7 @@ for s in "$PASSWORD" "$OBFS" "$KEY" "$MYID" "$HYST2_INITIAL_TOKEN" "$UUID_SECRET
 done
 check "log enmascarado conserva la línea benigna" grep -q 'Línea benigna sin secretos' "$LOG_FILE"
 check "log enmascarado marca [REDACTED]" grep -q 'REDACTED' "$LOG_FILE"
-check "fuente fija LOG_FILE en modo 0600" grep -Fq 'chmod 600 "$LOG_FILE"' "$SRC"
+check "fuente fija LOG_FILE en modo 0600" grep -Fq 'chmod 600 "$LOG_FILE"' "$INSTALLER"
 
 # ---------- 8. Entrada visible de contraseña (PTY) ----------
 cat > "$WORK/pty-match.sh" <<EOF
@@ -324,16 +370,18 @@ check "la contraseña SE VE al teclear (PTY)" grep -q 'Secreto123' "$WORK/typesc
 printf 'OtraCosa\n' | script -qec "bash $WORK/pty-mismatch.sh" "$WORK/typescript-mismatch" >/dev/null 2>&1
 PTY_MISMATCH_RC=$?
 expect_eq "confirm_secret rechaza si no coincide (código 1)" "1" "$PTY_MISMATCH_RC"
-check_not "el instalador no tiene read -rsp (nada silencioso)" grep -q 'read -rsp' "$SRC"
-check "create_user usa read -rp visible para la contraseña" grep -Fq 'read -rp "  Contraseña: "' "$SRC"
+check_not "el instalador no tiene read -rsp (nada silencioso)" grep -q 'read -rsp' "$INSTALLER" "$MENU"
+check "create_user usa read -rp visible para la contraseña" grep -Fq 'read -rp "  Contraseña: "' "$MENU"
 
 # ---------- 9. Conclusión ACC-L4: Xray no admite recarga ----------
 # (la nota ACC-L4 menciona SIGHUP para explicar que MATARÍA el proceso;
 # lo que no debe existir es su USO como señal: kill -HUP / trap HUP).
-check_not "sin kill -HUP en el instalador" grep -q 'kill -HUP' "$SRC"
-check_not "sin trap HUP en el instalador" grep -Eq 'trap[^#]*HUP' "$SRC"
-check "la nota ACC-L4 explica que SIGHUP mataría el proceso" grep -q 'SIGHUP MATARÍA' "$SRC"
-check "restart de Xray se conserva (no hay recarga)" grep -q 'systemctl restart xray' "$SRC"
+# Fase 2: la ausencia debe comprobarse en AMBOS archivos (el menú ya no
+# vive dentro del instalador).
+check_not "sin kill -HUP en el instalador ni en el menú" grep -q 'kill -HUP' "$INSTALLER" "$MENU"
+check_not "sin trap HUP en el instalador ni en el menú" grep -Eq 'trap[^#]*HUP' "$INSTALLER" "$MENU"
+check "la nota ACC-L4 explica que SIGHUP mataría el proceso" grep -q 'SIGHUP MATARÍA' "$MENU"
+check "restart de Xray se conserva (no hay recarga)" grep -q 'systemctl restart xray' "$INSTALLER" "$MENU"
 
 # ---------- 10. Respaldo automático ----------
 mkdir -p "$WORK/etc/xray"
@@ -343,7 +391,7 @@ check "backup_snapshot_quiet crea el tarball" test -f "$BK"
 check "backup_snapshot_quiet verifica el tarball" tar -tzf "$BK" >/dev/null 2>&1
 check "el respaldo incluye la config Xray" tar -tzf "$BK" 2>/dev/null | grep -q 'etc/xray/config.json$'
 check "el respaldo respeta HEXTUNNEL_BACKUP_DIR" test "${BK#$WORK/backups/}" != "$BK"
-check "restore_snapshot documenta tar -xzf" grep -q 'tar -xzf' "$SRC"
+check "restore_snapshot documenta tar -xzf" grep -q 'tar -xzf' "$MENU"
 
 # ---------- Resumen ----------
 printf 'legacy limits/atomic/backup/mask/visible: %s/%s checks ok\n' "$((CHECKS - FAILURES))" "$CHECKS"

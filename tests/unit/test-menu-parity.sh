@@ -92,7 +92,11 @@ for fn in account_menu xray_menu connections_menu services_menu backup_menu util
   }
 done
 
-LEGACY="$ROOT/legacy/install-all.sh"
+LEGACY="$ROOT/legacy/menu/menu.sh"
+# Fase 2: el menú heredado vive como archivo real en legacy/menu/menu.sh
+# (antes era un heredoc dentro de legacy/install-all.sh). El contenido
+# es byte a byte el mismo, así que las anclas no cambian.
+bash -n "$LEGACY"
 # Bloque de etiquetas del menú principal heredado: desde draw_header hasta
 # la lectura de la opción. Cada etiqueta 00..11 debe aparecer exactamente
 # una vez: el duplicado [05] (ZiVPN y Monitorear con el mismo número) es la
