@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
 [[ -f "$ROOT/lib/common.sh" ]] || ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-for file in common logging backup rollback systemd firewall secrets validation modules update; do
+for file in common logging backup rollback systemd firewall secrets validation modules versions update; do
   source "$ROOT/lib/$file.sh"
 done
 HEXTUNNEL_DRY_RUN="${HEXTUNNEL_DRY_RUN:-0}"
@@ -35,7 +35,18 @@ while (($# > 0)); do
 done
 export HEXTUNNEL_UPDATE_CHANNEL HEXTUNNEL_DRY_RUN
 case "$command" in
-  check) update_show_manifest ;;
+  check)
+    # Fase 1: el check es comparativo (instalada vs disponible). El
+    # manifiesto se descarga y se verifica (firma RSA + esquema) con la
+    # ruta existente de lib/update.sh; un manifiesto o una firma
+    # inválidos mueren ahí (die, salida no cero) antes de comparar nada.
+    # El check no escribe fuera de directorios temporales ni reinicia
+    # ningún servicio.
+    work="$(mktemp -d /tmp/hextunnel-update.XXXXXX)"
+    trap 'rm -rf "$work"' EXIT
+    update_fetch_verified_manifest "$work"
+    versions_check_compare "$work/manifest.json"
+    ;;
   apply) [[ -n "$component" ]] || { usage; exit 64; }; update_component "$component" ;;
   help|--help|-h) usage ;;
   *) usage; exit 64 ;;

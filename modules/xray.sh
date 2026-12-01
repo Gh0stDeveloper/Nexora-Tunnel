@@ -287,7 +287,11 @@ xray_install() {
     /etc/xray/vless.txt \
     /etc/xray/vmess.txt \
     /etc/xray/trojan.txt
-  if [[ ! -s /etc/xray/config.json || "${HEXTUNNEL_FORCE:-0}" == 1 ]]; then
+  # Fase 1: la plantilla solo se instala si no hay config o está vacía.
+  # HEXTUNNEL_FORCE=1 NUNCA borra cuentas: antes esta condición incluía
+  # `|| "${HEXTUNNEL_FORCE:-0}" == 1`, con lo que un `upgrade` (que exporta
+  # FORCE=1) sobrescribía la config viva con la plantilla vacía (clients: []).
+  if [[ ! -s /etc/xray/config.json ]]; then
     [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || \
       install -m 600 "$HEXTUNNEL_ROOT/templates/xray/config.json" /etc/xray/config.json
   fi

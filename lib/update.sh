@@ -308,7 +308,7 @@ update_component() {
   log_info "Actualizando $component a $version"
   [[ -z "$changelog" ]] || log_info "Cambios: $changelog"
   transaction_begin "update-$component-$version"
-  trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM
+  trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM HUP
   case "$component" in
     framework)
       update_framework_from_manifest "$manifest"
@@ -391,7 +391,7 @@ update_component() {
       ;;
   esac
   transaction_commit
-  trap - ERR INT TERM
+  trap - ERR INT TERM HUP
   rm -rf "$work"
   log_success "$component actualizado a $version"
 }

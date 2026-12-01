@@ -17,6 +17,13 @@ if [[ -r "$HEXTUNNEL_ROOT/lib/ssh-mode.sh" ]]; then
   source "$HEXTUNNEL_ROOT/lib/ssh-mode.sh"
 fi
 
+# Fase 1: registro de versiones instaladas (lib/versions.sh). Carga
+# defensiva: module_mark_installed solo lo usa si está disponible.
+if [[ -r "$HEXTUNNEL_ROOT/lib/versions.sh" ]] && ! declare -F record_installed_version >/dev/null 2>&1; then
+  # shellcheck disable=SC1091
+  source "$HEXTUNNEL_ROOT/lib/versions.sh"
+fi
+
 load_module_registry() {
   local module file
   for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do
@@ -89,6 +96,13 @@ installed_at=$(date -Is)
 version=${HEXTUNNEL_VERSION:-development}
 EOF
   chmod 600 "$marker"
+  # Fase 1: además del marcador, registrar la versión del componente en
+  # /etc/hextunnel/versions/ (mejor esfuerzo: si no se puede determinar
+  # la versión, se avisa y la instalación NO falla por esto).
+  if declare -F versions_record_module_install >/dev/null 2>&1; then
+    versions_record_module_install "$module" \
+      || log_warn "No se pudo registrar la versión instalada de $module."
+  fi
 }
 
 module_mark_uninstalled() {
@@ -101,6 +115,16 @@ module_mark_uninstalled() {
 
 module_is_installed() {
   [[ -f "$HEXTUNNEL_MODULE_STATE_DIR/$1" ]]
+}
+
+# module_installed_version <módulo>: versión instalada del componente que
+# corresponde al módulo (hysteria -> sing-box, legacy-all -> menu), o
+# cadena vacía si no se puede detectar o lib/versions.sh no está cargado.
+module_installed_version() {
+  local module="$1" component
+  declare -F installed_version >/dev/null 2>&1 || return 0
+  component="$(versions_component_for_module "$module")"
+  installed_version "$component"
 }
 
 module_install() {

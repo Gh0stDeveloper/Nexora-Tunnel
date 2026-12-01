@@ -83,6 +83,7 @@ usr/local/bin/xray
 usr/local/bin/hysteria2
 usr/local/bin/zivpn
 usr/local/bin/sldns-server
+usr/local/bin/sing-box-hextunnel
 usr/local/bin/udp-custom
 usr/local/sbin/xray-install-version
 usr/local/libexec/hysteria2-auth

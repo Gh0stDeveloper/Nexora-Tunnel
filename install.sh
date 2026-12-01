@@ -344,14 +344,14 @@ upgrade_installed_modules() {
   ((${#installed_modules[@]} > 0)) || die "No hay módulos instalados que actualizar."
   log_info "Actualizando módulos instalados: $(join_by ', ' "${installed_modules[@]}")"
   transaction_begin "upgrade-${HEXTUNNEL_VERSION}"
-  trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM
+  trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM HUP
   install_framework
   install_update_public_key_if_shipped
   for module in "${installed_modules[@]}"; do module_install "$module"; done
   validate_selected_modules "${installed_modules[@]}"
   upgrade_verify_installed_version
   transaction_commit
-  trap - ERR INT TERM
+  trap - ERR INT TERM HUP
   log_success "Actualización completada: $(join_by ', ' "${installed_modules[@]}")"
   log_info "Comprueba el sistema con: sudo hextunnel doctor"
 }
@@ -370,14 +370,14 @@ install_selected_modules() {
   load_hextunnel_secrets
   firewall_prepare_backend
   transaction_begin "install-$(join_by - "${HEXTUNNEL_REQUESTED_MODULES[@]}")"
-  trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM
+  trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM HUP
   firewall_snapshot
   install_framework
   install_update_public_key_if_shipped
   for module in "${HEXTUNNEL_REQUESTED_MODULES[@]}"; do module_install "$module"; done
   validate_selected_modules "${HEXTUNNEL_REQUESTED_MODULES[@]}"
   transaction_commit
-  trap - ERR INT TERM
+  trap - ERR INT TERM HUP
   log_success "Instalación completada: $(join_by ', ' "${HEXTUNNEL_REQUESTED_MODULES[@]}")"
   if [[ "$HEXTUNNEL_NO_REBOOT" != 1 ]]; then
     if [[ "$HEXTUNNEL_NON_INTERACTIVE" == 1 ]]; then
@@ -399,7 +399,7 @@ uninstall_selected_modules() {
   fi
   firewall_prepare_backend
   transaction_begin "uninstall-$(join_by - "${HEXTUNNEL_REQUESTED_MODULES[@]}")"
-  trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM
+  trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM HUP
   # INF-M13: snapshot del firewall igual que en la instalación, para que el
   # rollback tras una desinstalación fallida pueda restaurar su estado.
   firewall_snapshot
@@ -411,7 +411,7 @@ uninstall_selected_modules() {
     network_restore_ipv6_policy
   fi
   transaction_commit
-  trap - ERR INT TERM
+  trap - ERR INT TERM HUP
 }
 
 main() {

@@ -21,6 +21,13 @@ else
   die "Falta la política de red: $HEXTUNNEL_ROOT/lib/network-policy.sh"
 fi
 
+# Fase 1: registro de versiones instaladas (lib/versions.sh). Carga
+# defensiva: install_framework solo lo usa si está disponible.
+if [[ -r "$HEXTUNNEL_ROOT/lib/versions.sh" ]] && ! declare -F record_installed_version >/dev/null 2>&1; then
+  # shellcheck disable=SC1091
+  source "$HEXTUNNEL_ROOT/lib/versions.sh"
+fi
+
 install_framework() {
   local source_root="$HEXTUNNEL_ROOT"
   ensure_dir 755 /usr/local/bin
@@ -133,4 +140,11 @@ Persistent=true
 WantedBy=timers.target
 EOF
   safe_restart_service hextunnel-health.timer
+
+  # Fase 1: registrar la versión del framework instalada. Si no se puede
+  # registrar, se avisa y la instalación NO falla por esto.
+  if declare -F record_installed_version >/dev/null 2>&1; then
+    record_installed_version framework "${HEXTUNNEL_VERSION:-development}" "" "install" \
+      || log_warn "No se pudo registrar la versión del framework."
+  fi
 }
