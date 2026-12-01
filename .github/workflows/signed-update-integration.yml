@@ -173,23 +173,26 @@ jobs:
         run: |
           set -Eeuo pipefail
           # El manifiesto fija ssh = FRAMEWORK_VERSION ("signed-update-v2"
-          # aquí); el registro quedó en 1.0.0 tras la instalación, así que
-          # ssh sale "actualizar" y apply lo re-ejecuta (drop-ins +
-          # validación) sin reiniciar sshd. La corrida va en primer plano
-          # (--foreground) para que el paso espere a que termine.
+          # aquí); el registro quedó en la VERSION del repo tras la
+          # instalación, así que ssh sale "actualizar" y apply lo
+          # re-ejecuta (drop-ins + validación) sin reiniciar sshd. La
+          # corrida va en primer plano (--foreground) para que el paso
+          # espere a que termine. La versión vieja se lee del repo, no
+          # se fija a 1.0.0: tras el bump a 1.1.0 el registro es 1.1.0.
+          repo_version="$(tr -d '\r\n' < VERSION)"
           sudo hextunnel-update apply --only ssh --foreground --channel stable \
             2>&1 | tee /tmp/update-apply-ssh.log
           sudo hextunnel-update status > /tmp/update-status-ssh.out 2>&1
           grep -q 'Estado: terminada' /tmp/update-status-ssh.out
-          grep -q 'ssh 1.0.0 -> signed-update-v2 done' /tmp/update-status-ssh.out
+          grep -q "ssh $repo_version -> signed-update-v2 done" /tmp/update-status-ssh.out
           sudo hextunnel-update check --channel stable > /tmp/update-check-ssh.out 2>&1
           grep -q '^ssh | signed-update-v2 | signed-update-v2 | al día$' /tmp/update-check-ssh.out
           # Rollback del componente (COMMITTED exige --force) y el registro
-          # vuelve a 1.0.0, así que el check lo marca pendiente otra vez.
+          # vuelve a la versión del repo, así que el check lo marca pendiente otra vez.
           sudo hextunnel-update rollback --component ssh --force \
             2>&1 | tee /tmp/update-rollback-ssh.log
           sudo hextunnel-update check --channel stable > /tmp/update-check-ssh-rolled-back.out 2>&1
-          grep -q '^ssh | 1.0.0 | signed-update-v2 | actualizar$' /tmp/update-check-ssh-rolled-back.out
+          grep -q "^ssh | $repo_version | signed-update-v2 | actualizar$" /tmp/update-check-ssh-rolled-back.out
 
       - name: Reject a tampered signed manifest
         shell: bash

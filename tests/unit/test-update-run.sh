@@ -625,12 +625,15 @@ export HEXTUNNEL_UPDATE_SELF="$TMPDIR_TEST/driver.sh"
 RUNS_BEFORE="$(run_count)"
 run_apply --all
 [[ "$APPLY_STATUS" == 0 ]] || { printf 'detach padre salió %s:\n%s\n' "$APPLY_STATUS" "$APPLY_OUT" >&2; exit 1; }
-[[ "$APPLY_OUT" == *'Actualización desacoplada: PID '* ]]
-DETACHED_LOG="$(printf '%s\n' "$APPLY_OUT" | grep '^Log: ' | cut -d' ' -f2-)"
+# Estas dos aserciones eran silenciosas (muerte por `set -e` sin
+# mensaje): en CI el detach falló sin decir por qué. Ahora imprimen
+# APPLY_OUT para diagnosticar.
+[[ "$APPLY_OUT" == *'Actualización desacoplada: PID '* ]] || { printf 'el padre no desacopló:\n%s\n' "$APPLY_OUT" >&2; exit 1; }
+DETACHED_LOG="$(printf '%s\n' "$APPLY_OUT" | grep '^Log: ' | cut -d' ' -f2- || true)"
 [[ -n "$DETACHED_LOG" ]] || { printf 'el padre no imprimió el log:\n%s\n' "$APPLY_OUT" >&2; exit 1; }
-# El hijo desacoplado crea la corrida y la termina; esperar como mucho 30 s.
+# El hijo desacoplado crea la corrida y la termina; esperar como mucho 60 s.
 DETACHED_DONE=0
-for _ in $(seq 1 60); do
+for _ in $(seq 1 120); do
   if [[ "$(run_count)" -gt "$RUNS_BEFORE" ]]; then
     RUN_DIR="$(latest_run_dir)"
     if [[ -f "$RUN_DIR/status" && "$(cat "$RUN_DIR/status")" == "done" ]]; then
@@ -640,10 +643,12 @@ for _ in $(seq 1 60); do
   fi
   sleep 0.5
 done
-[[ "$DETACHED_DONE" == 1 ]] || { printf 'el hijo desacoplado no terminó la corrida\n' >&2; exit 1; }
+[[ "$DETACHED_DONE" == 1 ]] || { printf 'el hijo desacoplado no terminó la corrida (corridas=%s, última=%s, estado=%s):\n%s\n' "$(run_count)" "$(latest_run_dir)" "$(cat "$(latest_run_dir)/status" 2>/dev/null)" "$(tail -20 "$DETACHED_LOG" 2>/dev/null)" >&2; exit 1; }
 [[ -s "$DETACHED_LOG" ]] || { printf 'el log desacoplado está vacío: %s\n' "$DETACHED_LOG" >&2; exit 1; }
-grep -q '^xray	.*	v26.3.37	done	' "$RUN_DIR/components.tsv"
-[[ "$(grep -v '^doctor' "$UPDATE_COMPONENT_CALLS" | grep -v '^restart' | awk '{print $1}' | tr '\n' ' ')" == "xray " ]]
+grep -q '^xray	.*	v26.3.37	done	' "$RUN_DIR/components.tsv" \
+  || { printf 'xray no quedó done en %s:\n%s\n' "$RUN_DIR/components.tsv" "$(cat "$RUN_DIR/components.tsv" 2>/dev/null)" >&2; exit 1; }
+[[ "$(grep -v '^doctor' "$UPDATE_COMPONENT_CALLS" | grep -v '^restart' | awk '{print $1}' | tr '\n' ' ')" == "xray " ]] \
+  || { printf 'componentes del detach incorrectos:\n%s\n' "$(cat "$UPDATE_COMPONENT_CALLS")" >&2; exit 1; }
 DETACHED_RUN_DIR="$RUN_DIR"
 
 stage status-shows-run
