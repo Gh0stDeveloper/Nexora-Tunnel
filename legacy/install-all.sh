@@ -1959,9 +1959,15 @@ systemctl enable vnstat
 systemctl restart vnstat
 
 # MENU CREATION - FULL AND UNCOMPRESSED
+# El menú generado lleva el marcador de versión "# hextunnel-version:
+# X.Y.Z" (leído por lib/versions.sh para detectar la versión del menú
+# instalado). Al subir VERSION, actualiza el marcador en la misma
+# revisión: el saneador (scripts/prepare-legacy-runtime.sh) no casa esta
+# línea, pero CI verifica que coincida con VERSION (tests/unit/test-migrate.sh).
 mkdir -p /usr/local/bin
 cat > /usr/local/bin/menu <<'EOF_MENU'
 #!/bin/bash
+# hextunnel-version: 1.0.0
 
 # Detecta si el certificado activo es real (Let's Encrypt) o autofirmado
 if [ -f /etc/xray/cert_type ] && grep -q "letsencrypt" /etc/xray/cert_type; then

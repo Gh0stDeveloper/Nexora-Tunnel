@@ -98,6 +98,31 @@ del paso 2 es la copia extra del operador.
 
 El detalle completo está en `docs/UPDATER.md`.
 
+### Migración de una caja legacy (sin reinstalar)
+
+Una caja instalada con el instalador legacy completo (`legacy-all`)
+muestra casi todo como `not-installed` en `hextunnel status`. Para
+adoptarla en el modelo moderno sin reinstalar nada:
+
+```bash
+# 1. Simular primero (no escribe nada).
+sudo hextunnel update migrate --dry-run
+
+# 2. Migrar: respaldo previo, inventario, backfill SSH, registros
+#    adoptados, verificación con doctor + status + check (sin reiniciar
+#    nada) e informe en /var/lib/hextunnel/migrations/<fecha>-<id>/.
+sudo hextunnel update migrate
+
+# 3. Probar las conexiones reales desde los clientes y revisar el informe.
+sudo hextunnel doctor
+sudo hextunnel update check
+```
+
+Si la migración aborta, lista lo que no se detectó y no escribe nada:
+no se inventa estado. Las discrepancias de cuentas quedan registradas
+en el informe, no se corrigen solas. Tras la migración, `install.sh
+upgrade` ya no avisa de que legacy-all hay que reinstalarlo a mano.
+
 ## Reinicio controlado
 
 ```bash

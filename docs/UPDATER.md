@@ -39,6 +39,12 @@ sudo hextunnel update rollback --run 20261201-073000-1234
 
 # Las transacciones confirmadas exigen --force (decisión consciente).
 sudo hextunnel update rollback --component xray --force
+
+# Migrar una caja legacy al modelo moderno, SIN reinstalar (Fase 4).
+sudo hextunnel update migrate
+
+# Simular la migración sin escribir nada.
+sudo hextunnel update migrate --dry-run
 ```
 
 `hextunnel update apply <componente>` (un solo componente, sin banderas)
@@ -119,6 +125,77 @@ Si la corrida muere de forma inesperada (p. ej. SIGHUP al cerrarse la
 sesión), el componente en curso se revierte, la corrida queda marcada
 `failed` y `status` lo muestra.
 
+## Migración de una caja legacy (`migrate`)
+
+Una caja instalada con el instalador legacy completo (`legacy-all`) no
+tiene marcadores por componente: `status` la muestra como
+`not-installed` salvo `webmin` y `legacy-all`. `hextunnel update migrate`
+la adopta en el modelo moderno **sin reinstalar nada, sin reiniciar
+ningún servicio y sin tocar ninguna config, cuenta ni binario**. Solo
+lee el sistema vivo y escribe registros.
+
+Pasos, en orden:
+
+1. **Respaldo obligatorio.** `hextunnel-backup create` corre primero; si
+   falla, no se migra nada.
+2. **Inventario en vivo (solo lectura).** Servicios activos
+   (`systemctl is-active`), binarios + versiones (`xray version`,
+   `hysteria2 version`, `sing-box version`, `zivpn version`, SHA-256
+   de `sldns-server`/`udp-custom`/`badvpn`, `git rev-parse HEAD` de
+   SlipStream, `dpkg -l` de webmin/openssh), configs presentes y cuentas
+   (usuarios SSH del sistema, clientes Xray en `config.json` + `.txt`,
+   `users.txt` por protocolo, `/etc/deekayvpn/ssh_accounts.txt`).
+3. **Backfill del registro SSH.** Las cuentas SSH creadas antes de la
+   corrección del monitor no están en `ssh_accounts.txt`: se reconstruye
+   desde los usuarios del sistema con UID ≥ 1000 que tengan expiración o
+   límite registrado, excluyendo `ubuntu`, `root` y `$SUDO_USER`. Cada
+   cuenta backfilleada queda con su `migrated_at` en el informe y en
+   `ssh_accounts.txt.migrated_at` (el registro es una línea por usuario
+   y el monitor lee cada línea como un usuario, así que el marcador no
+   cabe dentro).
+4. **Estado moderno (solo registros).** Por cada protocolo detectado: el
+   marcador `/var/lib/hextunnel/modules/<módulo>` (`installed_at` =
+   fecha de migración, `version` = detectada, `origin=legacy-adopt`) y
+   el registro `/etc/hextunnel/versions/<componente>` (versión + SHA +
+   `adopted_from=legacy`).
+5. **Rutas legacy adoptadas en su sitio.** Donde legacy y moderno
+   difieren se registra la ruta real y **no se mueve nada**: UDP Custom
+   (`/root/udp/`), el helper de Hysteria 2
+   (`/usr/local/libexec/hysteria2-auth`), BadVPN
+   (`/usr/bin/badvpn-udpgw`), las unidades `hysteria-server.service` /
+   `hysteria2-server.service`. La convergencia es por componente, solo
+   cuando ese componente se actualice.
+6. **`legacy-all` adoptado.** El marcador gana `adopted_at` +
+   `adopted_by=<versión del actualizador>`. A partir de ahí
+   `install.sh upgrade` ya no muestra el aviso de "reinstala
+   manualmente" para esta caja: los componentes adoptados se actualizan
+   por el nuevo flujo.
+7. **Verificación sin reiniciar nada.** Al final corre `hextunnel
+   doctor` + `hextunnel status` + `hextunnel update check` (o imprime
+   los comandos exactos si no se pueden correr) y escribe el informe en
+   `/var/lib/hextunnel/migrations/<fecha>-<id>/report.md` (inventario,
+   discrepancias, verificación). Prueba las conexiones reales desde los
+   clientes antes de dar por terminada la migración.
+8. **El menú se queda.** `/usr/local/bin/menu` sigue siendo el gestor de
+   cuentas. El menú generado lleva el marcador `# hextunnel-version:
+   X.Y.Z` (leído por el `check`); si el menú vivo no lo lleva
+   (instalado antes de la Fase 4), `migrate` escribe
+   `/etc/hextunnel/menu-version` indicando que la versión es desconocida
+   hasta que el instalador legacy lo regenere.
+
+**Aborto (sin escribir nada).** Si un protocolo instalado no se detecta
+(servicio activo sin binario, config presente sin binario ni servicio,
+unidad presente sin nada más) o hay dos versiones distintas del mismo
+binario, la migración aborta y lista lo no detectado; no se inventa
+ningún estado. Las discrepancias de cuentas (en config pero no en
+`.txt`, o al revés) solo se **registran** en el informe: no se borra ni
+se añade nada. Si `doctor` falla tras la migración, se avisa y queda en
+el informe: doctor refleja el estado previo del sistema, no la
+migración.
+
+La migración es idempotente: re-ejecutarla refresca los registros y
+conserva el primer `adopted_at`.
+
 ## Rollback
 
 ```bash
@@ -159,7 +236,10 @@ sudo hextunnel update rollback --component xray --force
 - `badvpn` se recompila solo cuando el manifiesto trae un SHA bloqueado
   para su fuente (o con `HEXTUNNEL_ALLOW_UNVERIFIED_DOWNLOADS=1`); si
   no, se avisa y queda pendiente.
-- `legacy/install-all.sh` está CONGELADO: el actualizador no lo toca y
-  `apply` no actualiza módulos legacy-all (eso llega en la Fase 4).
+- `legacy/install-all.sh` está CONGELADO: el actualizador no lo toca.
+  `apply` no actualiza módulos legacy-all; la adopción de una caja
+  legacy es `hextunnel update migrate` (Fase 4), que no reinstala nada.
 - `install.sh` (upgrade) ya usa el orquestador: `upgrade_installed_modules`
   llama a `update_apply_all` en lugar de reinstalar módulo por módulo.
+  Si la caja fue adoptada por `migrate`, el aviso de "reinstala
+  manualmente" de legacy-all ya no aparece.

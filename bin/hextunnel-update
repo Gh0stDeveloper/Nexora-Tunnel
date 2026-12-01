@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
 [[ -f "$ROOT/lib/common.sh" ]] || ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-for file in common logging backup rollback systemd firewall secrets validation modules versions update update-run; do
+for file in common logging backup rollback systemd firewall secrets validation modules versions update update-run migrate; do
   # shellcheck disable=SC1090
   source "$ROOT/lib/$file.sh"
 done
@@ -26,6 +26,7 @@ hextunnel-update apply <framework|xray|hysteria2|zivpn|ssh|hysteria|slowdns|slip
 hextunnel-update apply [--all|--only <componente,componente...>] [--channel stable|testing] [--dry-run] [--detach] [--foreground] [--continue-on-error]
 hextunnel-update status [--run <id>]
 hextunnel-update rollback [--component <componente> | --run <id>] [--force]
+hextunnel-update migrate [--dry-run] [--report <ruta>]
 EOF
 }
 
@@ -81,6 +82,15 @@ case "$command" in
     ;;
   rollback)
     update_rollback_run "$@"
+    ;;
+  migrate)
+    # Fase 4 (PLAN.md §5): adopción de la caja legacy sin reinstalar.
+    # Respaldo previo obligatorio, inventario en vivo (solo lectura),
+    # backfill del registro SSH, marcadores y registros de versión con
+    # adopted_from=legacy, legacy-all marcado como adoptado, verificación
+    # con doctor + status + update check (sin reiniciar nada) e informe.
+    # Aborta sin escribir nada si algo instalado no se detecta.
+    migrate_run "$@"
     ;;
   help|--help|-h) usage ;;
   *) usage; exit 64 ;;

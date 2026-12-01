@@ -336,7 +336,9 @@ upgrade_verify_installed_version() {
 # modules/xray.sh:290 de la Fase 1 lo hace seguro, pero el orquestador no
 # depende de él). legacy-all sigue sin actualizarse aquí: reejecutar el
 # instalador heredado completo dentro de una actualización es destructivo;
-# se avisa y queda para reinstalación manual del módulo.
+# se avisa y queda para reinstalación manual del módulo, SALVO que la caja
+# haya sido adoptada por `hextunnel update migrate` (Fase 4): en ese caso
+# el aviso se suprime y sus componentes se actualizan por el nuevo flujo.
 upgrade_installed_modules() {
   local module installed_modules=()
   require_root
@@ -348,7 +350,13 @@ upgrade_installed_modules() {
     module_is_installed "$module" && installed_modules+=("$module")
   done
   if module_is_installed legacy-all; then
-    log_warn "legacy-all está instalado y NO se actualiza con upgrade; reinstala el módulo legacy manualmente."
+    # Fase 4: una caja adoptada por `hextunnel update migrate` ya no
+    # muestra este aviso: sus componentes se actualizan por el nuevo flujo.
+    if legacy_all_is_adopted; then
+      log_info "legacy-all adoptado por el actualizador; sus componentes se actualizan por el nuevo flujo."
+    else
+      log_warn "legacy-all está instalado y NO se actualiza con upgrade; reinstala el módulo legacy manualmente."
+    fi
   fi
   if ((${#installed_modules[@]} == 0)) && ! module_is_installed legacy-all; then
     die "No hay módulos instalados que actualizar."

@@ -79,6 +79,49 @@ legacy_all_allow_port_conflict() {
   return 1
 }
 
+legacy_all_marker_file() {
+  printf '%s/legacy-all' "${HEXTUNNEL_MODULE_STATE_DIR:-${HEXTUNNEL_STATE:-/var/lib/hextunnel}/modules}"
+}
+
+# legacy_all_is_adopted: 0 si el marcador legacy-all lleva adopted_at
+# (la caja fue migrada con `hextunnel update migrate`, Fase 4).
+legacy_all_is_adopted() {
+  local marker
+  marker="$(legacy_all_marker_file)"
+  [[ -f "$marker" ]] && grep -q '^adopted_at=' "$marker" 2>/dev/null
+}
+
+# legacy_all_adopt: marca legacy-all como adoptado por el actualizador
+# (Fase 4, PLAN.md §5.1 paso 6). La llama `hextunnel update migrate`,
+# NUNCA install.sh: instalar legacy-all sigue siendo reejecutar el
+# instalador completo. Idempotente: conserva el primer adopted_at y
+# refresca adopted_by con la versión del actualizador que adopta.
+legacy_all_adopt() {
+  local marker adopted_by dir tmp
+  marker="$(legacy_all_marker_file)"
+  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    log_dry "adoptar legacy-all (adopted_at + adopted_by)"
+    return 0
+  fi
+  [[ -f "$marker" ]] || die "legacy-all no está marcado como instalado; no se puede adoptar."
+  adopted_by="${HEXTUNNEL_VERSION:-development}"
+  dir="$(dirname "$marker")"
+  tmp="$(mktemp "$dir/.legacy-all-adopt.XXXXXX")" || return 1
+  # grep -v falla (sale 1) si no queda ninguna línea: marcador corrupto;
+  # en ese caso no se toca el original.
+  if ! grep -v '^adopted_by=' "$marker" > "$tmp" 2>/dev/null; then
+    rm -f "$tmp"
+    die "El marcador legacy-all no tiene el contenido esperado; no se adopta."
+  fi
+  if ! grep -q '^adopted_at=' "$tmp" 2>/dev/null; then
+    printf 'adopted_at=%s\n' "$(date -Is)" >> "$tmp"
+  fi
+  printf 'adopted_by=%s\n' "$adopted_by" >> "$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$marker"
+  log_info "legacy-all adoptado por el actualizador $adopted_by."
+}
+
 legacy_all_install() {
   local script="$HEXTUNNEL_ROOT/legacy/install-all.sh"
   [[ -x "$script" ]] || die "No se encontró el instalador original."
