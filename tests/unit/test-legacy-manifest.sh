@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/unit/test-legacy-manifest.sh — manifiesto legacy (Fase 2).
+# tests/unit/test-legacy-manifest.sh — manifiesto legacy (Fase 3).
 #
 # Comprueba que:
 #   1. legacy/manifest.sha256 existe y `sha256sum -c` lo verifica
@@ -13,6 +13,8 @@
 #      manifiesto, y si falta el manifiesto junto al monolito.
 #   5. El saneador falla cerrado si el menú cambia sin actualizar el
 #      manifiesto (la misma red cubre menu/menu.sh).
+#   6. El saneador falla cerrado si un módulo cambia sin actualizar el
+#      manifiesto (la misma red cubre modules/*.sh; Fase 3).
 set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -48,11 +50,14 @@ fi
 
 # 4. el saneador falla cerrado con el monolito cambiado sin actualizar
 #    el manifiesto (mensaje distinto, exit 1, antes del awk).
-mkdir -p "$WORK/legacy"
-cp -- "$LEGACY/install-all.sh" "$LEGACY/manifest.sha256" "$WORK/legacy/"
-printf '# cambio sin actualizar el manifiesto\n' >> "$WORK/legacy/install-all.sh"
+#    Fase 3: se copia el directorio legacy/ entero (el manifiesto lista
+#    también los módulos; copiar solo install-all.sh + manifiesto haría
+#    fallar el chequeo por los módulos ausentes, no por el monolito).
+mkdir -p "$WORK/legacy-full"
+cp -r -- "$LEGACY" "$WORK/legacy-full/"
+printf '# cambio sin actualizar el manifiesto\n' >> "$WORK/legacy-full/legacy/install-all.sh"
 if bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
-    "$WORK/legacy/install-all.sh" "$WORK/out-tampered.sh" beta \
+    "$WORK/legacy-full/legacy/install-all.sh" "$WORK/out-tampered.sh" beta \
     >"$WORK/tampered.log" 2>&1; then
   echo "el saneador aceptó un monolito con hash distinto al manifiesto" >&2
   exit 1
@@ -85,5 +90,19 @@ if bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
   exit 1
 fi
 grep -Fq 'ERROR: manifiesto legacy desactualizado: menu/menu.sh' "$WORK/menu-tampered.log"
+
+# 7. el saneador falla cerrado si un módulo cambia sin actualizar el
+#    manifiesto (misma red que el instalador, sobre modules/*.sh).
+mkdir -p "$WORK/legacy-module"
+cp -r -- "$LEGACY" "$WORK/legacy-module/"
+printf '# cambio sin actualizar el manifiesto\n' >> "$WORK/legacy-module/legacy/modules/80-finishing.sh"
+if bash "$ROOT/scripts/prepare-legacy-runtime.sh" \
+    "$WORK/legacy-module/legacy/install-all.sh" "$WORK/out-module-tampered.sh" beta \
+    "$WORK/legacy-module/legacy/menu/menu.sh" "$WORK/out-module-tampered-menu.sh" \
+    >"$WORK/module-tampered.log" 2>&1; then
+  echo "el saneador aceptó un módulo con hash distinto al manifiesto" >&2
+  exit 1
+fi
+grep -Fq 'ERROR: manifiesto legacy desactualizado: modules/80-finishing.sh' "$WORK/module-tampered.log"
 
 printf 'legacy manifest: ok\n'

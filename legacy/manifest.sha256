@@ -1,17 +1,36 @@
-# legacy/manifest.sha256 — módulos legacy y orden de ensamblado (Fase 2)
+# legacy/manifest.sha256 — módulos legacy y orden de ensamblado (Fase 3)
 # Formato: una línea por módulo, en orden de ensamblado, como `sha256sum`:
 #   <sha256>  <ruta relativa al directorio legacy/>
 # El ensamblador (scripts/build-legacy.sh) concatena los módulos en este
 # orden para producir legacy/install-all.sh; el saneador
 # (scripts/prepare-legacy-runtime.sh) verifica estos hashes antes del awk
 # y falla cerrado si un módulo cambió sin actualizar el manifiesto.
-# Fase 2: el instalador sigue siendo una sola entrada (install-all.sh,
-# sin partir) y el menú vive como archivo real en menu/menu.sh.
-# Las entradas bajo menu/ son archivos de runtime: se verifican contra su
-# hash con la misma red fail-closed, pero NO se concatenan en
-# install-all.sh — el instalador las copia en la caja
+# Fase 3: el instalador está partido en modules/*.sh (orden de
+# ensamblado = orden numérico = orden de las líneas en install-all.sh).
+# La entrada install-all.sh es el artefacto ensamblado (hash esperado del
+# ensamblado; se verifica en --check, no se concatena). Las entradas bajo
+# menu/ son archivos de runtime: se verifican contra su hash con la misma
+# red fail-closed, pero NO se concatenan en install-all.sh — el
+# instalador las copia en la caja
 # (cp $HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh). Esta convención por
 # prefijo de ruta mantiene el manifiesto compatible con `sha256sum -c`;
 # un campo de rol por línea rompería ese formato.
+# Transición (olas 1-2): mientras queden rangos sin extraer, el
+# complemento vive en modules/90-remainder-<inicio>-<fin>.sh, un archivo
+# por tramo contiguo sin extraer, en orden de ensamblado entre los
+# módulos reales. Son andamiaje temporal: se borran a medida que sus
+# rangos se extraen como módulos reales y no queda ninguno al final de
+# la Fase 3. Sin ellos, el manifiesto no cubriría el archivo entero y
+# build-legacy.sh --check (y la suite) fallaría en las olas intermedias.
+640f7680036762d815124038ae43970174b2b3da5435ecde62501054e810b6bd  modules/00-header.sh
+c77b5decd8912ac3ccee39aae4706a018cdab0f289ec9d71a1f2ad8ee5c81375  modules/10-logmask.sh
+04e903ecedde9e2e60dca1f0393f1ae4f9cabd093ec0eae1ca7e6928c066493c  modules/90-remainder-182-412.sh
+babf50ef90acbecef7a70fad3ea8438f604b2f536a4472273642806849f766e6  modules/40-base.sh
+dffb169c366596e5f4cc9e6cc43f1ca31f2a56601781efd09f36def4c547aae0  modules/90-remainder-705-1054.sh
+65adf79362f09a62eb9aed09da9bb05634824fe08b50f5248751eeb5565c2666  modules/55-expiry-crons.sh
+05226a7e5b5b3736cf0bf3315de048b324bf650d3c462816a2d3e6fadfbc2e43  modules/56-proxies.sh
+1470f61180f60a3647196447d90cb5e0d80ee74076153813608783ece393a925  modules/90-remainder-1439-1960.sh
+c9d850a536911023cc37e90057c40b05b4ac9dbce9c3d6f8167df6d34ea6954a  modules/70-menu.sh
+e3a06a634d535163dac89db42517343b3cb9a31de32039448e58e03711b6c8f1  modules/80-finishing.sh
 326e6a35340464cea55e9f850f2b9c8e8243c65042f26c6f936e1846f0359599  install-all.sh
 90feaebd2be37024b89f0adb644ab5ddcd1e1254492c2ee4373628fe2bd5b2e9  menu/menu.sh

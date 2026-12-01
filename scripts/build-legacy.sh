@@ -18,6 +18,15 @@
 # archivo real en menu/menu.sh. Las entradas bajo menu/ son archivos de
 # runtime: se verifican contra su hash como el resto, pero NO se
 # concatenan en install-all.sh (el instalador las copia en la caja).
+# Fase 3: el instalador está partido en legacy/modules/*.sh, listados en
+# el manifiesto en orden de ensamblado. La entrada install-all.sh es el
+# artefacto ensamblado: NO se concatena (es la salida) y su hash es el
+# hash esperado del ensamblado. En modo --check se verifica ese hash y
+# que el ensamblado coincide byte a byte con el artefacto; en modo
+# escritura NO se pre-verifica (el artefacto en disco es el viejo y va a
+# ser sobrescrito): tras regenerar, se actualiza su hash en el manifiesto
+# y se vuelve a correr --check. Las entradas bajo menu/ siguen siendo
+# archivos de runtime: se verifican, no se concatenan.
 # Los módulos se concatenan sin marcadores de frontera: cualquier línea
 # añadida rompería la identidad byte a byte que exige el plan.
 set -euo pipefail
@@ -57,6 +66,23 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   esac
   module="$LEGACY_DIR/$rel"
   [[ -f "$module" ]] || { echo "ERROR: manifiesto legacy desactualizado: $rel (no existe)" >&2; exit 1; }
+  # Fase 3: install-all.sh es el artefacto ensamblado, no un módulo de
+  # entrada. En --check su hash se verifica como el resto; en escritura
+  # no se pre-verifica: el archivo en disco es el artefacto viejo y va a
+  # ser sobrescrito por el ensamblado (su hash se actualiza en el
+  # manifiesto tras regenerar y se confirma con --check).
+  if [[ "$rel" == "install-all.sh" ]]; then
+    saw_installer=1
+    if [[ "$CHECK" == 1 ]]; then
+      read -r actual _ < <(sha256sum -- "$module")
+      if [[ "$actual" != "$expected" ]]; then
+        echo "ERROR: manifiesto legacy desactualizado: $rel" >&2
+        exit 1
+      fi
+      verified=$((verified + 1))
+    fi
+    continue
+  fi
   read -r actual _ < <(sha256sum -- "$module")
   if [[ "$actual" != "$expected" ]]; then
     echo "ERROR: manifiesto legacy desactualizado: $rel" >&2
@@ -70,13 +96,18 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   case "$rel" in
     menu/*) continue ;;
   esac
-  [[ "$rel" == "install-all.sh" ]] && saw_installer=1
   cat -- "$module" >> "$ASSEMBLED"
   count=$((count + 1))
 done < "$MANIFEST"
 
-[[ "$count" -gt 0 ]] || { echo "ERROR: manifiesto legacy vacío: $MANIFEST" >&2; exit 1; }
-[[ "$saw_installer" == 1 ]] || { echo "ERROR: el manifiesto legacy no lista install-all.sh como módulo de ensamblado" >&2; exit 1; }
+[[ "$count" -gt 0 ]] || [[ "$saw_installer" == 1 ]] || { echo "ERROR: manifiesto legacy vacío: $MANIFEST" >&2; exit 1; }
+[[ "$saw_installer" == 1 ]] || { echo "ERROR: el manifiesto legacy no lista install-all.sh como artefacto ensamblado" >&2; exit 1; }
+if [[ "$count" -eq 0 ]]; then
+  # Modo Fase 1/2: el manifiesto no lista ningún módulo; el artefacto es
+  # su propia fuente (el monolito sin partir). El ensamblado es el propio
+  # install-all.sh; en --check su hash ya se verificó arriba.
+  cp -- "$LEGACY_DIR/install-all.sh" "$ASSEMBLED"
+fi
 
 read -r assembled_sha _ < <(sha256sum -- "$ASSEMBLED")
 if [[ "$CHECK" == 1 ]]; then
