@@ -307,7 +307,7 @@ versions_detect_menu() {
   local file="${HEXTUNNEL_MENU_FILE:-/usr/local/bin/menu}" line token
   [[ -f "$file" ]] || return 0
   # Marcador que añade la Fase 4 al menú generado (formato fijado aquí para
-  # que el check lo pueda leer):  # hextunnel-version: 1.0.0
+  # que el check lo pueda leer):  # hextunnel-version: 1.1.0
   line="$(grep -E -m1 '^# hextunnel-version: [0-9]+\.[0-9]+\.[0-9]+' "$file" 2>/dev/null || true)"
   [[ -n "$line" ]] || return 0
   token="$(versions_first_version_token "$line" || true)"

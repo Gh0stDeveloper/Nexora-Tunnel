@@ -1967,7 +1967,7 @@ systemctl restart vnstat
 mkdir -p /usr/local/bin
 cat > /usr/local/bin/menu <<'EOF_MENU'
 #!/bin/bash
-# hextunnel-version: 1.0.0
+# hextunnel-version: 1.1.0
 
 # Detecta si el certificado activo es real (Let's Encrypt) o autofirmado
 if [ -f /etc/xray/cert_type ] && grep -q "letsencrypt" /etc/xray/cert_type; then
