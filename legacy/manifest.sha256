@@ -25,7 +25,7 @@
 # manifiesto cubriendo el archivo entero mientras quedaban rangos sin
 # extraer (ver REPORT.md de la Fase 3).
 640f7680036762d815124038ae43970174b2b3da5435ecde62501054e810b6bd  modules/00-header.sh
-c77b5decd8912ac3ccee39aae4706a018cdab0f289ec9d71a1f2ad8ee5c81375  modules/10-logmask.sh
+1b7d6b114030bf1b9796d83cef28a747e0a12943cd68bd2d1762ec0ee02c6f96  modules/10-logmask.sh
 5f6138efb28635b2107e0743598e234d923fcabb1ddfc853ea4cf3be715a0f90  modules/20-license.sh
 c43949b797c18be34a7c35eabbe9a63a8edc698598e90e6292142193fe0a3476  modules/30-prompts.sh
 babf50ef90acbecef7a70fad3ea8438f604b2f536a4472273642806849f766e6  modules/40-base.sh
@@ -40,6 +40,6 @@ b8bcf72948e0603afec53c98d1200871c3cfd973ac3c2dd7539eccc5a6daba00  modules/64-hys
 f2c845596edd2a675ea6690797d08eadb86680fb242931c4db576e184ede4c71  modules/65-udp-zivpn.sh
 c9d850a536911023cc37e90057c40b05b4ac9dbce9c3d6f8167df6d34ea6954a  modules/70-menu.sh
 e3a06a634d535163dac89db42517343b3cb9a31de32039448e58e03711b6c8f1  modules/80-finishing.sh
-326e6a35340464cea55e9f850f2b9c8e8243c65042f26c6f936e1846f0359599  install-all.sh
+58f0b39143792ec42030aecd6c599c9d9e71486a92886571594e082a759786b2  install-all.sh
 28b119e86318576fdbf4f9b6e9459bad428d890dbea33b0c57a50eadcba410d9  menu/menu.sh
 0127b8d6aa9264e5f33024c62bec9dbe486f5fe5be644292b0ea07f9d40bd851  lib/xray-count.awk

@@ -128,6 +128,7 @@ case "$ID:$VERSION_ID" in
   ubuntu:20.04) SUPPORT_LEVEL="legacy" ;;
   ubuntu:22.04) SUPPORT_LEVEL="recommended" ;;
   ubuntu:24.04) SUPPORT_LEVEL="supported" ;;
+  ubuntu:26.04) SUPPORT_LEVEL="supported" ;;
   debian:11) SUPPORT_LEVEL="legacy" ;;
   debian:12) SUPPORT_LEVEL="supported" ;;
   *) SUPPORT_LEVEL="unsupported" ;;
@@ -154,6 +155,7 @@ echo ""
 echo "  ✔ Debian 12              (Recomendado)"
 echo "  ✔ Debian 11              (Soporte Legado)"
 echo "  ✔ Ubuntu 24.04           (Soportado)"
+echo "  ✔ Ubuntu 26.04           (Soportado)"
 echo "  ✔ Ubuntu 22.04           (Recomendado)"
 echo "  ✔ Ubuntu 20.04           (Soporte Legado)"
 echo ""
