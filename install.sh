@@ -54,6 +54,12 @@ bootstrap_install_without_license() {
   chmod 700 "$beta_installer"
 
   printf 'Instalando el script completo (legacy/install-all.sh)...\n'
+  # INF-H7: beta-install.sh exige HEXTUNNEL_BETA_ARCHIVE_SHA256 y falla si no
+  # está fijado. El valor debe venir de una fuente firmada o publicada fuera
+  # de banda (manifiesto firmado del release / CI), nunca calcularse del
+  # tarball descargado: si se calcula de lo descargado, la verificación no
+  # verifica nada. El bootstrap no inventa el hash; CI debe exportarlo antes
+  # de invocar install.sh y llega a beta-install.sh por el entorno.
   export HEXTUNNEL_BETA_ACK="ACEPTO_BETA_PRIVADA"
   export HEXTUNNEL_BETA_REF="${sha,,}"
   bash "$beta_installer" "$@"
@@ -119,6 +125,12 @@ parse_arguments() {
     esac
     shift
   done
+  # MEN-L4: --modules= con elementos vacíos (p. ej. ssh,,xray) se rechaza
+  # aquí, no más tarde con un "Módulo desconocido: " vacío.
+  local requested
+  for requested in "${HEXTUNNEL_REQUESTED_MODULES[@]}"; do
+    [[ -n "$requested" ]] || die "Elemento vacío en --modules=: revisa las comas."
+  done
   export HEXTUNNEL_COMMAND HEXTUNNEL_DRY_RUN HEXTUNNEL_NON_INTERACTIVE HEXTUNNEL_NO_REBOOT HEXTUNNEL_FORCE
 }
 
@@ -141,7 +153,14 @@ Componentes disponibles:
 EOF
   read -r -p "Selecciona números separados por espacios: " choice
   HEXTUNNEL_REQUESTED_MODULES=()
-  for item in $choice; do
+  # MEN-L4: read -r -a divide por espacios sin expansión de glob (un "*" ya no
+  # se expande a nombres de archivo). Cada elemento se valida en el case.
+  # El `|| true` cubre la entrada vacía: read falla con EOF sin datos y, sin
+  # él, `set -e` abortaría antes del "No seleccionaste ningún módulo".
+  local -a choices=()
+  read -r -a choices <<< "$choice" || true
+  local item
+  for item in "${choices[@]}"; do
     case "$item" in
       1) HEXTUNNEL_REQUESTED_MODULES+=(ssh) ;;
       2) HEXTUNNEL_REQUESTED_MODULES+=(xray) ;;
@@ -152,6 +171,9 @@ EOF
       7) HEXTUNNEL_REQUESTED_MODULES+=(slipstream) ;;
       8) HEXTUNNEL_REQUESTED_MODULES+=(zivpn) ;;
       9) HEXTUNNEL_REQUESTED_MODULES+=(webmin) ;;
+      # La opción 10 REEMPLAZA la lista completa: no se acumula con otras
+      # selecciones; si se elige 10 junto a otros números, solo quedan los
+      # nueve módulos nuevos.
       10) HEXTUNNEL_REQUESTED_MODULES=(ssh xray hysteria hysteria2 udp-custom slowdns slipstream zivpn webmin) ;;
       11) HEXTUNNEL_REQUESTED_MODULES=(legacy-all) ;;
       *) die "Selección desconocida: $item" ;;
@@ -194,14 +216,24 @@ install_selected_modules() {
 uninstall_selected_modules() {
   require_root
   ((${#HEXTUNNEL_REQUESTED_MODULES[@]} > 0)) || die "Indica un módulo o --all."
+  local full_uninstall=0
   if [[ "${HEXTUNNEL_REQUESTED_MODULES[0]}" == --all ]]; then
+    full_uninstall=1
     HEXTUNNEL_REQUESTED_MODULES=(webmin zivpn slipstream slowdns udp-custom hysteria2 hysteria xray ssh)
   fi
   firewall_prepare_backend
   transaction_begin "uninstall-$(join_by - "${HEXTUNNEL_REQUESTED_MODULES[@]}")"
   trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM
+  # INF-M13: snapshot del firewall igual que en la instalación, para que el
+  # rollback tras una desinstalación fallida pueda restaurar su estado.
+  firewall_snapshot
   local module
   for module in "${HEXTUNNEL_REQUESTED_MODULES[@]}"; do module_uninstall "$module"; done
+  # INF-M3: en la desinstalación completa se quita el drop-in IPv6 y se
+  # restauran los valores previos registrados al instalar.
+  if ((full_uninstall == 1)) && declare -F network_restore_ipv6_policy >/dev/null 2>&1; then
+    network_restore_ipv6_policy
+  fi
   transaction_commit
   trap - ERR INT TERM
 }
@@ -216,7 +248,12 @@ main() {
     install) install_selected_modules ;;
     uninstall) uninstall_selected_modules ;;
     doctor) exec "$SCRIPT_DIR/bin/hextunnel" doctor ;;
-    rollback) rollback_transaction "${HEXTUNNEL_REQUESTED_MODULES[0]:-}" ;;
+    # MEN-L5: rollback acepta como mucho un id; un segundo argumento antes se
+    # ignoraba en silencio (rollback a b borraba solo a).
+    rollback)
+      ((${#HEXTUNNEL_REQUESTED_MODULES[@]} <= 1)) || { usage; exit 64; }
+      rollback_transaction "${HEXTUNNEL_REQUESTED_MODULES[0]:-}"
+      ;;
     legacy) module_install legacy-all ;;
     help) usage ;;
     *) die "Comando desconocido: $HEXTUNNEL_COMMAND" ;;

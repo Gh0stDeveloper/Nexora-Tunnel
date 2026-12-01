@@ -22,13 +22,32 @@ command -v curl >/dev/null 2>&1 || {
   apt-get update -y
   apt-get install -y --no-install-recommends curl ca-certificates
 }
-tmp="$(mktemp /tmp/hextunnel-upgrade.XXXXXX.sh)"
-trap 'rm -f "$tmp"' EXIT
-curl -fsSL --retry 2 --connect-timeout 8 --max-time 60 \
-  https://ghostdeveloper.duckdns.org/install.sh -o "$tmp"
-bash -n "$tmp"
-chmod 700 "$tmp"
-exec bash "$tmp" upgrade "$@"
+for dep in jq openssl; do command -v "$dep" >/dev/null 2>&1 || { echo "ERROR: falta $dep para verificar la actualización." >&2; exit 1; }; done
+work="$(mktemp -d /tmp/hextunnel-upgrade.XXXXXX)"
+trap 'rm -rf "$work"' EXIT
+manifest_url="${HEXTUNNEL_STABLE_MANIFEST_URL:-}"
+[[ -n "$manifest_url" ]] || { echo "ERROR: HEXTUNNEL_STABLE_MANIFEST_URL no está definido; no se puede verificar la actualización." >&2; exit 1; }
+valid_manifest_url() { [[ "$1" == https://* ]] || { [[ "${HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK:-0}" == 1 ]] && [[ "$1" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?/ ]]; }; }
+valid_manifest_url "$manifest_url" || { echo "ERROR: la URL del manifiesto debe ser https (o http loopback con HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1)." >&2; exit 1; }
+pubkey="${HEXTUNNEL_UPDATE_PUBLIC_KEY:-/etc/hextunnel/update-public.pem}"
+[[ -f "$pubkey" ]] || { echo "ERROR: no existe la clave pública de actualización: $pubkey" >&2; exit 1; }
+openssl pkey -pubin -in "$pubkey" -noout >/dev/null 2>&1 || { echo "ERROR: la clave pública de actualización no es válida." >&2; exit 1; }
+curl -fsSL --retry 2 --connect-timeout 8 --max-time 60 -o "$work/manifest.json" "$manifest_url" || { echo "ERROR: no se pudo descargar el manifiesto de actualización." >&2; exit 1; }
+curl -fsSL --retry 2 --connect-timeout 8 --max-time 60 -o "$work/manifest.json.sig" "${manifest_url}.sig" || { echo "ERROR: no se pudo descargar la firma del manifiesto." >&2; exit 1; }
+openssl dgst -sha256 -verify "$pubkey" -signature "$work/manifest.json.sig" "$work/manifest.json" >/dev/null || { echo "ERROR: la firma del manifiesto de actualización no es válida." >&2; exit 1; }
+jq -e '(.channel | type == "string") and (.components | type == "object")' "$work/manifest.json" >/dev/null || { echo "ERROR: el manifiesto de actualización no tiene el formato esperado." >&2; exit 1; }
+arch="${HEXTUNNEL_ARCH:-$(uname -m)}"
+artifact="$(jq -r --arg component installer --arg arch "$arch" '.components[$component].artifacts[$arch] // .components[$component].artifacts.all // empty | [.url, .sha256] | @tsv' "$work/manifest.json")"
+installer_url="${artifact%%$'\t'*}"
+installer_sha="${artifact#*$'\t'}"
+[[ -n "$installer_url" && "$installer_sha" =~ ^[0-9a-f]{64}$ ]] || { echo "ERROR: el manifiesto firmado no incluye el artefacto del instalador." >&2; exit 1; }
+valid_manifest_url "$installer_url" || { echo "ERROR: la URL del instalador debe ser https." >&2; exit 1; }
+curl -fsSL --retry 2 --connect-timeout 8 --max-time 60 -o "$work/install.sh" "$installer_url" || { echo "ERROR: no se pudo descargar el instalador." >&2; exit 1; }
+actual_sha="$(sha256sum "$work/install.sh" | awk '{print $1}')"
+[[ "$actual_sha" == "$installer_sha" ]] || { echo "ERROR: el sha256 del instalador no coincide con el manifiesto firmado." >&2; exit 1; }
+bash -n "$work/install.sh"
+chmod 700 "$work/install.sh"
+exec bash "$work/install.sh" upgrade "$@"
 SCRIPT
 chmod 0755 /usr/local/bin/hextunnel-upgrade
 

@@ -59,3 +59,71 @@ account_is_public_ipv4 149.130.209.224
 [[ "$(HEXTUNNEL_PUBLIC_IPV4=149.130.209.224 account_public_ipv4)" == 149.130.209.224 ]]
 
 printf 'optimized administration menu, public IPv4 and SSH credential delivery: ok\n'
+
+# --- Paridad etiqueta <-> brazo de case (BONUS) ---
+# Cada opción mostrada por un menú debe tener su brazo en el case, y cada
+# brazo debe corresponder a una opción mostrada. Sin esta comprobación, un
+# cambio de etiqueta (p. ej. el [05] duplicado del menú heredado: [05] ZiVPN
+# y [05] Monitorear a la vez) desplaza todas las opciones siguientes sin que
+# ningún test lo note.
+
+menu_section() {
+  awk -v start="$1() {" 'index($0, start) == 1 {f=1} f {print} /^}/{if (f) exit}' "$MENU"
+}
+
+for fn in account_menu xray_menu connections_menu services_menu backup_menu utilities_menu advanced_menu main_menu; do
+  section="$(menu_section "$fn")"
+  [[ -n "$section" ]] || { printf 'missing menu function: %s\n' "$fn" >&2; exit 1; }
+  # `pair` lleva DOS números por línea (pair 01 '...' 02 '...'): hay que
+  # extraer ambos, no solo el primero.
+  items="$({ grep -oE 'item [0-9]+' <<< "$section" | awk '{print $2 + 0}'; grep -E '^[[:space:]]*pair ' <<< "$section" | grep -oE '[0-9]{2}' | awk '{print $1 + 0}'; } | sort -un | tr '\n' ' ' || true)"
+  # Los brazos solo cuentan al inicio de línea o tras `;;`: sin ese anclaje,
+  # un grep interno como ':(22|299)' del menú de conexiones parecería un
+  # brazo 22|299.
+  arms="$(grep -oE '(^[[:space:]]*|;;[[:space:]]*)[0-9]+(\|[0-9]+)?\)' <<< "$section" | sed -E 's/^[^0-9]*//; s/\)//' | awk -F'|' '{for (i=1; i<=NF; i++) print $i + 0}' | sort -un | tr '\n' ' ' || true)"
+  [[ "$items" == "$arms" ]] || {
+    printf 'menu parity mismatch in %s: labels [%s] case arms [%s]\n' "$fn" "$items" "$arms" >&2
+    exit 1
+  }
+  # MEN-M8: cada menú debe rechazar la opción inválida con feedback.
+  grep -Fq '*) invalid_option "$op";' <<< "$section" || {
+    printf 'missing *) invalid-option arm in %s\n' "$fn" >&2
+    exit 1
+  }
+done
+
+LEGACY="$ROOT/legacy/install-all.sh"
+# Bloque de etiquetas del menú principal heredado: desde draw_header hasta
+# la lectura de la opción. Cada etiqueta 00..11 debe aparecer exactamente
+# una vez: el duplicado [05] (ZiVPN y Monitorear con el mismo número) es la
+# regresión que este test caza.
+legacy_display="$(awk '/clear; draw_header; echo/{f=1} f{print} /Selecciona una opción/{if (f) exit}' "$LEGACY")"
+[[ -n "$legacy_display" ]] || { printf 'legacy main menu display block not found\n' >&2; exit 1; }
+# El case principal heredado (indentado con dos espacios; los case de los
+# submenús van con cuatro) hasta su esac.
+legacy_case="$(awk '/^  case "\$opt" in/{f=1} f{print} /^  esac$/{if (f) exit}' "$LEGACY")"
+[[ -n "$legacy_case" ]] || { printf 'legacy main menu case not found\n' >&2; exit 1; }
+for n in 00 01 02 03 04 05 06 07 08 09 10 11; do
+  if [[ "$n" == 00 ]]; then
+    label="[\${RED}${n}\${NC}]"
+  else
+    label="[\${YELLOW}${n}\${NC}]"
+  fi
+  count="$(grep -oF "$label" <<< "$legacy_display" | wc -l || true)"
+  [[ "$count" == 1 ]] || {
+    printf 'legacy menu label %s appears %s times (expected exactly 1)\n' "$n" "$count" >&2
+    exit 1
+  }
+  n10=$((10#$n))
+  if ((n10 < 10)); then
+    arm="${n10}|${n})"
+  else
+    arm="${n})"
+  fi
+  grep -Fq "$arm" <<< "$legacy_case" || {
+    printf 'legacy menu label %s has no case arm %s\n' "$n" "$arm" >&2
+    exit 1
+  }
+done
+
+printf 'menu label/case parity (arm64 + legacy, incl. legacy 05-duplicate check): ok\n'

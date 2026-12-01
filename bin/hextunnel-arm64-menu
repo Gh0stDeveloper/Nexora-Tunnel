@@ -4,6 +4,49 @@ set -Eeuo pipefail
 
 RED='\033[1;31m'; GREEN='\033[1;32m'; YELLOW='\033[1;33m'; CYAN='\033[1;36m'
 WHITE='\033[1;37m'; GRAY='\033[38;5;245m'; ACC='\033[38;5;44m'; NC='\033[0m'; BOLD='\033[1m'
+
+# MEN-H6: este menú es solo para el flujo privado (con licencia). En una
+# instalación sin licencia, hextunnel-license y hextunnel-upgrade no existen:
+# las opciones que los usan muestran un aviso en lugar de fallar con
+# "command not found". Los flags se calculan una vez al arrancar.
+HAVE_LICENSE=0
+HAVE_UPGRADE=0
+if command -v hextunnel-license >/dev/null 2>&1; then HAVE_LICENSE=1; fi
+if command -v hextunnel-upgrade >/dev/null 2>&1; then HAVE_UPGRADE=1; fi
+
+license_status_or_unavailable() {
+  if ((HAVE_LICENSE == 1)); then
+    hextunnel-license status
+  else
+    printf 'La activación por licencia no está disponible en esta instalación sin licencia.\n'
+  fi
+}
+license_reseller_or_unavailable() {
+  if ((HAVE_LICENSE == 1)); then
+    hextunnel-license status
+    printf '\nReseller: '; hextunnel-license reseller
+  else
+    printf 'La activación por licencia no está disponible en esta instalación sin licencia.\n'
+  fi
+}
+license_renew_or_unavailable() {
+  if ((HAVE_LICENSE == 1)); then
+    hextunnel-license renew
+  else
+    printf 'La renovación de licencia no está disponible en esta instalación sin licencia.\n'
+  fi
+}
+upgrade_or_unavailable() {
+  if ((HAVE_UPGRADE == 1)); then
+    hextunnel-upgrade
+  else
+    printf 'La actualización privada no está disponible en esta instalación sin licencia.\n'
+  fi
+}
+invalid_option() {
+  printf "${RED}Opción inválida: %s. Elige una opción del menú.${NC}\n" "$1"
+  sleep 1
+}
 WIDTH=63
 LINE_D="$(printf '═%.0s' $(seq 1 "$WIDTH"))"
 LINE_S="$(printf '─%.0s' $(seq 1 "$WIDTH"))"
@@ -39,17 +82,27 @@ health() {
   if ((total>0 && active==total)); then printf "${GREEN}EN LÍNEA${NC}"; else printf "${YELLOW}%s/%s ACTIVOS${NC}" "$active" "$total"; fi
 }
 header() {
-  local os arch ip host version reseller ram
+  local os arch ip host version reseller ram activation_label
   os="$(. /etc/os-release 2>/dev/null; printf '%s %s' "${ID:-linux}" "${VERSION_ID:-}")"
   arch="$(uname -m)"; ip="$(public_ip)"; host="$(public_host)"
-  version="$(hextunnel version 2>/dev/null | awk '{print $3}' || printf desconocida)"
-  reseller="$(hextunnel-license reseller 2>/dev/null || printf 'Hex Tunnel Bot Gen')"
+  # MEN-L10: la versión nunca queda vacía: si hextunnel no existe o no
+  # devuelve nada, se muestra "desconocida".
+  version="$(hextunnel version 2>/dev/null | awk '{print $3}' || true)"
+  [[ -n "$version" ]] || version=desconocida
+  # MEN-H6: sin licencia no hay reseller que mostrar.
+  if ((HAVE_LICENSE == 1)); then
+    reseller="$(hextunnel-license reseller 2>/dev/null || printf 'sin licencia')"
+    activation_label="${GREEN}permanente${NC}"
+  else
+    reseller='sin licencia'
+    activation_label="${YELLOW}sin licencia${NC}"
+  fi
   ram="$(free 2>/dev/null | awk '/Mem:/ {if($2>0) printf "%.1f%%",($3/$2)*100; else print "n/a"}')"
   top; title "${WHITE}${BOLD}H E X   T U N N E L${NC}${GRAY} · @Gh0stDeveloper${NC}"; sep
   row "${GRAY}SO:${NC} ${WHITE}${os}${NC}  ${GRAY}ARQ:${NC} ${WHITE}${arch}${NC}  ${GRAY}VERSIÓN:${NC} ${WHITE}${version}${NC}"
   row "${GRAY}IP:${NC} ${WHITE}${ip:-n/a}${NC}  ${GRAY}HOST:${NC} ${WHITE}${host:-n/a}${NC}"
   row "${GRAY}ESTADO:${NC} $(health)  ${GRAY}RAM:${NC} ${WHITE}${ram}${NC}"
-  row "${GRAY}ACTIVACIÓN:${NC} ${GREEN}permanente${NC}  ${GRAY}RESELLER:${NC} ${CYAN}${reseller}${NC}"
+  row "${GRAY}ACTIVACIÓN:${NC} ${activation_label}  ${GRAY}RESELLER:${NC} ${CYAN}${reseller}${NC}"
   sep; title "${WHITE}${BOLD}PUERTOS EN SERVICIO${NC}"
   row 'SSH 22/299 · TLS 443/4443 · WS 25/80/2082/2086/8080/8880/10080'
   row 'Hysteria 36712/UDP · Hysteria2 36713/UDP · ZiVPN 6000-19999/UDP'
@@ -59,12 +112,23 @@ header() {
 expiry() { [[ "$1" =~ ^[1-9][0-9]*$ ]] && date -d "+$1 days" +%Y-%m-%d; }
 list_accounts() { hextunnel-account list 2>/dev/null | awk -v p="$1" 'NR==1 || $1==p' || true; }
 create_account() {
-  local p="$1" user days exp sessions=1
+  local p="$1" user days exp sessions=0
   clear_screen; top; title "${WHITE}${BOLD}CREAR CUENTA ${p^^}${NC}"; bottom
   read -r -p 'Usuario: ' user; read -r -p 'Validez en días: ' days
   exp="$(expiry "$days")" || { printf "${RED}Validez inválida.${NC}\n"; pause_menu; return; }
-  [[ "$p" != ssh ]] || { read -r -p 'Máximo de sesiones [1]: ' sessions; sessions="${sessions:-1}"; }
-  if hextunnel-account create "$p" "$user" "$exp" "$sessions" 0 0; then hextunnel-account show "$p" "$user" || true; fi
+  # ACC-H7: solo SSH tiene límite de sesiones. Para el resto, max_sessions=0
+  # (ilimitado/no aplicado); antes se pasaba 1, una promesa falsa.
+  if [[ "$p" == ssh ]]; then
+    read -r -p 'Máximo de sesiones [1]: ' sessions; sessions="${sessions:-1}"
+  fi
+  if hextunnel-account create "$p" "$user" "$exp" "$sessions" 0 0; then
+    hextunnel-account show "$p" "$user" || true
+  else
+    # MEN-L10: el menú muestra su propio error; antes, si create fallaba,
+    # solo quedaba el mensaje de hextunnel-account y el menú seguía como si
+    # nada (o el usuario no veía por qué no apareció la cuenta).
+    printf "${RED}No se pudo crear la cuenta %s/%s. Revisa el usuario, la fecha y los registros de Hex Tunnel.${NC}\n" "$p" "$user"
+  fi
   pause_menu
 }
 renew_account() {
@@ -91,6 +155,7 @@ account_menu() {
       1) create_account "$p";; 2) renew_account "$p";; 3) account_action delete "$p";;
       4) clear_screen; list_accounts "$p"; pause_menu;; 5) account_action show "$p";;
       6) account_action suspend "$p";; 7) account_action resume "$p";; 0) return;;
+      *) invalid_option "$op";;
     esac
   done
 }
@@ -105,6 +170,7 @@ xray_menu() {
       1) account_menu vless VLESS;; 2) account_menu vmess VMESS;; 3) account_menu trojan TROJAN;;
       4) clear_screen; hextunnel-account list | awk 'NR==1 || $1=="vless" || $1=="vmess" || $1=="trojan"'; pause_menu;;
       5) /usr/local/sbin/hextunnel-xray-expire; pause_menu;; 0) return;;
+      *) invalid_option "$op";;
     esac
   done
 }
@@ -119,6 +185,7 @@ connections_menu() {
       2) clear_screen; ss -Htnp state established 2>/dev/null || true; pause_menu;;
       3) clear_screen; ss -Hunp 2>/dev/null || true; pause_menu;;
       4) clear_screen; ss -lntup 2>/dev/null || true; pause_menu;; 0) return;;
+      *) invalid_option "$op";;
     esac
   done
 }
@@ -152,6 +219,14 @@ service_table() {
 service_action() {
   local action="$1" unit
   clear_screen; service_table; read -r -p 'Servicio exacto: ' unit
+  [[ -n "$unit" ]] || { printf 'Servicio vacío.\n'; pause_menu; return; }
+  # MEN-L8: solo se actúa sobre la lista administrada. Un servicio fuera de
+  # ella exige confirmación explícita (escape hatch): sin ella, un error de
+  # tecleo ("sshd" por "ssh") podría reiniciar o parar algo ajeno a Hex Tunnel.
+  if ! managed_units | grep -qxF "$unit"; then
+    printf "${YELLOW}Advertencia: %s no está en la lista de servicios administrados por Hex Tunnel.${NC}\n" "$unit"
+    confirm '¿Actuar sobre este servicio de todos modos?' || { pause_menu; return; }
+  fi
   case "$action" in restart) systemctl restart "$unit";; start) systemctl enable --now "$unit";; stop) systemctl stop "$unit";; logs) journalctl -u "$unit" -n 100 --no-pager;; esac
   pause_menu
 }
@@ -164,6 +239,7 @@ services_menu() {
     case "$op" in
       1) clear_screen; service_table; pause_menu;; 2) service_action restart;; 3) service_action start;; 4) service_action stop;; 5) service_action logs;;
       6) clear_screen; while IFS= read -r u; do systemctl is-enabled --quiet "$u" 2>/dev/null && systemctl restart "$u" || true; done < <(managed_units); pause_menu;; 0) return;;
+      *) invalid_option "$op";;
     esac
   done
 }
@@ -179,6 +255,7 @@ backup_menu() {
       3) read -r -p 'Ruta: ' file; hextunnel-backup verify "$file"; pause_menu;;
       4) read -r -p 'Ruta: ' file; hextunnel-backup list "$file"; pause_menu;;
       5) read -r -p 'Ruta: ' file; host="$(hostname)"; confirm "Restaurar $file" && hextunnel-backup restore "$file" --confirm-host "$host"; pause_menu;; 0) return;;
+      *) invalid_option "$op";;
     esac
   done
 }
@@ -200,7 +277,8 @@ utilities_menu() {
       1) clear_screen; hextunnel status; pause_menu;; 2) clear_screen; hextunnel doctor || true; pause_menu;; 3) clear_screen; ss -lntup; pause_menu;;
       4) clear_screen; command -v nft >/dev/null && nft list ruleset || iptables -S; pause_menu;; 5) clear_screen; uptime; free -h; df -h /; pause_menu;;
       6) clear_screen; printf 'Actual: %s\n' "$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || true)"; confirm 'Activar BBR' && enable_bbr; pause_menu;;
-      7) clear_screen; journalctl -p err -n 100 --no-pager; pause_menu;; 8) clear_screen; hextunnel-license status; pause_menu;; 9) clear_screen; hextunnel-upgrade; pause_menu;; 0) return;;
+      7) clear_screen; journalctl -p err -n 100 --no-pager; pause_menu;; 8) clear_screen; license_status_or_unavailable; pause_menu;; 9) clear_screen; upgrade_or_unavailable; pause_menu;; 0) return;;
+      *) invalid_option "$op";;
     esac
   done
 }
@@ -223,11 +301,12 @@ advanced_menu() {
       1) clear_screen; change_domain; pause_menu;;
       2) printf 'Módulos: ssh xray hysteria hysteria2 zivpn webmin\n'; read -r -p 'Módulo: ' module; hextunnel install "$module" --no-reboot; pause_menu;;
       3) read -r -p 'Módulo: ' module; confirm "Desinstalar $module" && hextunnel uninstall "$module"; pause_menu;;
-      4) clear_screen; hextunnel-license status; printf '\nReseller: '; hextunnel-license reseller; pause_menu;;
-      5) hextunnel-license renew; pause_menu;;
+      4) clear_screen; license_reseller_or_unavailable; pause_menu;;
+      5) license_renew_or_unavailable; pause_menu;;
       6) clear_screen; find /var/lib/hextunnel/transactions -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -r | head -n 20; pause_menu;;
       7) clear_screen; hextunnel preflight ssh xray hysteria hysteria2 zivpn webmin; pause_menu;;
       8) confirm 'Desinstalar todos los módulos' && hextunnel uninstall --all; pause_menu;; 0) return;;
+      *) invalid_option "$op";;
     esac
   done
 }
@@ -243,8 +322,9 @@ main_menu() {
     case "$op" in
       1|01) account_menu ssh SSH;; 2|02) xray_menu;; 3|03) account_menu hysteria HYSTERIA;; 4|04) account_menu hysteria2 'HYSTERIA 2';;
       5|05) account_menu zivpn ZIVPN;; 6|06) connections_menu;; 7|07) services_menu;; 8|08) backup_menu;; 9|09) utilities_menu;; 10) advanced_menu;;
-      11) confirm 'Reiniciar el servidor ahora' && reboot;; 12) clear_screen; hextunnel-upgrade; pause_menu;;
-      13) clear_screen; hextunnel-license status; printf '\nReseller: '; hextunnel-license reseller; pause_menu;; 0|00) clear_screen; exit 0;;
+      11) confirm 'Reiniciar el servidor ahora' && reboot;; 12) clear_screen; upgrade_or_unavailable; pause_menu;;
+      13) clear_screen; license_reseller_or_unavailable; pause_menu;; 0|00) clear_screen; exit 0;;
+      *) invalid_option "$op";;
     esac
   done
 }

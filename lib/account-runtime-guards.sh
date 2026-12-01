@@ -75,6 +75,12 @@ account_create() {
   account_validate_protocol "$protocol"
   account_validate_username "$username"
   account_validate_date "$expires"
+  # ACC-H7: el límite por sesión solo se aplica a SSH. Para cualquier otro
+  # protocolo se guarda 0 (sin límite / no aplicado), aunque el operador
+  # pase otro valor: ningún componente lo aplica y no debe prometerse.
+  if [[ "$protocol" != ssh ]]; then
+    max_sessions=0
+  fi
   account_validate_limits "$max_sessions" "$quota_mb" "$speed_kbps"
   account_lock
   account_exists "$protocol" "$username" && die "La cuenta ya existe."
@@ -91,6 +97,13 @@ account_create() {
       ;;
   esac
 
+  # ACC-M6: la fila TSV se escribe PRIMERO con estado "creating" y solo se
+  # cambia a "active" cuando credencial y runtime ya existen. Si el proceso
+  # muere en medio, no quedan huérfanos invisibles: `hextunnel-account repair`
+  # reconcilia las filas "creating" y las credenciales sin fila. El usuario
+  # SSH del panel queda además en created-users.manifest (account_ssh_add)
+  # para que el rollback de la transacción lo elimine.
+  account_db_upsert "$protocol" "$username" "$expires" creating "$max_sessions" "$quota_mb" "$speed_kbps"
   account_store_credential "$protocol" "$username" "$secret" "$expires"
   account_runtime_add "$protocol" "$username" "$secret" "$expires" "$max_sessions"
   if [[ "$protocol" == ssh ]]; then
@@ -99,6 +112,13 @@ account_create() {
   account_db_upsert "$protocol" "$username" "$expires" active "$max_sessions" "$quota_mb" "$speed_kbps"
   account_audit create "$protocol" "$username"
   printf 'Cuenta %s/%s creada correctamente. Expira: %s.\n' "$protocol" "$username" "$expires"
+  # ACC-L3: la credencial generada (no SSH) se muestra UNA sola vez aquí, en
+  # la creación, porque el operador la necesita para entregarla. Nunca aparece
+  # en el listado (account_list solo muestra protocolo, usuario, expiración y
+  # estado); para consultarla después existe `hextunnel-account show`.
+  if [[ "$protocol" != ssh ]]; then
+    printf 'Credencial (se muestra una sola vez; guárdala ahora): %s\n' "$secret"
+  fi
 }
 
 account_xray_add() {

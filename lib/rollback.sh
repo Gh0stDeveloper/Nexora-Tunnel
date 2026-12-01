@@ -67,6 +67,12 @@ restore_transaction_files() {
     [[ -n "$path" ]] || continue
     if [[ "$status" == EXISTS ]]; then
       backup="$dir/files/$key"
+      # INF-H8: nunca borrar la ruta viva si su respaldo no existe (respaldo
+      # fallido o parcial). Se conserva el archivo actual y se avisa.
+      if [[ ! -e "$backup" && ! -L "$backup" ]]; then
+        log_warn "Respaldo ausente para $path; se conserva la ruta viva sin restaurar."
+        continue
+      fi
       rm -rf -- "$path"
       mkdir -p "$(dirname "$path")"
       cp -a -- "$backup" "$path"
@@ -105,14 +111,23 @@ quiesce_transaction_services() {
   done < <(tac "$dir/services.manifest" 2>/dev/null || true)
 }
 
-cleanup_latest_rolled_back_services() {
-  local dir status
-  dir="$({ find "$HEXTUNNEL_STATE/transactions" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | sort | tail -n1)"
+# INF-M6: la limpieza actúa sobre la transacción pedida ($dir), nunca sobre la
+# más reciente. La variante sin argumento solo existe para el preflight, que no
+# tiene una transacción concreta que limpiar.
+cleanup_rolled_back_services() {
+  local dir="$1" status
   [[ -n "$dir" && -d "$dir" ]] || return 0
   status="$(transaction_status "$dir")"
   [[ "$status" == ROLLED_BACK ]] || return 0
   quiesce_transaction_services "$dir"
   systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+cleanup_latest_rolled_back_services() {
+  local dir
+  dir="$({ find "$HEXTUNNEL_STATE/transactions" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | sort | tail -n1)"
+  [[ -n "$dir" && -d "$dir" ]] || return 0
+  cleanup_rolled_back_services "$dir"
 }
 
 restore_transaction_services() {
@@ -173,7 +188,8 @@ rollback_transaction() {
 
   status="$(transaction_status "$dir")"
   if [[ "$status" == ROLLED_BACK ]]; then
-    cleanup_latest_rolled_back_services
+    # INF-M6: limpiar los servicios de ESTA transacción, no los de la última.
+    cleanup_rolled_back_services "$dir"
     log_info "La transacción ya fue restaurada: $(basename "$dir")"
     ((acquired_here == 0)) || operation_lock_release
     return 0

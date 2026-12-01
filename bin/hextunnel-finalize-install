@@ -47,6 +47,13 @@ fi
 
 slipstream_domain="$(read_optional_state_value /etc/deekayvpn/slipstream_domain.txt)"
 slowdns_ns="$(read_optional_state_value /etc/deekayvpn/slowdns_ns.txt)"
+# INF-M15: slowdns_ns.txt may not exist on installs predating the installer
+# change that persists it; fall back to the nameserver recorded in the
+# SlowDNS systemd unit (same source the menu's change_slowdns() reads).
+# Fail only if neither source yields a nameserver.
+if [[ -z "$slowdns_ns" ]]; then
+  slowdns_ns="$(grep 'ExecStart=' /etc/systemd/system/server-sldns.service 2>/dev/null | sed -n 's/.*server\.key \([^ ]*\) .*/\1/p')"
+fi
 if [[ -n "$slipstream_domain" ]]; then
   [[ -n "$slowdns_ns" ]] || finalize_error "No se encontró el Nameserver de SlowDNS para instalar SlipStream."
   HEXTUNNEL_SLIPSTREAM_DOMAIN="$slipstream_domain"

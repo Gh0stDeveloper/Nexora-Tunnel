@@ -43,7 +43,7 @@ backup_paths \
   /etc/systemd/system/hextunnel-license-renew.timer
 
 install_framework
-bash /opt/hextunnel/bin/hextunnel-install-license-runtime
+bash "$ROOT/bin/hextunnel-install-license-runtime"
 
 for module in "${installed_modules[@]}"; do
   module_validate "$module"

@@ -35,6 +35,15 @@ xray_install_verified_binary() {
     rm -rf "$tmp"
     die "La verificación SHA-256 de Xray falló."
   }
+  # Como en lib/update.sh (INF-M7): validar las rutas del zip antes de
+  # extraerlo para que una entrada con ../ no escriba fuera del temporal.
+  if command_exists zipinfo; then
+    while IFS= read -r entry; do
+      [[ -n "$entry" ]] || continue
+      [[ "$entry" != /* && "$entry" != ../* && "$entry" != */../* && "$entry" != *'/..' ]] \
+        || { rm -rf "$tmp"; die "El archivo Xray contiene una ruta insegura: $entry"; }
+    done < <(zipinfo -1 "$tmp/xray.zip")
+  fi
   unzip -q "$tmp/xray.zip" -d "$tmp/unpacked"
   [[ -f "$tmp/unpacked/xray" ]] || {
     rm -rf "$tmp"

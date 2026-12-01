@@ -26,6 +26,11 @@ hextunnel-account resume <protocolo> <usuario>
 hextunnel-account delete <protocolo> <usuario>
 hextunnel-account show <protocolo> <usuario>
 hextunnel-account list
+hextunnel-account repair
+
+repair reconcilia accounts.tsv con el runtime (usuarios del SO, configs y
+credenciales): las filas "creating" con runtime y credencial completos pasan
+a activas; las incompletas y los huérfanos se limpian. No acepta argumentos.
 
 Al crear una cuenta SSH desde una terminal, Hex Tunnel solicita una contraseña
 visible y su confirmación. Para automatización puede definirse temporalmente:
@@ -49,7 +54,9 @@ command="${1:-help}"
 shift || true
 case "$command" in
   create)
-    (($# >= 3)) || { usage; exit 64; }
+    # MEN-L5: 3..6 argumentos (protocolo, usuario, expiración y hasta 3
+    # opcionales). Antes, un 7.º argumento se ignoraba en silencio.
+    (($# >= 3 && $# <= 6)) || { usage; exit 64; }
     run_transactional_account_action account_create "account-create-$1-$2" "$@"
     ;;
   renew)
@@ -73,7 +80,15 @@ case "$command" in
     account_show "$@"
     ;;
   list)
+    # MEN-L5: list no acepta argumentos; antes, "list foo" se ignoraba.
+    (($# == 0)) || { usage; exit 64; }
     account_list
+    ;;
+  repair)
+    # ACC-M6: reconciliación TSV vs runtime, dentro de una transacción para
+    # que cualquier fallo revierta los cambios.
+    (($# == 0)) || { usage; exit 64; }
+    run_transactional_account_action account_repair "account-repair"
     ;;
   help|--help|-h)
     usage

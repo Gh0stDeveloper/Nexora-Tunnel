@@ -52,6 +52,23 @@ show_reseller(){
   printf '%s\n' "$HEXTUNNEL_RESELLER"
 }
 
+show_remaining(){
+  load_state
+  # MEN-L5 (lease): el tiempo restante se mide sobre el lease vigente, no
+  # sobre la key (que es informativa tras activarse). Sin lease registrado,
+  # la instalación es permanente. remaining_time ya devuelve "vencida" o
+  # "desconocido" cuando corresponde.
+  if [[ -n "${HEXTUNNEL_LEASE_EXPIRES_AT:-}" ]]; then
+    printf '%s\n' "$(remaining_time "$HEXTUNNEL_LEASE_EXPIRES_AT")"
+  else
+    printf 'permanente\n'
+  fi
+}
+
+usage(){
+  printf 'Uso: hextunnel-license {status|renew [--quiet]|remaining|reseller}\n' >&2
+}
+
 verify_public_key(){
   local path="$1" actual
   [[ -s "$path" ]] || return 1
@@ -160,9 +177,28 @@ renew_lease(){
 }
 
 case "${1:-status}" in
-  status) show_status ;;
-  renew) renew_lease "${2:-}" ;;
-  remaining) load_state; printf 'permanente\n' ;;
-  reseller) show_reseller ;;
-  *) printf 'Uso: hextunnel-license {status|renew|remaining|reseller}\n' >&2; exit 2 ;;
+  status)
+    # MEN-L5: status no acepta argumentos.
+    (($# <= 1)) || { usage; exit 64; }
+    show_status
+    ;;
+  renew)
+    # MEN-L5: renew acepta como mucho --quiet; cualquier otro argumento
+    # antes se ignoraba en silencio.
+    (($# <= 2)) || { usage; exit 64; }
+    [[ -z "${2:-}" || "$2" == --quiet ]] || { usage; exit 64; }
+    renew_lease "${2:-}"
+    ;;
+  remaining)
+    (($# <= 1)) || { usage; exit 64; }
+    show_remaining
+    ;;
+  reseller)
+    (($# <= 1)) || { usage; exit 64; }
+    show_reseller
+    ;;
+  *)
+    usage
+    exit 64
+    ;;
 esac

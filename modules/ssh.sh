@@ -53,6 +53,14 @@ ssh_ensure_certificate() {
 }
 
 ssh_install_session_limiter() {
+  # ACC-M5: el almacén canónico del límite SSH es /etc/hextunnel/ssh-limits.tsv
+  # (formato: usuario<TAB>max_sessions; 0 = ilimitado). El temporizador
+  # hextunnel-ssh-limit lo lee cada minuto y, si un usuario supera su límite,
+  # mata con TERM las sesiones SOBRANTES MÁS ANTIGUAS (mayor tiempo
+  # transcurrido, etimes descendente): la sesión más reciente sobrevive. Es
+  # la política opuesta a la del comprobador heredado (que mataba la más
+  # nueva con KILL); el TSV es la única fuente moderna y el monitor heredado
+  # no lo lee.
   ensure_dir 700 /etc/hextunnel
   [[ -f /etc/hextunnel/ssh-limits.tsv || "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || {
     touch /etc/hextunnel/ssh-limits.tsv
@@ -61,6 +69,9 @@ ssh_install_session_limiter() {
   write_file /usr/local/sbin/hextunnel-ssh-limit 700 <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+# Política del limitador SSH (ACC-M5): lee /etc/hextunnel/ssh-limits.tsv
+# (usuario<TAB>max_sessions; 0 = ilimitado). Si un usuario supera su límite,
+# mata con TERM las sesiones sobrantes MÁS ANTIGUAS (etimes descendente).
 limits=/etc/hextunnel/ssh-limits.tsv
 [[ -s "$limits" ]] || exit 0
 exec 9>/run/lock/hextunnel-ssh-limit.lock
@@ -114,11 +125,18 @@ EOF
 }
 
 ssh_install_fail2ban() {
+  # INF-H6: la lista de puertos se genera desde ssh_ports() (todos los puntos
+  # de entrada SSH: sshd directo, stunnel y los ws-proxy), no a mano. Un baneo
+  # debe bloquear cada puerta de entrada; con solo 22,299 un atacante baneado
+  # en 22 seguiría por 4443 o 10080.
+  local ports
+  ports="$(ssh_ports | awk '$1 == "tcp" {print $2}' | paste -sd, -)"
+  [[ -n "$ports" ]] || die "No se pudieron determinar los puertos SSH para fail2ban."
   write_file /etc/fail2ban/jail.d/hextunnel-sshd.local 644 <<EOF
 [sshd]
 enabled = true
 backend = systemd
-port = 22,299
+port = $ports
 maxretry = ${HEXTUNNEL_SSH_MAX_RETRIES:-5}
 findtime = ${HEXTUNNEL_SSH_FIND_TIME:-600}
 bantime = ${HEXTUNNEL_SSH_BAN_TIME:-3600}

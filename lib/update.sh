@@ -103,11 +103,26 @@ update_validate_archive_paths() {
   done < <(tar -tzf "$archive")
 }
 
+# INF-M7: equivalente de update_validate_archive_paths para archivos .zip
+# (el Xray se distribuye como zip). Se ejecuta antes de cualquier unzip.
+update_validate_zip_paths() {
+  local archive="$1" entry listing
+  command_exists zipinfo || die "zipinfo es obligatorio para validar el archivo de actualización."
+  listing="$(zipinfo -1 "$archive")" || die "No se pudo listar el archivo de actualización."
+  while IFS= read -r entry; do
+    [[ -n "$entry" ]] || continue
+    [[ "$entry" != /* && "$entry" != ../* && "$entry" != */../* && "$entry" != *'/..' ]] \
+      || die "El archivo de actualización contiene una ruta insegura: $entry"
+  done <<< "$listing"
+}
+
 update_install_xray_archive() {
   local archive="$1" expected="$2" work actual
   work="$(mktemp -d /tmp/hextunnel-update-xray.XXXXXX)"
   actual="$(sha256sum "$archive" | awk '{print tolower($1)}')"
   [[ "$actual" == "${expected,,}" ]] || { rm -rf "$work"; die "El archivo Xray cambió después de verificarse."; }
+  # INF-M7: validar las rutas del zip antes de extraerlo (zip-slip).
+  update_validate_zip_paths "$archive"
   unzip -q "$archive" -d "$work"
   [[ -x "$work/xray" || -f "$work/xray" ]] || { rm -rf "$work"; die "El artefacto firmado de Xray no contiene el binario."; }
   backup_paths /usr/local/bin/xray /usr/local/share/xray/geoip.dat /usr/local/share/xray/geosite.dat
@@ -144,6 +159,88 @@ update_install_zivpn_binary() {
     || /usr/local/bin/zivpn.new version >/dev/null 2>&1 \
     || { rm -f /usr/local/bin/zivpn.new; die "El artefacto firmado de ZiVPN no es ejecutable."; }
   mv -f /usr/local/bin/zivpn.new /usr/local/bin/zivpn
+}
+
+# INF-M5: instaladores de actualización para los módulos que no tenían ruta.
+# Todos reutilizan el patrón manifiesto firmado + SHA-256 (el artefacto ya se
+# verificó al descargarlo con update_download_artifact; aquí se re-comprueba
+# antes de instalar y se valida la configuración actual con el binario nuevo
+# antes de sustituir el viejo, como hacen los handlers de Xray/Hysteria 2).
+
+update_install_hysteria_singbox() {
+  local artifact="$1" expected="$2" actual work root binary
+  actual="$(sha256sum "$artifact" | awk '{print tolower($1)}')"
+  [[ "$actual" == "${expected,,}" ]] || die "El paquete Sing-box cambió después de verificarse."
+  work="$(mktemp -d /tmp/hextunnel-update-singbox.XXXXXX)"
+  dpkg-deb -x "$artifact" "$work/root"
+  binary="$(find "$work/root" -type f -path '*/bin/sing-box' | head -n1)"
+  [[ -n "$binary" && -f "$binary" ]] || { rm -rf "$work"; die "El paquete firmado de Sing-box no contiene el binario."; }
+  backup_path /usr/local/bin/sing-box-hextunnel
+  install -m 755 "$binary" /usr/local/bin/sing-box-hextunnel.new
+  if [[ -s /etc/hysteria1/config.json ]]; then
+    /usr/local/bin/sing-box-hextunnel.new check -c /etc/hysteria1/config.json \
+      || { rm -f /usr/local/bin/sing-box-hextunnel.new; rm -rf "$work"; die "La versión Sing-box rechazó la configuración Hysteria v1."; }
+  fi
+  mv -f /usr/local/bin/sing-box-hextunnel.new /usr/local/bin/sing-box-hextunnel
+  rm -rf "$work"
+}
+
+update_install_slowdns_binary() {
+  local artifact="$1" expected="$2" actual
+  actual="$(sha256sum "$artifact" | awk '{print tolower($1)}')"
+  [[ "$actual" == "${expected,,}" ]] || die "El binario SlowDNS cambió después de verificarse."
+  backup_path /usr/local/bin/sldns-server
+  install -m 755 "$artifact" /usr/local/bin/sldns-server.new
+  [[ -x /usr/local/bin/sldns-server.new ]] \
+    || { rm -f /usr/local/bin/sldns-server.new; die "El artefacto firmado de SlowDNS no es ejecutable."; }
+  mv -f /usr/local/bin/sldns-server.new /usr/local/bin/sldns-server
+}
+
+update_install_udp_custom_binary() {
+  local artifact="$1" expected="$2" actual
+  actual="$(sha256sum "$artifact" | awk '{print tolower($1)}')"
+  [[ "$actual" == "${expected,,}" ]] || die "El binario UDP Custom cambió después de verificarse."
+  backup_path /usr/local/bin/udp-custom
+  install -m 755 "$artifact" /usr/local/bin/udp-custom.new
+  [[ -x /usr/local/bin/udp-custom.new ]] \
+    || { rm -f /usr/local/bin/udp-custom.new; die "El artefacto firmado de UDP Custom no es ejecutable."; }
+  mv -f /usr/local/bin/udp-custom.new /usr/local/bin/udp-custom
+}
+
+# INF-M5: SSH se actualiza con una re-ejecución que preserva la configuración
+# y las cuentas: reinstala paquetes, reescribe los mismos drop-ins y unidades
+# y reinicia los servicios. No toca cuentas ni claves.
+update_ssh_config_preserving() {
+  ssh_install
+  ssh_validate
+}
+
+# INF-M5: Webmin se actualiza por APT desde su repositorio firmado. La
+# actualización del paquete conserva /etc/webmin; después se verifica que
+# TLS siga habilitado y que el servicio responda.
+update_webmin_via_apt() {
+  run_cmd apt-get update
+  run_cmd apt-get install -y --only-upgrade webmin
+  safe_restart_service webmin "perl -c /usr/share/webmin/miniserv.pl >/dev/null && grep -q '^ssl=1$' /etc/webmin/miniserv.conf"
+  webmin_validate
+}
+
+# INF-M5: SlipStream se actualiza re-ejecutando su instalador con el dominio
+# y el nameserver que ya están instalados (leídos de dnsdist y del entorno de
+# SlowDNS). Es una reconstrucción completa desde el commit fijado — lenta pero
+# preserva certificados, claves y reset-seed — y no requiere artefactos
+# precompilados en el manifiesto. Si no se pueden recuperar dominio y NS, la
+# actualización se niega y el módulo queda como reinstall-only.
+update_slipstream_config_preserving() {
+  local domain slowdns_ns
+  domain="$(grep -Eo "slipstreamSuffixes:add\(newDNSName\('[^']+'\)\)" /etc/dnsdist/dnsdist.conf 2>/dev/null \
+    | sed -E "s/.*newDNSName\('([^']+)'\).*/\1/" | head -n1)"
+  slowdns_ns="$(awk -F= '$1=="SLOWDNS_NS" {print $2; exit}' /etc/default/hextunnel-slowdns 2>/dev/null)"
+  [[ -n "$domain" && -n "$slowdns_ns" ]] \
+    || die "No se pudo recuperar el dominio SlipStream y el NS SlowDNS instalados; actualiza SlipStream reinstalando el módulo."
+  HEXTUNNEL_SLIPSTREAM_DOMAIN="$domain" HEXTUNNEL_SLOWDNS_NS="$slowdns_ns" \
+    HEXTUNNEL_NON_INTERACTIVE=1 slipstream_install
+  slipstream_validate
 }
 
 update_framework_from_manifest() {
@@ -207,6 +304,36 @@ update_component() {
       [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_zivpn_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
       zivpn_validate
       safe_restart_service zivpn "jq empty /etc/zivpn/config.json"
+      ;;
+    ssh)
+      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_ssh_config_preserving
+      ;;
+    hysteria)
+      artifact="$work/sing-box.deb"
+      update_download_artifact "$manifest" hysteria "$artifact"
+      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_hysteria_singbox "$artifact" "$UPDATE_ARTIFACT_SHA256"
+      hysteria_validate
+      safe_restart_service hextunnel-hysteria "/usr/local/bin/sing-box-hextunnel check -c /etc/hysteria1/config.json"
+      ;;
+    slowdns)
+      artifact="$work/sldns-server"
+      update_download_artifact "$manifest" slowdns "$artifact"
+      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_slowdns_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
+      slowdns_validate
+      safe_restart_service server-sldns "test -s /etc/default/hextunnel-slowdns"
+      ;;
+    slipstream)
+      update_slipstream_config_preserving
+      ;;
+    udp-custom)
+      artifact="$work/udp-custom"
+      update_download_artifact "$manifest" udp-custom "$artifact"
+      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_udp_custom_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
+      udp_custom_validate
+      safe_restart_service udp-custom "jq empty /etc/udp-custom/config.json"
+      ;;
+    webmin)
+      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_webmin_via_apt
       ;;
     *)
       die "La actualización individual de $component no está implementada."

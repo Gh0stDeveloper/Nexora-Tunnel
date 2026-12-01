@@ -154,7 +154,14 @@ account_show() {
       account_display_field 'Puertos SSH' '22, 299'
       account_display_field 'TLS/SSL' '443, 4443'
       account_display_field 'WebSocket' '25, 2082, 2086, 10080'
-      account_display_field 'Máximo de sesiones' "$max_sessions"
+      # ACC-H7: el límite por sesión solo existe para SSH. 0 = ilimitado (el
+      # limitador no mata sesiones). Para el resto de protocolos no se muestra
+      # ningún límite porque ninguno se aplica.
+      if [[ "$max_sessions" == 0 ]]; then
+        account_display_field 'Máximo de sesiones' 'ilimitado'
+      else
+        account_display_field 'Máximo de sesiones' "$max_sessions"
+      fi
       account_display_field 'Firewall local' 'reglas TCP administradas habilitadas'
 
       account_display_section 'CONEXIONES RÁPIDAS'

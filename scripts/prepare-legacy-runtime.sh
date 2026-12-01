@@ -44,8 +44,8 @@ function emit_header() {
   print ": \"${HEXTUNNEL_ZIVPN_SHA256:?Falta SHA-256 bloqueado de ZiVPN}\""
 }
 BEGIN {
-  license=upgrade=resolved_stop=resolved_disable=resolv_rm=resolv_write=firewall_purge=os_gate=0
-  webmin=slowdns=singbox=badvpn=udp_binary=udp_config=zivpn=profile=menu_slip=region_check=0
+  license=upgrade=resolved_stop=resolved_disable=resolv_rm=resolv_write=os_gate=0
+  webmin=slowdns=singbox=badvpn=udp_binary=udp_config=zivpn=profile=menu_slip=0
   dns_bind=dnsdist_bind=warp=fd3=syslog_guard=0
   skip_webmin=skip_profile=skip_badvpn=skip_menu_slip=skip_warp=0
 }
@@ -137,7 +137,7 @@ $0 == "echo \"  -> Actualizando el sistema (apt upgrade)...\"" {
 }
 $0 == "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ]; then" {
   os_gate++
-  print "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ] && [[ \"${HEXTUNNEL_ALLOW_UNTESTED_PLATFORM:-0}\" != 1 ]]; then"
+  print "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ] && [[ \"${HEXTUNNEL_ALLOW_UNTESTED_PLATFORM:-0}\" = 1 ]]; then echo \"ADVERTENCIA: sistema operativo no probado; se continua porque HEXTUNNEL_ALLOW_UNTESTED_PLATFORM=1.\" >&2; elif [ \"SUPPORT_LEVEL\" = \"unsupported\" ]; then"
   next
 }
 $0 == "apt-get update -y && apt-get upgrade -y --with-new-pkgs" {
@@ -157,9 +157,6 @@ $0 == "rm -f /etc/resolv.conf" {
 }
 $0 ~ /^printf .nameserver %s/ && $0 ~ /> \/etc\/resolv\.conf$/ {
   resolv_write++; print ": # resolver administrado por el sistema"; next
-}
-$0 == "apt -y --purge remove apache2 ufw firewalld" {
-  firewall_purge++; print "echo \"No se eliminan firewalls ni servidores ajenos; los conflictos ya fueron revisados por preflight.\""; next
 }
 $0 == "MyVPS_Time=\047Africa/Accra\047" {
   print "MyVPS_Time=\"$(timedatectl show -p Timezone --value 2>/dev/null || printf UTC)\""; next
@@ -190,8 +187,8 @@ $0 ~ /^[[:space:]]*chmod (644|666) \/root\/udp\/config\.json([[:space:]]|$)/ {
 $0 ~ /^[[:space:]]*chmod (644|666) \/etc\/zivpn\/config\.json([[:space:]]|$)/ {
   print "chmod 600 /etc/zivpn/config.json"; next
 }
-$0 == "chmod 644 /etc/hysteria/config.json" {
-  print "chmod 600 /etc/hysteria/config.json"; next
+$0 == "chmod 644 /etc/hysteria1/config.json" {
+  print "chmod 600 /etc/hysteria1/config.json"; next
 }
 $0 ~ /^chmod 644 \/etc\/xray\/tcp_user\.txt \/etc\/xray\/tls_user\.txt \/etc\/xray\/ws_user\.txt \/etc\/xray\/xhttp_user\.txt \/etc\/xray\/httpupgrade_user\.txt$/ {
   print "chmod 600 /etc/xray/tcp_user.txt /etc/xray/tls_user.txt /etc/xray/ws_user.txt /etc/xray/xhttp_user.txt /etc/xray/httpupgrade_user.txt"; next
@@ -216,12 +213,6 @@ $0 == "    InstallSlipstream=\"y\"" {
 $0 ~ /https:\/\/sh\.rustup\.rs[[:space:]]*\|[[:space:]]*sh/ {
   print "        echo \"El instalador Rust heredado está deshabilitado; use el módulo mantenido.\""; next
 }
-$0 ~ /lmc999\/RegionRestrictionCheck\/main\/check\.sh/ {
-  region_check++
-  print "         echo \"La prueba externa de restricciones se deshabilitó porque ejecutaba código remoto mutable.\""
-  print "         /usr/local/bin/hextunnel doctor"
-  next
-}
 $0 ~ /SLDNS\/main\/slowdns\/sldns-server/ {
   slowdns++; print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" slowdns"; next
 }
@@ -244,8 +235,8 @@ END {
   bad=0
   if (license != 1) { print "ERROR: llamada de licencia inesperada: " license > "/dev/stderr"; bad=1 }
   if (upgrade != 1 || resolved_stop != 1 || resolved_disable != 1) { print "ERROR: controles del sistema heredado no identificados" > "/dev/stderr"; bad=1 }
-  if (resolv_rm != 1 || resolv_write != 1 || firewall_purge != 1) { print "ERROR: controles de red heredados no identificados" > "/dev/stderr"; bad=1 }
-  if (webmin != 1 || profile != 1 || badvpn != 1 || menu_slip != 1 || region_check != 1) { print "ERROR: bloques heredados esperados no identificados" > "/dev/stderr"; bad=1 }
+  if (resolv_rm != 1 || resolv_write != 1) { print "ERROR: controles de red heredados no identificados" > "/dev/stderr"; bad=1 }
+  if (webmin != 1 || profile != 1 || badvpn != 1 || menu_slip != 1) { print "ERROR: bloques heredados esperados no identificados" > "/dev/stderr"; bad=1 }
   if (slowdns != 1 || singbox != 1 || udp_binary != 1 || udp_config != 1 || zivpn != 1) { print "ERROR: descargas heredadas esperadas no identificadas" > "/dev/stderr"; bad=1 }
   if (dns_bind != 1 || dnsdist_bind != 1) { print "ERROR: listeners DNS heredados no identificados" > "/dev/stderr"; bad=1 }
   if (warp != 1 || fd3 != 1 || syslog_guard != 1) { print "ERROR: saneamiento WARP/descriptor/syslog heredado no identificado" > "/dev/stderr"; bad=1 }
@@ -271,11 +262,22 @@ for forbidden in \
   'chmod 644 /root/udp/config.json' \
   'chmod 644 /etc/zivpn/config.json' \
   'chmod 644 /etc/hysteria/config.json' \
+  'chmod 644 /etc/hysteria1/config.json' \
   'SlowDNS_Listen=":53"' \
   'setLocal\("0\.0\.0\.0:53"\)' \
   'pkg\.cloudflareclient\.com/pubkey\.gpg' \
   'warp-cli --accept-tos' \
   'chown syslog:adm /var/log/syslog; chmod 640 /var/log/syslog' \
+  'chmod 644[^#]*zivpn\.key' \
+  'http_access allow all' \
+  "_default_obfs='HexTunnel'" \
+  "_default_password='HexTunnel'" \
+  'chmod 644 /etc/hysteria/users.txt' \
+  'chmod 644 /etc/hysteria1/users.txt' \
+  'chmod 644 /etc/zivpn/users.txt' \
+  '^[[:space:]]*validar_key_hextunnel[[:space:]]*$' \
+  'purge remove .* ufw firewalld' \
+  'apt-get purge' \
   '>&3'; do
   if grep -En "$forbidden" "$OUTPUT" >&2; then
     printf 'ERROR: el runtime heredado conserva un patrón prohibido: %s\n' "$forbidden" >&2

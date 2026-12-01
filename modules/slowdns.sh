@@ -84,7 +84,7 @@ slowdns_install() {
 [Unit]
 Description=Hex Tunnel SlowDNS server
 After=network-online.target ssh.service
-Wants=network-online.target
+Wants=network-online.target ssh.service
 
 [Service]
 Type=simple

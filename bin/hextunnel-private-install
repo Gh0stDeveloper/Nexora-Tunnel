@@ -232,7 +232,7 @@ case "$architecture" in
 
     private_ui_phase 2 3 "Instalando panel y activación"
     install -m 0755 "$ROOT/bin/hextunnel-arm64-menu" /usr/local/bin/menu
-    bash /opt/hextunnel/bin/hextunnel-install-license-runtime
+    bash "$ROOT/bin/hextunnel-install-license-runtime"
     private_ui_ok "Panel y activación instalados"
 
     private_ui_phase 3 3 "Finalizando"
@@ -285,7 +285,7 @@ fi
 
 run_hidden_phase 4 6 "Validando servicios y aplicando ajustes finales" bash "$FINALIZER"
 run_hidden_phase 5 6 "Instalando activación y actualización segura" \
-  bash /opt/hextunnel/bin/hextunnel-install-license-runtime
+  bash "$LICENSE_RUNTIME"
 
 private_ui_phase 6 6 "Finalizando instalación"
 trap - EXIT

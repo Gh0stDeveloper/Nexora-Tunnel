@@ -266,6 +266,8 @@ Los artefactos verificados permanecen en `/var/cache/hextunnel/artifacts` durant
 
 En `rc.21` no se deben crear manualmente archivos vacíos como `/etc/deekayvpn/slowdns_ns.txt`; el finalizador trata ese estado como opcional mientras SlipStream no esté pendiente.
 
+> **Corregido (INF-M15):** el instalador persiste el nameserver de SlowDNS en `/etc/deekayvpn/slowdns_ns.txt` (modo 600) durante la instalación, y `bin/hextunnel-finalize-install` lo lee de la unidad systemd de SlowDNS (`ExecStart`) cuando ese archivo falta. Una instalación beta con SlipStream ya no falla en el finalizador por este motivo.
+
 ## Actualización comercial
 
 Cuando `1.0.0-rc.21` sea la release activa:

@@ -150,7 +150,7 @@ EOF
 [Unit]
 Description=Hex Tunnel SlipStream DNS tunnel
 After=network-online.target danted.service
-Wants=network-online.target
+Wants=network-online.target danted.service
 
 [Service]
 Type=simple
@@ -190,9 +190,30 @@ SLOWDNS_RESTORE_PORT=$previous_port
 EOF
 
   slowdns_set_listener 127.0.0.1 5301
+  # INF-H5: dnsdist NO es un resolver abierto. Solo las consultas de las zonas
+  # delegadas (SlowDNS y SlipStream) llegan a los backends; cualquier otra
+  # consulta se descarta (DropAction), como hace el instalador heredado. La
+  # ACL ya no permite 0.0.0.0/0: por defecto solo localhost. Si las zonas
+  # delegadas deben responder a resolvers públicos, el operador debe ampliar
+  # la lista con HEXTUNNEL_DNSDIST_ALLOWED_NETWORKS (coma, CIDR), sabiendo que
+  # el catch-all DropAction es lo que impide el abuso como reflector.
+  local dnsdist_acl="${HEXTUNNEL_DNSDIST_ALLOWED_NETWORKS:-127.0.0.1/32, ::1/128}"
+  local dnsdist_acl_lua="" dnsdist_network dnsdist_networks=()
+  IFS=',' read -r -a dnsdist_networks <<< "$dnsdist_acl"
+  for dnsdist_network in "${dnsdist_networks[@]}"; do
+    dnsdist_network="${dnsdist_network//[[:space:]]/}"
+    [[ -n "$dnsdist_network" ]] || continue
+    [[ "$dnsdist_network" != 0.0.0.0/0 && "$dnsdist_network" != ::/0 ]] \
+      || die "HEXTUNNEL_DNSDIST_ALLOWED_NETWORKS no puede contener $dnsdist_network: sería un resolver abierto."
+    [[ "$dnsdist_network" =~ ^[0-9A-Za-z.:/]+$ ]] \
+      || die "Red no válida en HEXTUNNEL_DNSDIST_ALLOWED_NETWORKS: $dnsdist_network"
+    dnsdist_acl_lua+="'$dnsdist_network', "
+  done
+  dnsdist_acl_lua="${dnsdist_acl_lua%, }"
+  [[ -n "$dnsdist_acl_lua" ]] || die "HEXTUNNEL_DNSDIST_ALLOWED_NETWORKS no contiene ninguna red."
   write_file /etc/dnsdist/dnsdist.conf 644 <<EOF
 setLocal('$dns_address:$dns_port')
-setACL({'0.0.0.0/0', '::/0'})
+setACL({$dnsdist_acl_lua})
 newServer({address='127.0.0.1:5301', name='slowdns', pool='slowdns'})
 newServer({address='127.0.0.1:5300', name='slipstream', pool='slipstream'})
 slowdnsSuffixes = newSuffixMatchNode()
@@ -201,7 +222,7 @@ slipstreamSuffixes = newSuffixMatchNode()
 slipstreamSuffixes:add(newDNSName('$domain'))
 addAction(SuffixMatchNodeRule(slowdnsSuffixes), PoolAction('slowdns'))
 addAction(SuffixMatchNodeRule(slipstreamSuffixes), PoolAction('slipstream'))
-addAction(AllRule(), PoolAction('slowdns'))
+addAction(AllRule(), DropAction())
 EOF
 
   safe_restart_service danted "danted -V -f /etc/danted.conf >/dev/null 2>&1 || test -s /etc/danted.conf"

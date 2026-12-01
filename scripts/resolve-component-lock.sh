@@ -14,6 +14,22 @@ BADVPN_REF="${HEXTUNNEL_LOCK_BADVPN_REF:-1.999.130}"
 SINGBOX_VERSION="${HEXTUNNEL_LOCK_SINGBOX_VERSION:-1.12.22}"
 ZIVPN_VERSION="${HEXTUNNEL_LOCK_ZIVPN_VERSION:-udp-zivpn_1.4.9}"
 
+# INF-M2: los hashes esperados son entradas obligatorias, publicadas fuera de
+# banda (el operador/CI los fija antes de ejecutar). Sin ellos, el lock solo
+# registraría "lo que haya devuelto el servidor", y un origen comprometido
+# quedaría plasmado como válido. El script falla antes de descargar si falta
+# alguno; cada descarga se compara con su hash esperado.
+UDP_SHA_EXPECTED="${HEXTUNNEL_LOCK_UDP_SHA256:-}"
+SLOWDNS_SHA_EXPECTED="${HEXTUNNEL_LOCK_SLOWDNS_SHA256:-}"
+BADVPN_SHA_EXPECTED="${HEXTUNNEL_LOCK_BADVPN_SHA256:-}"
+for expected_hash in "$UDP_SHA_EXPECTED" "$SLOWDNS_SHA_EXPECTED" "$BADVPN_SHA_EXPECTED"; do
+  [[ -n "$expected_hash" && "$expected_hash" =~ ^[0-9a-fA-F]{64}$ ]] || {
+    printf 'ERROR: HEXTUNNEL_LOCK_UDP_SHA256, HEXTUNNEL_LOCK_SLOWDNS_SHA256 y HEXTUNNEL_LOCK_BADVPN_SHA256 son obligatorios (SHA-256 hex de 64 caracteres).\n' >&2
+    exit 1
+  }
+done
+unset expected_hash
+
 UDP_URL="https://raw.githubusercontent.com/mahpud896/UDP-Custom/${UDP_REF}/bin/udp-custom-linux-amd64"
 SLOWDNS_URL="https://raw.githubusercontent.com/fisabiliyusri/SLDNS/${SLOWDNS_REF}/slowdns/sldns-server"
 BADVPN_URL="https://codeload.github.com/ambrop72/badvpn/tar.gz/refs/tags/${BADVPN_REF}"
@@ -36,10 +52,15 @@ release_asset() {
   [[ -n "$url" && "$url" != null ]] || { printf 'ERROR: falta %s en %s %s\n' "$asset" "$repository" "$tag" >&2; exit 1; }
   fetch "$url" "$output"
   actual="$(sha256sum "$output" | awk '{print tolower($1)}')"
-  if [[ "$api_digest" == sha256:* && "${api_digest#sha256:}" != "$actual" ]]; then
+  # INF-M2: si GitHub no devuelve digest, antes se saltaba la comprobación en
+  # silencio; ahora se falla: sin digest no hay verificación independiente
+  # del asset descargado. Tampoco se acepta un digest con otro algoritmo.
+  [[ -n "$api_digest" ]] || { printf 'ERROR: GitHub no devolvió digest para %s; no se puede verificar el asset.\n' "$asset" >&2; exit 1; }
+  [[ "$api_digest" == sha256:* ]] || { printf 'ERROR: digest de GitHub con algoritmo no soportado para %s: %s\n' "$asset" "$api_digest" >&2; exit 1; }
+  [[ "${api_digest#sha256:}" == "$actual" ]] || {
     printf 'ERROR: digest de GitHub no coincide para %s\n' "$asset" >&2
     exit 1
-  fi
+  }
   printf '%s\t%s\n' "$url" "$actual"
 }
 
@@ -50,10 +71,13 @@ emit_default() {
 
 fetch "$UDP_URL" "$WORK/udp-custom"
 UDP_SHA="$(sha256sum "$WORK/udp-custom" | awk '{print tolower($1)}')"
+[[ "$UDP_SHA" == "${UDP_SHA_EXPECTED,,}" ]] || { printf 'ERROR: SHA-256 de udp-custom no coincide con HEXTUNNEL_LOCK_UDP_SHA256\n' >&2; exit 1; }
 fetch "$SLOWDNS_URL" "$WORK/sldns-server"
 SLOWDNS_SHA="$(sha256sum "$WORK/sldns-server" | awk '{print tolower($1)}')"
+[[ "$SLOWDNS_SHA" == "${SLOWDNS_SHA_EXPECTED,,}" ]] || { printf 'ERROR: SHA-256 de slowdns no coincide con HEXTUNNEL_LOCK_SLOWDNS_SHA256\n' >&2; exit 1; }
 fetch "$BADVPN_URL" "$WORK/badvpn.tar.gz"
 BADVPN_SHA="$(sha256sum "$WORK/badvpn.tar.gz" | awk '{print tolower($1)}')"
+[[ "$BADVPN_SHA" == "${BADVPN_SHA_EXPECTED,,}" ]] || { printf 'ERROR: SHA-256 de badvpn no coincide con HEXTUNNEL_LOCK_BADVPN_SHA256\n' >&2; exit 1; }
 
 IFS=$'\t' read -r SINGBOX_URL SINGBOX_SHA < <(
   release_asset SagerNet/sing-box "v${SINGBOX_VERSION}" \

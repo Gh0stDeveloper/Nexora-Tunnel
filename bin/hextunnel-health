@@ -10,6 +10,14 @@ load_runtime_config
 load_hextunnel_secrets
 load_module_registry
 
+usage() {
+  printf 'Uso: hextunnel-health\n' >&2
+  printf 'No acepta argumentos: comprueba todos los módulos instalados.\n' >&2
+}
+
+# MEN-L5: sin argumentos; antes, cualquier argumento se ignoraba en silencio.
+(($# == 0)) || { usage; exit 64; }
+
 failures=()
 checked=0
 for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do

@@ -40,6 +40,8 @@ export DEBIAN_FRONTEND=noninteractive
 source /etc/os-release
 LOG_FILE="/var/log/hextunnel_install.log"
 : > "$LOG_FILE" 2>/dev/null || true
+# The install log can contain credentials and tokens; keep it root-only.
+chmod 600 "$LOG_FILE" 2>/dev/null || true
 
 SUPPORT_LEVEL="unsupported"
 case "$ID:$VERSION_ID" in
@@ -51,9 +53,17 @@ case "$ID:$VERSION_ID" in
   *) SUPPORT_LEVEL="unsupported" ;;
 esac
 
+if [ "$SUPPORT_LEVEL" = "unsupported" ]; then
+  echo "Este instalador solo soporta Ubuntu 20.04/22.04/24.04 y Debian 11/12."
+  echo "Detectado: ${ID} ${VERSION_ID}"
+  exit 1
+fi
+
+# Cosmetic banner tools, installed only after the OS gate passes.
 apt-get install figlet -y >> "$LOG_FILE" 2>&1
 apt install lolcat -y >> "$LOG_FILE" 2>&1
 
+clear
 echo "============================================================"
 echo "              Instalador de Script SSH Hex Auto"
 echo "        (AutoScript: SSH/Xray/Hysteria/ZiVPN/UDP Custom)"
@@ -69,12 +79,6 @@ echo "  ✔ Ubuntu 20.04           (Soporte Legado)"
 echo ""
 echo "============================================================"
 sleep 5
-
-if [ "$SUPPORT_LEVEL" = "unsupported" ]; then
-  echo "Este instalador solo soporta Ubuntu 20.04/22.04/24.04 y Debian 11/12."
-  echo "Detectado: ${ID} ${VERSION_ID}"
-  exit 1
-fi
 
 clear
 
@@ -98,7 +102,7 @@ ofus() {
 validar_key_hextunnel() {
     local keyuser prefijo resto keyraw ip_port valuekey miip resp tmpfile
     local intentos=0 max_intentos=5
-    miip="$(wget -qO- --timeout=5 ipv4.icanhazip.com)"
+    miip="$(wget -qO- --timeout=5 https://ipv4.icanhazip.com)"
     [[ -z "$miip" ]] && miip="$(hostname -I | awk '{print $1}')"
 
     while true; do
@@ -166,7 +170,7 @@ validar_key_hextunnel() {
 validar_key_hextunnel
 clear
 
-read -p "Ingresa tu Dominio/Subdominio para Xray (o presiona enter para usar la IP): " -e -i "$(curl -4 -s --max-time 2 ipv4.icanhazip.com || hostname -I | awk '{print $1}')" DOMAIN
+read -p "Ingresa tu Dominio/Subdominio para Xray (o presiona enter para usar la IP): " -e -i "$(curl -4 -s --max-time 2 https://ipv4.icanhazip.com || hostname -I | awk '{print $1}')" DOMAIN
 export DOMAIN
 echo "Por Favor Espere...."
 
@@ -183,7 +187,7 @@ if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 else
     USE_LETSENCRYPT=true
     echo "Verificando que el dominio $DOMAIN resuelva a la IP del servidor..."
-    SERVER_IP=$(curl -4 -s --max-time 2 ipv4.icanhazip.com || hostname -I | awk '{print $1}')
+    SERVER_IP=$(curl -4 -s --max-time 2 https://ipv4.icanhazip.com || hostname -I | awk '{print $1}')
     DOMAIN_IP=$(dig +short "$DOMAIN" @8.8.8.8 | tail -1)
     if [ "$DOMAIN_IP" != "$SERVER_IP" ]; then
         echo "ERROR: El dominio $DOMAIN no apunta a la IP $SERVER_IP."
@@ -204,6 +208,7 @@ fi
 
 if [ "$USE_LETSENCRYPT" = false ]; then
     echo "Generando certificado autofirmado para la IP $DOMAIN..."
+if [[ ! -s /etc/xray/xray.key || ! -s /etc/xray/xray.crt ]]; then
     openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
       -keyout /etc/xray/xray.key \
       -out /etc/xray/xray.crt \
@@ -212,6 +217,7 @@ if [ "$USE_LETSENCRYPT" = false ]; then
 else
     cp "$CERT_PATH" /etc/xray/xray.crt
     cp "$KEY_PATH" /etc/xray/xray.key
+fi
 fi
 chmod 644 /etc/xray/xray.crt
 chmod 600 /etc/xray/xray.key
@@ -262,8 +268,17 @@ UDP_PORT=":36712"
 HYST2_PORT="36713"
 UDP_CUSTOM_PORT="36717"
 ZIVPN_PORT="5667"
-_default_obfs='HexTunnel'
-_default_password='HexTunnel'
+# No published default: generate a random per-VPS obfs/password so a fresh
+# install never ships the well-known "HexTunnel" credential. The operator
+# may override both at the prompts below; the chosen values are printed
+# once in the install summary.
+if command -v openssl >/dev/null 2>&1; then
+  _default_obfs="hx-$(openssl rand -hex 8)"
+  _default_password="$(openssl rand -hex 16)"
+else
+  _default_obfs="hx-$RANDOM$RANDOM"
+  _default_password="pw-$RANDOM$RANDOM$RANDOM"
+fi
 
 if [ -t 0 ]; then
   read -e -p "Ingresa Hysteria/ZiVPN Obfuscation (obfs) [${_default_obfs}]: " -i "${_default_obfs}" _input_obfs
@@ -302,10 +317,24 @@ My_Chat_ID="${HEXTUNNEL_TELEGRAM_CHAT_ID:-}"
 My_Bot_Key="${HEXTUNNEL_TELEGRAM_BOT_TOKEN:-}"
 unset _hextunnel_source_dir
 
+# INF-C4: persist the Telegram credentials for the health checker in a
+# root-only secrets file (never embedded in the checker script itself).
+# Only written when the operator supplied both values and no secrets file
+# exists yet, so an existing file (e.g. managed by the modern framework)
+# is never clobbered.
+if [[ -n "$My_Chat_ID" && -n "$My_Bot_Key" && ! -f /etc/hextunnel/secrets.env ]]; then
+  install -d -m 700 /etc/hextunnel
+  install -m 600 /dev/null /etc/hextunnel/secrets.env
+  {
+    printf 'HEXTUNNEL_TELEGRAM_CHAT_ID=%q\n' "$My_Chat_ID"
+    printf 'HEXTUNNEL_TELEGRAM_BOT_TOKEN=%q\n' "$My_Bot_Key"
+  } > /etc/hextunnel/secrets.env
+fi
+
 function ip_address(){
   local IP="$( ip addr | egrep -o '[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}' | egrep -v "^192\.168|^172\.1[6-9]\.|^172\.2[0-9]\.|^172\.3[0-2]\.|^10\.|^127\.|^255\.|^0\." | head -n 1 )"
-  [ -z "${IP}" ] && IP="$( wget -qO- -t1 -T2 ipv4.icanhazip.com )"
-  [ -z "${IP}" ] && IP="$( wget -qO- -t1 -T2 ipinfo.io/ip )"
+  [ -z "${IP}" ] && IP="$( wget -qO- -t1 -T2 https://ipv4.icanhazip.com )"
+  [ -z "${IP}" ] && IP="$( wget -qO- -t1 -T2 https://ipinfo.io/ip )"
   [ ! -z "${IP}" ] && echo "${IP}" || echo
 } 
 IPADDR="$(ip_address)"
@@ -323,6 +352,10 @@ SSH_SERVICE="ssh"; STUNNEL_SERVICE="stunnel4"; SQUID_SERVICE="squid"; SSLH_SERVI
 mkdir -p /etc/stunnel /etc/nginx/conf.d /etc/deekayvpn /var/run/sslh /etc/xray
 echo "$DOMAIN" > /etc/deekayvpn/domain.txt
 echo "$SlipstreamDomain" > /etc/deekayvpn/slipstream_domain.txt
+# INF-M15: persist the SlowDNS nameserver so the beta finalizer can find it
+# even if the systemd unit is later replaced.
+echo "$Nameserver" > /etc/deekayvpn/slowdns_ns.txt
+chmod 600 /etc/deekayvpn/slowdns_ns.txt
 ssh-keygen -A >/dev/null 2>&1 || true
 
 command -v ss >/dev/null 2>&1 || apt-get install -y iproute2
@@ -363,6 +396,13 @@ if [[ ${#UNAVAILABLE_PACKAGES[@]} -gt 0 ]]; then
 fi
 
 SSH_CLIENT_IP="$(echo "${SSH_CONNECTION:-}" | awk '{print $1}')"
+# INF-M3: record the pre-install IPv6 state so uninstall can restore it.
+mkdir -p /etc/deekayvpn
+{
+  printf 'all=%s\n' "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 0)"
+  printf 'default=%s\n' "$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6 2>/dev/null || echo 0)"
+} > /etc/deekayvpn/ipv6-state.env
+chmod 600 /etc/deekayvpn/ipv6-state.env
 if [[ "$SSH_CLIENT_IP" == *:* ]]; then
     echo "Tu sesion SSH actual usa IPv6 ($SSH_CLIENT_IP) - se omite deshabilitar IPv6 para no cortar la conexion."
 else
@@ -385,17 +425,46 @@ echo iptables-persistent iptables-persistent/autosave_v6 boolean true | debconf-
 echo "  -> Instalando paquetes necesarios (esto tarda unos minutos)..." >&3
 DEBIAN_FRONTEND=noninteractive apt-get install -y "${AVAILABLE_PACKAGES[@]}"
 
-systemctl enable "$SSH_SERVICE" || true
-systemctl enable rsyslog || true
-systemctl restart rsyslog || true
-gem install lolcat
-apt -y --purge remove apache2 ufw firewalld
+# INF-H2: default-deny firewall. Accepts are added before the DROP policy so
+# the current SSH session is never cut, and only if every accept succeeds.
+# Ports come from this installer's own variables; the rules are added
+# idempotently (iptables -C first) so re-runs do not duplicate them.
+_hextunnel_fw_ok=1
+_hextunnel_fw_add() { iptables -C "$@" 2>/dev/null || iptables -A "$@" || _hextunnel_fw_ok=0; }
+_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000)
+_hextunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" 53)
+_hextunnel_fw_add INPUT -i lo -j ACCEPT
+_hextunnel_fw_add INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+for _fw_port in "${_hextunnel_fw_tcp_ports[@]}"; do
+  _hextunnel_fw_add INPUT -p tcp --dport "$_fw_port" -j ACCEPT
+done
+for _fw_port in "${_hextunnel_fw_udp_ports[@]}"; do
+  _hextunnel_fw_add INPUT -p udp --dport "$_fw_port" -j ACCEPT
+done
+unset _fw_port
+if [[ "$_hextunnel_fw_ok" == 1 ]]; then
+  iptables -P INPUT DROP || true
+  netfilter-persistent save >/dev/null 2>&1 || iptables-save > /etc/iptables/rules.v4 2>/dev/null || true
+  echo "Firewall con política por defecto DENY aplicado y persistido."
+else
+  echo "ADVERTENCIA: no se pudieron aplicar todas las reglas de firewall; se conserva la política anterior." >&2
+fi
+unset _hextunnel_fw_ok _hextunnel_fw_tcp_ports _hextunnel_fw_udp_ports
+unset -f _hextunnel_fw_add
+
+systemctl enable "$SSH_SERVICE" || { echo "ERROR: no se pudo habilitar SSH." >&2; exit 1; }
+systemctl enable rsyslog || echo "ADVERTENCIA: no se pudo habilitar rsyslog." >&2
+systemctl restart rsyslog || echo "ADVERTENCIA: no se pudo reiniciar rsyslog." >&2
+# INF-H2: do not purge ufw/firewalld; removing the firewall package does not
+# disable it and can destroy the operator's rules. Only apache2 (which
+# conflicts with nginx) is removed.
+apt -y --purge remove apache2
 systemctl stop nginx
 
 wget -q https://github.com/webmin/webmin/releases/download/2.111/webmin_2.111_all.deb
 dpkg --install webmin_2.111_all.deb || apt-get install -f -y
 rm -rf webmin_2.111_all.deb
-sed -i 's|ssl=1|ssl=0|g' /etc/webmin/miniserv.conf
+# INF-H9: the ssl=0 downgrade was removed; Webmin keeps TLS enabled.
 systemctl restart webmin || true
 
 cat <<'deekay77' > /etc/zorro-luffy
@@ -410,6 +479,7 @@ deekay77
 
 
 # OpenSSH
+if [[ -s /etc/ssh/sshd_config ]]; then cp -a /etc/ssh/sshd_config "/etc/ssh/sshd_config.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
 rm -f /etc/ssh/sshd_config
 cat <<'MySSHConfig' > /etc/ssh/sshd_config
 Port myPORT1
@@ -420,8 +490,8 @@ HostKey /etc/ssh/ssh_host_rsa_key
 HostKey /etc/ssh/ssh_host_ecdsa_key
 HostKey /etc/ssh/ssh_host_ed25519_key
 PermitRootLogin yes
-MaxSessions 5000
-MaxStartups 500:30:1000
+MaxSessions 10
+MaxStartups 10:30:60
 LoginGraceTime 30
 PubkeyAuthentication yes
 PasswordAuthentication yes
@@ -441,12 +511,11 @@ MySSHConfig
 sed -i "s|myPORT1|$SSH_Port1|g" /etc/ssh/sshd_config
 sed -i "s|myPORT2|$SSH_Port2|g" /etc/ssh/sshd_config
 sed -i "s|SFTP_SUBSYSTEM|$SFTP_SUBSYSTEM|g" /etc/ssh/sshd_config
-sed -i -E '/password\s+(requisite|required)\s+pam_(cracklib|pwquality)\.so.*/d' /etc/pam.d/common-password
-sed -i 's/use_authtok //g' /etc/pam.d/common-password
-sed -i '/\/bin\/false/d' /etc/shells
-sed -i '/\/usr\/sbin\/nologin/d' /etc/shells
-echo '/bin/false' >> /etc/shells; echo '/usr/sbin/nologin' >> /etc/shells
-systemctl restart "$SSH_SERVICE"
+# INF-M8: the distro PAM stack is left alone (no cracklib/pwquality or
+# use_authtok removal). Ensure the nologin shells exist, idempotently.
+grep -qx '/bin/false' /etc/shells || echo '/bin/false' >> /etc/shells
+grep -qx '/usr/sbin/nologin' /etc/shells || echo '/usr/sbin/nologin' >> /etc/shells
+systemctl restart "$SSH_SERVICE" || { echo "ERROR: no se pudo reiniciar SSH." >&2; exit 1; }
 
 # SSLH
 cd /etc/default/
@@ -455,8 +524,10 @@ RUN=yes
 DAEMON=/usr/sbin/sslh
 DAEMON_OPTS="--user sslh --listen 127.0.0.1:$MainPort --ssh 127.0.0.1:$SSH_Port1 --http 127.0.0.1:$WsPort --pidfile /var/run/sslh/sslh.pid"
 sslh
-mkdir -p /var/run/sslh; touch /var/run/sslh/sslh.pid; chmod 777 /var/run/sslh/sslh.pid
-systemctl daemon-reload; systemctl enable "$SSLH_SERVICE"; systemctl restart "$SSLH_SERVICE"
+mkdir -p /var/run/sslh; install -d -m 755 /var/run/sslh; install -o sslh -g sslh -m 640 /dev/null /var/run/sslh/sslh.pid
+systemctl daemon-reload
+systemctl enable "$SSLH_SERVICE" || { echo "ERROR: no se pudo habilitar SSLH." >&2; exit 1; }
+systemctl restart "$SSLH_SERVICE" || { echo "ERROR: no se pudo reiniciar SSLH." >&2; exit 1; }
 cd
 
 StunnelDir=$(ls /etc/default | grep stunnel | head -n1)
@@ -486,7 +557,8 @@ MyStunnelC
 
 sed -i "s|Stunnel_Port|$Stunnel_Port|g" /etc/stunnel/stunnel.conf
 sed -i "s|MainPort|$MainPort|g" /etc/stunnel/stunnel.conf
-systemctl enable "$STUNNEL_SERVICE"; systemctl restart "$STUNNEL_SERVICE"
+systemctl enable "$STUNNEL_SERVICE" || { echo "ERROR: no se pudo habilitar Stunnel." >&2; exit 1; }
+systemctl restart "$STUNNEL_SERVICE" || { echo "ERROR: no se pudo reiniciar Stunnel." >&2; exit 1; }
 
 loc=/etc/socksproxy; mkdir -p $loc; apt-get install -y nodejs
 
@@ -513,26 +585,40 @@ EOF
 
 cat <<'service' > /etc/systemd/system/ws-proxy@.service
 [Unit]
-Description=Node.js WebSocket Proxy on port %i
-After=network.target nss-lookup.target
+Description=Hex Tunnel TCP upgrade proxy on port %i
+After=network-online.target ssh.service
+Wants=network-online.target
+
 [Service]
 Type=simple
-User=root
+User=nobody
+Group=nogroup
 WorkingDirectory=/etc/socksproxy
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
-AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
-NoNewPrivileges=true
-LimitNOFILE=1048576
-Restart=always
-RestartSec=1
 ExecStart=/usr/bin/node /etc/socksproxy/proxy.js %i
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+LimitNOFILE=65536
 SyslogIdentifier=ws-proxy-%i
+
 [Install]
 WantedBy=multi-user.target
 service
 
 systemctl daemon-reload
-for port in "${WsPorts[@]}"; do systemctl enable ws-proxy@$port; systemctl restart ws-proxy@$port; done
+for port in "${WsPorts[@]}"; do
+  systemctl enable ws-proxy@$port || { echo "ERROR: no se pudo habilitar ws-proxy@$port." >&2; exit 1; }
+  systemctl restart ws-proxy@$port || { echo "ERROR: no se pudo reiniciar ws-proxy@$port." >&2; exit 1; }
+done
 
 clear
 
@@ -591,9 +677,10 @@ chmod 600 /etc/xray/vless.txt
 } > /etc/xray/server.env
 chmod 600 /etc/xray/server.env
 
+if [[ -s /etc/xray/config.json ]]; then cp -a /etc/xray/config.json "/etc/xray/config.json.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
 cat <<EOF > /etc/xray/config.json
 {
-  "log": { "access": "none", "error": "/var/log/xray/error.log", "loglevel": "error" },
+  "log": { "access": "/var/log/xray/access.log", "error": "/var/log/xray/error.log", "loglevel": "info" },
   "inbounds": [
     {
       "tag": "vless-tls-dispatcher",
@@ -825,121 +912,6 @@ systemctl disable --now haproxy 2>/dev/null || true
 systemctl enable xray
 systemctl restart xray
 
-if false; then
-mkdir -p /etc/haproxy/certs
-install -m 600 /etc/stunnel/stunnel.pem /etc/haproxy/certs/xray.pem
-cat <<EOF_HAPROXY > /etc/haproxy/haproxy.cfg
-global
-    log /dev/log local0
-    maxconn 100000
-    daemon
-
-defaults
-    log global
-    mode tcp
-    option dontlognull
-    timeout connect 5s
-    timeout client 1h
-    timeout client-fin 1h
-    timeout server 1h
-    timeout tunnel 1h
-    timeout http-request 15s
-
-frontend public_tls_443
-    bind :443 v4v6 tfo ssl crt /etc/haproxy/certs/xray.pem alpn h2,http/1.1
-    mode tcp
-    acl negotiated_h2 ssl_fc_alpn -i h2
-    acl h2_preface req.payload(0,24) -m bin 505249202a20485454502f322e300d0a0d0a534d0d0a0d0a
-    acl h1_vless_xhttp req.payload(0,500) -m reg /xhttp
-    acl h1_vless_httpupgrade req.payload(0,500) -m reg /httpupgrade
-    acl h1_vless_tcp req.payload(0,500) -m reg /vless-tcp
-    acl h1_vless_ws req.payload(0,500) -m reg /vless
-    acl clear_ssh req.payload(0,4) -m str SSH-
-
-    # Do not accept generic HTTP as soon as its method is visible. Wait until
-    # the complete VLESS path is buffered, otherwise /vless falls through to
-    # the generic SSH WebSocket proxy.
-    tcp-request inspect-delay 5s
-    tcp-request content accept if h2_preface
-    tcp-request content accept if h1_vless_xhttp
-    tcp-request content accept if h1_vless_httpupgrade
-    tcp-request content accept if h1_vless_tcp
-    tcp-request content accept if h1_vless_ws
-    tcp-request content accept if clear_ssh
-
-    use_backend h2_dispatch if negotiated_h2 h2_preface
-
-    # Specific paths must precede the shorter WebSocket path.
-    use_backend vless_xhttp_h1 if h1_vless_xhttp
-    use_backend vless_httpupgrade if h1_vless_httpupgrade
-    use_backend vless_tcp_http if h1_vless_tcp
-    use_backend vless_ws if h1_vless_ws
-
-    use_backend sslh_clear if clear_ssh
-    use_backend sslh_clear if HTTP
-
-    default_backend sslh_clear
-
-backend h2_dispatch
-    server h2_router 127.0.0.1:10444 send-proxy-v2
-
-
-frontend h2_router
-    bind 127.0.0.1:10444 accept-proxy
-    mode http
-
-    # Match specific HTTP/2 transports first.
-    use_backend vless_grpc_h2 if { path_beg /grpc-svc }
-    use_backend vless_xhttp_h2 if { path_beg /xhttp }
-    use_backend vless_httpupgrade if { path_beg /httpupgrade }
-    use_backend vless_ws if { path_beg /vless }
-    default_backend reject_h2
-
-backend vless_tcp_http
-    server xray 127.0.0.1:10007 send-proxy-v2
-
-backend vless_ws
-    mode http
-    server xray 127.0.0.1:10003 send-proxy-v2
-
-backend vless_httpupgrade
-    mode http
-    server xray 127.0.0.1:10005 send-proxy-v2
-
-backend vless_xhttp_h1
-    server xray 127.0.0.1:10004 send-proxy-v2
-
-backend vless_xhttp_h2
-    mode http
-    server xray 127.0.0.1:10004 send-proxy-v2 proto h2
-
-backend vless_grpc_h2
-    mode http
-    server xray 127.0.0.1:10006 send-proxy-v2 proto h2
-
-backend sslh_clear
-    server sslh 127.0.0.1:666
-
-backend reject_h2
-    mode http
-    http-request return status 404
-EOF_HAPROXY
-
-if ! haproxy -c -f /etc/haproxy/haproxy.cfg; then
-  echo "HAProxy configuration validation failed."
-  exit 1
-fi
-
-mkdir -p /etc/systemd/system/haproxy.service.d
-cat <<'EOF_HAPROXY_UNIT' > /etc/systemd/system/haproxy.service.d/xray-order.conf
-[Unit]
-After=xray.service network-online.target
-Wants=xray.service network-online.target
-EOF_HAPROXY_UNIT
-systemctl daemon-reload
-systemctl enable "$HAPROXY_SERVICE"
-systemctl restart "$HAPROXY_SERVICE"
-fi
 
 cat <<'EOF_H2_ROUTER' > /etc/haproxy/haproxy.cfg
 global
@@ -1058,27 +1030,44 @@ echo "0 0 * * * root /usr/local/bin/exp-check >/dev/null 2>&1" > /etc/cron.d/xra
 # USER EXPIRY CRONJOB FOR HYSTERIA
 cat <<'EOF_HYST_EXP' > /usr/local/bin/hysteria-exp
 #!/bin/bash
+set -o pipefail
+umask 077
 now=$(date +%Y-%m-%d)
-USER_DB="/etc/hysteria/users.txt"
-CONFIG="/etc/hysteria/config.json"
-changed=0
+USER_DB="/etc/hysteria1/users.txt"
+CONFIG="/etc/hysteria1/config.json"
+[ -f "$USER_DB" ] || exit 0
 
-if [ -f "$USER_DB" ]; then
-  # Read expired users into an array securely to avoid modifying the file while reading it
-  mapfile -t expired_users < <(awk -v d="$now" '$2 < d {print $1}' "$USER_DB")
-  
-  for user in "${expired_users[@]}"; do
-    # Remove from JSON config
-    jq ".inbounds[0].users |= map(select(.auth_str != \"$user\"))" "$CONFIG" > /tmp/h.json && mv /tmp/h.json "$CONFIG"
-    # Remove from TXT DB
-    sed -i "/^$user /d" "$USER_DB"
-    changed=1
-  done
-  
-  # Only restart the UDP core if an account was actually scrubbed
-  if [ "$changed" -eq 1 ]; then
-    systemctl restart hysteria-server
-  fi
+exec 9>/run/lock/hysteria-config.lock
+flock -w 30 9 || { logger -t hysteria-exp "Timed out waiting for the Hysteria config lock"; exit 1; }
+
+work_dir=$(mktemp -d /tmp/hysteria-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+
+# Expiry is the LAST field: works for the legacy 2-field (user expiry) and
+# the canonical 3-field (user secret expiry) formats.
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$USER_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+
+if [ -s "$CONFIG" ]; then
+  expired_json=$(printf '%s\n' "${expired_users[@]}" | jq -R . | jq -s .) || exit 1
+  jq --argjson expired "$expired_json" '
+    (.inbounds[0].users | select(type == "array")) |= map(select(($expired | index(.auth_str)) == null))
+  ' "$CONFIG" > "$work_dir/config.json" || exit 1
+  jq -e . "$work_dir/config.json" >/dev/null || exit 1
+  cp -p "$CONFIG" "$work_dir/config.backup" || exit 1
+  install -m 600 "$work_dir/config.json" "$CONFIG" || exit 1
+fi
+
+awk -v d="$now" '$NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+
+if [ -s "$CONFIG" ]; then
+  systemctl restart hysteria-server || {
+    [ -f "$work_dir/config.backup" ] && install -m 600 "$work_dir/config.backup" "$CONFIG"
+    systemctl restart hysteria-server || true
+    logger -t hysteria-exp "Expiry update rolled back because Hysteria failed to restart"
+    exit 1
+  }
 fi
 EOF_HYST_EXP
 
@@ -1088,13 +1077,18 @@ echo "0 0 * * * root /usr/local/bin/hysteria-exp >/dev/null 2>&1" > /etc/cron.d/
 # USER EXPIRY CRONJOB FOR HYSTERIA 2
 cat <<'EOF_HYST2_EXP' > /usr/local/bin/hysteria2-exp
 #!/bin/bash
+set -o pipefail
+umask 077
 now=$(date +%Y-%m-%d)
 user_db="/etc/hysteria2/users.txt"
-if [ -f "$user_db" ]; then
-  exec 9>/run/lock/hysteria2-config.lock
-  flock 9
-  awk -v d="$now" '$3 >= d' "$user_db" > "${user_db}.tmp" && mv "${user_db}.tmp" "$user_db"
-fi
+[ -f "$user_db" ] || exit 0
+exec 9>/run/lock/hysteria2-config.lock
+flock -w 30 9 || { logger -t hysteria2-exp "Timed out waiting for the Hysteria2 config lock"; exit 1; }
+tmp_db=$(mktemp "${user_db}.XXXXXX") || exit 1
+# Expiry is the LAST field (3-field user secret expiry).
+awk -v d="$now" '$NF >= d' "$user_db" > "$tmp_db" || { rm -f "$tmp_db"; exit 1; }
+install -m 600 "$tmp_db" "$user_db" || { rm -f "$tmp_db"; exit 1; }
+rm -f "$tmp_db"
 EOF_HYST2_EXP
 chmod 755 /usr/local/bin/hysteria2-exp
 echo "5 0 * * * root /usr/local/bin/hysteria2-exp >/dev/null 2>&1" > /etc/cron.d/hysteria2-expiry
@@ -1102,26 +1096,51 @@ echo "5 0 * * * root /usr/local/bin/hysteria2-exp >/dev/null 2>&1" > /etc/cron.d
 # USER EXPIRY CRONJOB FOR ZIVPN
 cat <<'EOF_ZIVPN_EXP' > /usr/local/bin/zivpn-exp
 #!/bin/bash
+set -o pipefail
+umask 077
 now=$(date +%Y-%m-%d)
 ZIVPN_USER_DB="/etc/zivpn/users.txt"
 ZIVPN_CONFIG="/etc/zivpn/config.json"
-changed=0
-if [ -f "$ZIVPN_USER_DB" ]; then
-  mapfile -t expired_users < <(awk -v d="$now" '$2 < d {print $1}' "$ZIVPN_USER_DB")
-  for user in "${expired_users[@]}"; do
-    jq ".auth.config |= map(select(. != \"$user\"))" "$ZIVPN_CONFIG" > /tmp/z.json && mv /tmp/z.json "$ZIVPN_CONFIG"
-    sed -i "/^$user /d" "$ZIVPN_USER_DB"
-    changed=1
-  done
-  if [ "$changed" -eq 1 ]; then
-    systemctl restart zivpn.service
-  fi
+[ -f "$ZIVPN_USER_DB" ] || exit 0
+
+exec 9>/run/lock/zivpn-config.lock
+flock -w 30 9 || { logger -t zivpn-exp "Timed out waiting for the ZiVPN config lock"; exit 1; }
+
+work_dir=$(mktemp -d /tmp/zivpn-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+
+# Expiry is the LAST field: works for the legacy 2-field (user expiry) and
+# the canonical 3-field (user secret expiry) formats.
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$ZIVPN_USER_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+
+if [ -s "$ZIVPN_CONFIG" ]; then
+  expired_json=$(printf '%s\n' "${expired_users[@]}" | jq -R . | jq -s .) || exit 1
+  jq --argjson expired "$expired_json" '
+    (.auth.config | select(type == "array")) |= map(select(($expired | index(.)) == null))
+  ' "$ZIVPN_CONFIG" > "$work_dir/config.json" || exit 1
+  jq -e . "$work_dir/config.json" >/dev/null || exit 1
+  cp -p "$ZIVPN_CONFIG" "$work_dir/config.backup" || exit 1
+  install -m 600 "$work_dir/config.json" "$ZIVPN_CONFIG" || exit 1
+fi
+
+awk -v d="$now" '$NF >= d' "$ZIVPN_USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$ZIVPN_USER_DB" || exit 1
+
+if [ -s "$ZIVPN_CONFIG" ]; then
+  systemctl restart zivpn.service || {
+    [ -f "$work_dir/config.backup" ] && install -m 600 "$work_dir/config.backup" "$ZIVPN_CONFIG"
+    systemctl restart zivpn.service || true
+    logger -t zivpn-exp "Expiry update rolled back because ZiVPN failed to restart"
+    exit 1
+  }
 fi
 EOF_ZIVPN_EXP
 chmod +x /usr/local/bin/zivpn-exp
 echo "0 0 * * * root /usr/local/bin/zivpn-exp >/dev/null 2>&1" > /etc/cron.d/zivpn-expiry
 
 # Nginx & Squid
+if [[ -s /etc/nginx/nginx.conf ]]; then cp -a /etc/nginx/nginx.conf "/etc/nginx/nginx.conf.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
 rm -rf /home/vps/public_html /etc/nginx/sites-* /etc/nginx/nginx.conf; mkdir -p /home/vps/public_html
 cat <<'myNginxC' > /etc/nginx/nginx.conf
 user www-data; worker_processes auto; pid /var/run/nginx.pid;
@@ -1132,8 +1151,9 @@ cat <<'myvpsC' > /etc/nginx/conf.d/vps.conf
 server { listen Nginx_Port; server_name 127.0.0.1 localhost; root /home/vps/public_html; location / { try_files $uri $uri/ /index.php?$args; } }
 myvpsC
 sed -i "s|Nginx_Port|$Nginx_Port|g" /etc/nginx/conf.d/vps.conf
-systemctl restart "$NGINX_SERVICE"
+systemctl restart "$NGINX_SERVICE" || { echo "ERROR: no se pudo reiniciar Nginx." >&2; exit 1; }
 
+if [[ -s /etc/squid/squid.conf ]]; then cp -a /etc/squid/squid.conf "/etc/squid/squid.conf.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
 rm -rf /etc/squid/squid.con*
 cat <<'mySquid' > /etc/squid/squid.conf
 acl server dst IP-ADDRESS/32 localhost
@@ -1142,18 +1162,27 @@ http_port Squid_Port1
 http_port Squid_Port2
 http_access allow server
 http_access deny all
-http_access allow all
+# Squid: no open access - only serves requests to this server
+# itself (localhost / its own IP). An allow-all here would turn it into an
+# open proxy for the whole internet.
 visible_hostname IP-ADDRESS
 mySquid
 sed -i "s|IP-ADDRESS|$IPADDR|g" /etc/squid/squid.conf; sed -i "s|Squid_Port1|$Squid_Port1|g" /etc/squid/squid.conf; sed -i "s|Squid_Port2|$Squid_Port2|g" /etc/squid/squid.conf
-systemctl restart "$SQUID_SERVICE"
+systemctl restart "$SQUID_SERVICE" || { echo "ERROR: no se pudo reiniciar Squid." >&2; exit 1; }
 
 # Health Checks
 mkdir -p /etc/deekayvpn/health
 cat <<'ServiceChecker' > /etc/deekayvpn/service_checker.sh
 #!/bin/bash
-MYID="MYCHATID"; KEY="MYBOTID"; URL="https://api.telegram.org/bot${KEY}/sendMessage"
-send_telegram_message() { curl -s --max-time 10 --retry 5 --retry-delay 2 --retry-max-time 10 -d "chat_id=${MYID}&text=$1&disable_web_page_preview=true&parse_mode=markdown" "${URL}" >/dev/null 2>&1; }
+# Telegram credentials come from /etc/hextunnel/secrets.env (mode 600);
+# the token is never embedded in this script.
+if [[ -r /etc/hextunnel/secrets.env ]]; then
+  # shellcheck disable=SC1091
+  source /etc/hextunnel/secrets.env
+fi
+MYID="${HEXTUNNEL_TELEGRAM_CHAT_ID:-}"; KEY="${HEXTUNNEL_TELEGRAM_BOT_TOKEN:-}"
+URL="https://api.telegram.org/bot${KEY}/sendMessage"
+send_telegram_message() { [[ -n "$KEY" && -n "$MYID" ]] || return 0; curl -s --max-time 10 --retry 5 --retry-delay 2 --retry-max-time 10 -d "chat_id=${MYID}&text=$1&disable_web_page_preview=true&parse_mode=markdown" "${URL}" >/dev/null 2>&1; }
 server_ip="IPADDRESS"; datenow=$(date +"%Y-%m-%d %T"); IPCOUNTRY=$(curl -s "https://freeipapi.com/api/json/${server_ip}" | jq -r '.countryName')
 STATE_DIR="/etc/deekayvpn/health"
 check_port() { ss -lnt | awk '{print $4}' | grep -q ":$1$"; }
@@ -1177,9 +1206,7 @@ if check_port 443 && systemctl is-active --quiet xray; then clear_fail xray; els
 if systemctl is-active --quiet hysteria-server; then clear_fail hysteria-server; else restart_after_3_fails hysteria-server hysteria-server "UDP"; fi
 ServiceChecker
 
-chmod 755 /etc/deekayvpn/service_checker.sh
-sed -i "s|MYCHATID|$My_Chat_ID|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|MYBOTID|$My_Bot_Key|g" /etc/deekayvpn/service_checker.sh
+chmod 700 /etc/deekayvpn/service_checker.sh
 sed -i "s|IPADDRESS|$IPADDR|g" /etc/deekayvpn/service_checker.sh
 sed -i "s|STUNNELPORT|$Stunnel_Port_Num|g" /etc/deekayvpn/service_checker.sh
 sed -i "s|SSLHPORT|$MainPort|g" /etc/deekayvpn/service_checker.sh
@@ -1195,32 +1222,49 @@ mkdir -p /etc/deekayvpn 2>/dev/null
 touch /etc/deekayvpn/ssh_limits.txt
 cat <<'SSHLimitChecker' > /etc/deekayvpn/ssh_limit_checker.sh
 #!/bin/bash
-DB="/etc/deekayvpn/ssh_limits.txt"
+# Enforce per-user SSH session limits (ACC-M5). Canonical store:
+# /etc/hextunnel/ssh-limits.tsv (user<TAB>max_sessions; 0 = unlimited).
+# Falls back to the legacy /etc/deekayvpn/ssh_limits.txt (user limit) until
+# the TSV exists. Excess OLDEST sessions are killed with TERM; the newest
+# session survives. Mirrors the modern limiter in modules/ssh.sh.
+DB="/etc/hextunnel/ssh-limits.tsv"
+[ -s "$DB" ] || DB="/etc/deekayvpn/ssh_limits.txt"
 [ -s "$DB" ] || exit 0
-while read -r suser slimit; do
-  [ -z "$suser" ] && continue
+exec 9>/run/lock/hextunnel-ssh-limit.lock 2>/dev/null || exit 0
+flock -n 9 || exit 0
+while IFS=$'\t ' read -r suser slimit _; do
+  [ -n "$suser" ] || continue
+  case "$suser" in \#*) continue;; esac
   [[ "$slimit" =~ ^[0-9]+$ ]] || continue
-  [ "$slimit" -le 0 ] && continue
+  [ "$slimit" -gt 0 ] || continue
   id "$suser" >/dev/null 2>&1 || continue
-  mapfile -t sessions < <(ps -u "$suser" -o pid=,etimes=,cmd= 2>/dev/null | awk '$0 ~ /sshd/ {print $1" "$2}')
+  mapfile -t sessions < <(
+    ps -eo pid=,etimes=,user=,comm=,args= \
+      | awk -v user="$suser" '$3 == user && $4 == "sshd" {print $1 " " $2}' \
+      | sort -k2,2nr
+  )
   count=${#sessions[@]}
   [ "$count" -le "$slimit" ] && continue
   excess=$((count - slimit))
-  mapfile -t sorted < <(printf '%s\n' "${sessions[@]}" | sort -k2,2n)
   for ((i=0; i<excess; i++)); do
-    pid=$(awk '{print $1}' <<< "${sorted[$i]}")
-    [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null
+    pid="${sessions[$i]%% *}"
+    [[ "$pid" =~ ^[0-9]+$ ]] && kill -TERM "$pid" 2>/dev/null || true
   done
 done < "$DB"
 SSHLimitChecker
 chmod 755 /etc/deekayvpn/ssh_limit_checker.sh
 echo "* * * * * root /bin/bash /etc/deekayvpn/ssh_limit_checker.sh >/dev/null 2>&1" > /etc/cron.d/ssh-limit-checker
-rm -f /etc/logrotate.d/rsyslog
+# INF-M4: keep the distro logrotate config (backed up once) instead of
+# deleting it, rotate more history, and drop the every-5-minutes forced run;
+# the daily config below is enough.
+if [[ -f /etc/logrotate.d/rsyslog && ! -f /etc/logrotate.d/rsyslog.hextunnel-orig ]]; then
+  cp -p /etc/logrotate.d/rsyslog /etc/logrotate.d/rsyslog.hextunnel-orig
+fi
 cat <<'logrotate' > /etc/logrotate.d/rsyslog
-/var/log/syslog /var/log/kern.log /var/log/auth.log /var/log/xray/access.log /var/log/xray/error.log { rotate 7; daily; missingok; notifempty; compress; delaycompress; sharedscripts; postrotate; /usr/lib/rsyslog/rsyslog-rotate; endscript; }
+/var/log/syslog /var/log/kern.log /var/log/auth.log /var/log/xray/access.log /var/log/xray/error.log { rotate 14; daily; missingok; notifempty; compress; delaycompress; sharedscripts; postrotate; /usr/lib/rsyslog/rsyslog-rotate; endscript; }
 logrotate
 chown root:root /var/log; chmod 755 /var/log; chown syslog:adm /var/log/syslog; chmod 640 /var/log/syslog
-echo "*/5 * * * * root /usr/sbin/logrotate -v -f /etc/logrotate.d/rsyslog >/dev/null 2>&1" > /etc/cron.d/logrotate
+rm -f /etc/cron.d/logrotate
 echo "0 3 * * * root sync; echo 3 > /proc/sys/vm/drop_caches" > /etc/cron.d/drop-cache
 
 # ==========================================
@@ -1264,7 +1308,8 @@ root hard nofile 1048576
 LIMITS
 
 # SLOWDNS
-rm -rf /etc/slowdns
+# INF-H3: never wipe /etc/slowdns on re-install; the keypair is the clients'
+# identity. Only generate a keypair when one is missing.
 install -d -m 700 /etc/slowdns
 wget -q -O /etc/slowdns/sldns-server "https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/sldns-server"
 chmod 755 /etc/slowdns/sldns-server
@@ -1273,13 +1318,15 @@ if [[ -n "${HEXTUNNEL_SLOWDNS_SHA256:-}" ]]; then
 else
   echo "ADVERTENCIA: SlowDNS heredado se descargó sin checksum configurado."
 fi
-if /etc/slowdns/sldns-server -gen-key -privkey-file /etc/slowdns/server.key /etc/slowdns/server.pub >/dev/null 2>&1; then
-  :
-elif /etc/slowdns/sldns-server --gen-key --privkey-file /etc/slowdns/server.key --pubkey-file /etc/slowdns/server.pub >/dev/null 2>&1; then
-  :
-else
-  echo "ERROR: SlowDNS no pudo generar un par de claves único." >&2
-  exit 1
+if [[ ! -s /etc/slowdns/server.key || ! -s /etc/slowdns/server.pub ]]; then
+  if /etc/slowdns/sldns-server -gen-key -privkey-file /etc/slowdns/server.key /etc/slowdns/server.pub >/dev/null 2>&1; then
+    :
+  elif /etc/slowdns/sldns-server --gen-key --privkey-file /etc/slowdns/server.key --pubkey-file /etc/slowdns/server.pub >/dev/null 2>&1; then
+    :
+  else
+    echo "ERROR: SlowDNS no pudo generar un par de claves único." >&2
+    exit 1
+  fi
 fi
 chmod 600 /etc/slowdns/server.key
 chmod 644 /etc/slowdns/server.pub
@@ -1293,14 +1340,17 @@ fi
 cat > /etc/systemd/system/server-sldns.service << END
 [Unit]
 Description=Server SlowDNS
-After=network.target
+After=network.target ssh.service
+Wants=ssh.service
 [Service]
 ExecStart=/etc/slowdns/sldns-server -udp $SlowDNS_Listen -privkey-file /etc/slowdns/server.key $Nameserver 127.0.0.1:$SSH_Port2
 Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 END
-systemctl daemon-reload; systemctl enable server-sldns; systemctl restart server-sldns
+systemctl daemon-reload
+systemctl enable server-sldns || { echo "ERROR: no se pudo habilitar SlowDNS." >&2; exit 1; }
+systemctl restart server-sldns || { echo "ERROR: no se pudo reiniciar SlowDNS." >&2; exit 1; }
 
 # === SLIPSTREAM (segundo túnel DNS) + DANTE SOCKS + DNSDIST (multiplexor en :53) — OPCIONAL ===
 if [ "$InstallSlipstream" = "y" ]; then
@@ -1308,7 +1358,7 @@ if [ "$InstallSlipstream" = "y" ]; then
 # Dante SOCKS: backend genérico al que Slipstream reenvía el tráfico ya desencriptado
 command -v danted >/dev/null 2>&1 || apt-get install -y dante-server
 EXT_IP="$(ip -4 addr show scope global 2>/dev/null | awk '/inet/{print $2}' | cut -d/ -f1 | head -1)"
-[ -z "$EXT_IP" ] && EXT_IP="$(curl -s --max-time 5 ifconfig.me 2>/dev/null)"
+[ -z "$EXT_IP" ] && EXT_IP="$(curl -s --max-time 5 https://ifconfig.me 2>/dev/null)"
 cat > /etc/danted.conf <<DANTE_EOF
 logoutput: syslog
 
@@ -1329,28 +1379,35 @@ socks pass {
     log: connect disconnect error
 }
 DANTE_EOF
-systemctl restart danted; systemctl enable danted >/dev/null 2>&1
+systemctl restart danted || { echo "ERROR: no se pudo reiniciar Dante." >&2; exit 1; }
+systemctl enable danted >/dev/null 2>&1 || { echo "ERROR: no se pudo habilitar Dante." >&2; exit 1; }
 
-# Rust (necesario para compilar slipstream-server)
+# Rust (necesario para compilar slipstream-server). No se instala Rust
+# automáticamente: el instalador Rust heredado ejecutaba código remoto
+# mutable. Instala Rust con el módulo mantenido o con rustup oficial y
+# vuelve a ejecutar este instalador.
 if ! command -v cargo &>/dev/null; then
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y >/dev/null 2>&1
-  source "$HOME/.cargo/env"
-else
-  source "$HOME/.cargo/env" 2>/dev/null || true
+  echo "ERROR: cargo no está instalado. Instala Rust (rustup oficial o el módulo mantenido) y vuelve a intentarlo." >&2
+  exit 1
 fi
+source "$HOME/.cargo/env" 2>/dev/null || true
 
 # Clonar y compilar slipstream-server (commit fijado)
 if [ -d "$SlipstreamInstallDir/.git" ]; then
-  cd "$SlipstreamInstallDir"
+  cd "$SlipstreamInstallDir" || exit 1
 else
   rm -rf "$SlipstreamInstallDir"
-  git clone --quiet https://github.com/Mygod/slipstream-rust.git "$SlipstreamInstallDir"
-  cd "$SlipstreamInstallDir"
+  git clone --quiet https://github.com/Mygod/slipstream-rust.git "$SlipstreamInstallDir" || { echo "ERROR: no se pudo clonar slipstream-rust." >&2; exit 1; }
+  cd "$SlipstreamInstallDir" || exit 1
 fi
-git fetch --quiet origin
-git checkout --quiet "$SlipstreamPinnedCommit"
-git submodule update --init --recursive --quiet
-cargo build --release -p slipstream-server --quiet 2>&1
+git fetch --quiet origin || { echo "ERROR: no se pudo actualizar slipstream-rust." >&2; exit 1; }
+git checkout --quiet "$SlipstreamPinnedCommit" || { echo "ERROR: no se pudo fijar slipstream-rust en $SlipstreamPinnedCommit." >&2; exit 1; }
+if [[ "$(git rev-parse HEAD)" != "$SlipstreamPinnedCommit" ]]; then
+  echo "ERROR: slipstream-rust no quedó en el commit fijado $SlipstreamPinnedCommit." >&2
+  exit 1
+fi
+git submodule update --init --recursive --quiet || { echo "ERROR: no se pudieron actualizar los submódulos de slipstream-rust." >&2; exit 1; }
+cargo build --release -p slipstream-server --quiet 2>&1 || { echo "ERROR: falló la compilación de slipstream-server." >&2; exit 1; }
 cd /root
 
 # Servicio systemd de Slipstream, reenviando a Dante SOCKS en vez de SSH directo
@@ -1358,6 +1415,7 @@ cat > /etc/systemd/system/slipstream.service <<SLIPSTREAM_EOF
 [Unit]
 Description=Slipstream DNS Tunnel Server
 After=network.target danted.service
+Wants=danted.service
 
 [Service]
 Type=simple
@@ -1376,7 +1434,9 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 SLIPSTREAM_EOF
-systemctl daemon-reload; systemctl enable slipstream >/dev/null 2>&1; systemctl restart slipstream
+systemctl daemon-reload
+systemctl enable slipstream >/dev/null 2>&1 || { echo "ERROR: no se pudo habilitar SlipStream." >&2; exit 1; }
+systemctl restart slipstream || { echo "ERROR: no se pudo reiniciar SlipStream." >&2; exit 1; }
 
 # dnsdist: multiplexor público en :53, reenvía por dominio hacia SlowDNS y Slipstream
 command -v dnsdist >/dev/null 2>&1 || apt-get install -y dnsdist
@@ -1395,7 +1455,9 @@ setPoolServers("slipstream_pool", {getServer(1)})
 
 addAction(AllRule(), DropAction())
 DNSDIST_EOF
-systemctl daemon-reload; systemctl enable dnsdist >/dev/null 2>&1; systemctl restart dnsdist
+systemctl daemon-reload
+systemctl enable dnsdist >/dev/null 2>&1 || { echo "ERROR: no se pudo habilitar dnsdist." >&2; exit 1; }
+systemctl restart dnsdist || { echo "ERROR: no se pudo reiniciar dnsdist." >&2; exit 1; }
 
 fi
 # === FIN BLOQUE SLIPSTREAM OPCIONAL ===
@@ -1419,14 +1481,27 @@ dpkg -i /tmp/sing-box.deb
 apt-mark hold sing-box
 rm -f /tmp/sing-box.deb
 
-mkdir -p /etc/hysteria
+mkdir -p /etc/hysteria1
+# ACC-H4: one-time migration from the legacy /etc/hysteria/ directory.
+# Moves users, config and certificates to /etc/hysteria1/ (if not already
+# there) and moves the old directory aside so nothing references it twice.
+if [[ -d /etc/hysteria && ! -e /etc/hysteria1/.migrated-from-legacy ]]; then
+  for _hyst_file in users.txt config.json hysteria.crt hysteria.key; do
+    if [[ -f "/etc/hysteria/$_hyst_file" && ! -f "/etc/hysteria1/$_hyst_file" ]]; then
+      cp -p "/etc/hysteria/$_hyst_file" "/etc/hysteria1/$_hyst_file"
+    fi
+  done
+  unset _hyst_file
+  mv /etc/hysteria /etc/hysteria.hextunnel-legacy 2>/dev/null || true
+  touch /etc/hysteria1/.migrated-from-legacy
+fi
 HYST_PORT="${UDP_PORT##*:}"
 
 # Reuse the per-server Xray certificate instead of a shared embedded key.
 # Copies avoid permission changes propagating through symbolic links.
-install -m 0644 /etc/xray/xray.crt /etc/hysteria/hysteria.crt
-install -m 0600 /etc/xray/xray.key /etc/hysteria/hysteria.key
-cat > /etc/hysteria/config.json <<EOF
+install -m 0644 /etc/xray/xray.crt /etc/hysteria1/hysteria.crt
+install -m 0600 /etc/xray/xray.key /etc/hysteria1/hysteria.key
+cat > /etc/hysteria1/config.json <<EOF
 {
   "log": { "level": "fatal" },
   "inbounds": [
@@ -1438,7 +1513,7 @@ cat > /etc/hysteria/config.json <<EOF
       "up_mbps": 100, "down_mbps": 100,
       "obfs": "$OBFS",
       "users": [ { "auth_str": "$PASSWORD" } ],
-      "tls": { "enabled": true, "certificate_path": "/etc/hysteria/hysteria.crt", "key_path": "/etc/hysteria/hysteria.key" }
+      "tls": { "enabled": true, "certificate_path": "/etc/hysteria1/hysteria.crt", "key_path": "/etc/hysteria1/hysteria.key" }
     }
   ],
   "outbounds": [
@@ -1466,9 +1541,12 @@ cat > /etc/hysteria/config.json <<EOF
 }
 EOF
 
-chmod 600 /etc/hysteria/config.json /etc/hysteria/hysteria.key
-chmod 644 /etc/hysteria/hysteria.crt
-echo "$PASSWORD $(date -d "+365 days" +"%Y-%m-%d")" > /etc/hysteria/users.txt
+chmod 600 /etc/hysteria1/config.json /etc/hysteria1/hysteria.key
+chmod 644 /etc/hysteria1/hysteria.crt
+# Canonical 3-field format: user secret expiry (for Hysteria v1 the user
+# and the secret are both the auth string).
+echo "$PASSWORD $PASSWORD $(date -d "+365 days" +"%Y-%m-%d")" > /etc/hysteria1/users.txt
+chmod 600 /etc/hysteria1/users.txt
 
 cat > /etc/systemd/system/hysteria-server.service <<EOF
 [Unit]
@@ -1476,13 +1554,15 @@ Description=Sing-Box Hysteria v1 Core
 After=network.target
 [Service]
 User=root
-ExecStart=/usr/bin/sing-box run -c /etc/hysteria/config.json
+ExecStart=/usr/bin/sing-box run -c /etc/hysteria1/config.json
 Restart=on-failure
 LimitNOFILE=1048576
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl daemon-reload; systemctl enable hysteria-server.service; systemctl start hysteria-server.service
+systemctl daemon-reload
+systemctl enable hysteria-server.service || { echo "ERROR: no se pudo habilitar Hysteria v1." >&2; exit 1; }
+systemctl start hysteria-server.service || { echo "ERROR: no se pudo iniciar Hysteria v1." >&2; exit 1; }
 
 # NAT & Iptables Configuration
 IFACE="$(ip -4 route ls|grep default|grep -Po '(?<=dev )(\S+)'|head -1)"
@@ -1500,7 +1580,9 @@ RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl daemon-reload; systemctl enable hysteria-nat.service; systemctl start hysteria-nat.service
+systemctl daemon-reload
+systemctl enable hysteria-nat.service || { echo "ERROR: no se pudo habilitar Hysteria NAT." >&2; exit 1; }
+systemctl start hysteria-nat.service || { echo "ERROR: no se pudo iniciar Hysteria NAT." >&2; exit 1; }
 
 # === HYSTERIA 2 (official core, separate from Hysteria v1) ===
 HYSTERIA2_VER="app/v2.9.3"
@@ -1603,7 +1685,7 @@ ln -fs /usr/share/zoneinfo/MyTimeZone /etc/localtime
 export DEBIAN_FRONTEND=noninteractive
 echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
 echo "nameserver DNS1" > /etc/resolv.conf; echo "nameserver DNS2" >> /etc/resolv.conf
-mkdir -p /var/run/sslh; touch /var/run/sslh/sslh.pid; chmod 777 /var/run/sslh/sslh.pid
+mkdir -p /var/run/sslh; install -d -m 755 /var/run/sslh; install -o sslh -g sslh -m 640 /dev/null /var/run/sslh/sslh.pid
 iptables -C INPUT -p udp --dport 53 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 53 -j ACCEPT
 
 # Keep Hysteria 2 out of the broad Hysteria 1 DNAT range.
@@ -1683,9 +1765,10 @@ echo "Instalando ZiVPN..."
 mkdir -p /etc/zivpn
 wget -q -O /usr/local/bin/zivpn "https://github.com/zahidbd2/udp-zivpn/releases/download/udp-zivpn_1.4.9/udp-zivpn-linux-amd64" || true
 chmod +x /usr/local/bin/zivpn 2>/dev/null || true
-cp /etc/hysteria/hysteria.crt /etc/zivpn/zivpn.crt 2>/dev/null || true
-cp /etc/hysteria/hysteria.key /etc/zivpn/zivpn.key 2>/dev/null || true
-chmod 644 /etc/zivpn/zivpn.crt /etc/zivpn/zivpn.key 2>/dev/null || true
+cp /etc/hysteria1/hysteria.crt /etc/zivpn/zivpn.crt 2>/dev/null || true
+cp /etc/hysteria1/hysteria.key /etc/zivpn/zivpn.key 2>/dev/null || true
+chmod 644 /etc/zivpn/zivpn.crt 2>/dev/null || true
+chmod 600 /etc/zivpn/zivpn.key 2>/dev/null || true
 
 cat > /etc/zivpn/config.json <<EOF
 {
@@ -1701,6 +1784,7 @@ cat > /etc/zivpn/config.json <<EOF
 EOF
 chmod 644 /etc/zivpn/config.json
 echo "$PASSWORD $(date -d "+365 days" +"%Y-%m-%d")" > /etc/zivpn/users.txt
+chmod 600 /etc/zivpn/users.txt 2>/dev/null || true
 
 cat > /etc/systemd/system/zivpn.service <<EOF
 [Unit]
@@ -1773,11 +1857,11 @@ WHITE='\033[1;37m'
 NC='\033[0m' # No Color
 BOLD='\033[1m'
 
-DOMAIN=$(cat /etc/deekayvpn/domain.txt 2>/dev/null || curl -4 -s --max-time 2 ipv4.icanhazip.com)
+DOMAIN=$(cat /etc/deekayvpn/domain.txt 2>/dev/null || curl -4 -s --max-time 2 https://ipv4.icanhazip.com)
 SLIPSTREAM_DOMAIN=$(cat /etc/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "No configurado")
 
-HYST_CONFIG="/etc/hysteria/config.json"
-HYST_USER_DB="/etc/hysteria/users.txt"
+HYST_CONFIG="/etc/hysteria1/config.json"
+HYST_USER_DB="/etc/hysteria1/users.txt"
 touch "$HYST_USER_DB" 2>/dev/null || true
 
 HYST2_CONFIG="/etc/hysteria2/config.json"
@@ -1791,9 +1875,120 @@ mkdir -p /etc/deekayvpn 2>/dev/null || true
 touch "$SSH_LIMIT_DB" 2>/dev/null || true
 
 # --- Utility Functions ---
-server_ip() { curl -4 -s --max-time 2 ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}'; }
+# --- Panel helpers (Worker A: auditoria Porno-OS) ---
+valid_username() { [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_.-]{2,31}$ ]]; }
+valid_days() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 > 0 )); }
+valid_domain() { [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && [[ "$1" != *..* ]]; }
+SSH_LIMIT_TSV="/etc/hextunnel/ssh-limits.tsv"
+SSH_REGISTRY="/etc/deekayvpn/ssh_accounts.txt"
+is_protected_user() {
+  local u="$1"
+  [[ "$u" == "root" || "$u" == "ubuntu" ]] && return 0
+  [[ -n "${SUDO_USER:-}" && "$u" == "$SUDO_USER" ]] && return 0
+  [[ -n "${USER:-}" && "$u" == "$USER" ]] && return 0
+  [[ "$u" == "$(whoami 2>/dev/null)" ]] && return 0
+  return 1
+}
+ssh_limit_get() {
+  local u="$1" v=""
+  if [[ -f "$SSH_LIMIT_TSV" ]]; then
+    v=$(awk -F'\t' -v u="$u" '$1==u{print $2; exit}' "$SSH_LIMIT_TSV" 2>/dev/null || true)
+  fi
+  if [[ -z "$v" && -f "$SSH_LIMIT_DB" ]]; then
+    v=$(awk -v u="$u" '$1==u{print $2; exit}' "$SSH_LIMIT_DB" 2>/dev/null || true)
+  fi
+  printf '%s' "$v"
+}
+ssh_limit_set() {
+  local u="$1" limit="$2" tmp=""
+  if ! [[ "$limit" =~ ^[0-9]+$ ]] || (( limit <= 0 )); then ssh_limit_del "$u"; return 0; fi
+  mkdir -p /etc/hextunnel /etc/deekayvpn 2>/dev/null || true
+  tmp=$(mktemp /tmp/ssh-limits.XXXXXX) || return 1
+  if [[ -f "$SSH_LIMIT_TSV" ]]; then
+    awk -F'\t' -v u="$u" '$1!=u' "$SSH_LIMIT_TSV" > "$tmp" 2>/dev/null || true
+  else
+    : > "$tmp"
+  fi
+  printf '%s\t%s\n' "$u" "$limit" >> "$tmp"
+  mv "$tmp" "$SSH_LIMIT_TSV" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  chmod 600 "$SSH_LIMIT_TSV" 2>/dev/null || true
+  tmp=$(mktemp /tmp/ssh_limits.XXXXXX) || return 1
+  if [[ -f "$SSH_LIMIT_DB" ]]; then
+    awk -v u="$u" '$1!=u' "$SSH_LIMIT_DB" > "$tmp" 2>/dev/null || true
+  else
+    : > "$tmp"
+  fi
+  printf '%s %s\n' "$u" "$limit" >> "$tmp"
+  mv "$tmp" "$SSH_LIMIT_DB" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  chmod 600 "$SSH_LIMIT_DB" 2>/dev/null || true
+  return 0
+}
+ssh_limit_del() {
+  local u="$1" tmp=""
+  if [[ -f "$SSH_LIMIT_TSV" ]]; then
+    tmp=$(mktemp /tmp/ssh-limits.XXXXXX) || return 1
+    awk -F'\t' -v u="$u" '$1!=u' "$SSH_LIMIT_TSV" > "$tmp" 2>/dev/null || true
+    mv "$tmp" "$SSH_LIMIT_TSV" 2>/dev/null || rm -f "$tmp"
+  fi
+  if [[ -f "$SSH_LIMIT_DB" ]]; then
+    tmp=$(mktemp /tmp/ssh_limits.XXXXXX) || return 1
+    awk -v u="$u" '$1!=u' "$SSH_LIMIT_DB" > "$tmp" 2>/dev/null || true
+    mv "$tmp" "$SSH_LIMIT_DB" 2>/dev/null || rm -f "$tmp"
+  fi
+  return 0
+}
+ssh_registry_add() {
+  local u="$1"
+  mkdir -p /etc/deekayvpn 2>/dev/null || true
+  touch "$SSH_REGISTRY" 2>/dev/null || return 1
+  chmod 600 "$SSH_REGISTRY" 2>/dev/null || true
+  grep -qxF -- "$u" "$SSH_REGISTRY" 2>/dev/null || printf '%s\n' "$u" >> "$SSH_REGISTRY"
+  return 0
+}
+ssh_registry_del() {
+  local u="$1" tmp=""
+  [[ -f "$SSH_REGISTRY" ]] || return 0
+  tmp=$(mktemp /tmp/ssh_accounts.XXXXXX) || return 1
+  grep -vxF -- "$u" "$SSH_REGISTRY" > "$tmp" 2>/dev/null || true
+  mv "$tmp" "$SSH_REGISTRY" 2>/dev/null || rm -f "$tmp"
+  chmod 600 "$SSH_REGISTRY" 2>/dev/null || true
+  return 0
+}
+ssh_count_online() {
+  ps -eo args= 2>/dev/null | awk -v u="$1" '{ line=$0; sub(/^[[:space:]]+/, "", line); if (index(line, "sshd: " u "@") == 1) n++ } END { print n+0 }'
+}
+migrate_legacy_dbs() {
+  local marker="/etc/deekayvpn/.db3_migrated" db tmp malformed
+  [[ -f "$marker" ]] && return 0
+  for db in "$HYST_USER_DB" "$ZIVPN_USER_DB"; do
+    [[ -f "$db" ]] || continue
+    tmp=$(mktemp /tmp/db3mig.XXXXXX) || continue
+    malformed=$(awk 'NF!=2 && NF!=3{c++} END{print c+0}' "$db" 2>/dev/null || echo 0)
+    awk 'NF==2{print $1, $1, $2; next} {print}' "$db" > "$tmp" 2>/dev/null
+    if [[ "$malformed" != "0" ]]; then
+      echo -e "${YELLOW}Advertencia: $db tiene $malformed línea(s) con formato inválido; se dejaron tal cual.${NC}"
+    fi
+    mv "$tmp" "$db" 2>/dev/null || rm -f "$tmp"
+    chmod 600 "$db" 2>/dev/null || true
+  done
+  if [[ -f /etc/hysteria/users.txt && -s /etc/hysteria/users.txt ]]; then
+    touch "$HYST_USER_DB" 2>/dev/null || true
+    while read -r f1 f2 f3; do
+      [[ -z "$f1" ]] && continue
+      if [[ -n "$f3" ]]; then
+        awk -v u="$f1" '$1==u{found=1} END{exit !found}' "$HYST_USER_DB" 2>/dev/null || printf '%s %s %s\n' "$f1" "$f2" "$f3" >> "$HYST_USER_DB"
+      elif [[ -n "$f2" ]]; then
+        awk -v u="$f1" '$1==u{found=1} END{exit !found}' "$HYST_USER_DB" 2>/dev/null || printf '%s %s %s\n' "$f1" "$f1" "$f2" >> "$HYST_USER_DB"
+      fi
+    done < /etc/hysteria/users.txt
+    chmod 600 "$HYST_USER_DB" 2>/dev/null || true
+  fi
+  touch "$marker" 2>/dev/null || true
+  return 0
+}
+migrate_legacy_dbs
+server_ip() { curl -4 -s --max-time 2 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}'; }
 cpu_count() { nproc 2>/dev/null || echo "1"; }
-mem_stats() { free -h 2>/dev/null | awk '/Mem:/ {print $2 "|" $7 "|" $3}'; }
 ram_percent() { free 2>/dev/null | awk '/Mem:/ { if ($2>0) printf "%.1f%%", ($3/$2)*100; else print "0.0%" }'; }
 cpu_percent() { top -bn1 2>/dev/null | awk -F',' '/Cpu\(s\)/ { gsub("%us","",$1); gsub(" ","",$1); split($1,a,":"); if (a[2] == "") print "0.0%"; else printf "%.1f%%", a[2]+0 }'; }
 buffer_mem() { free -m 2>/dev/null | awk '/Mem:/ {print $6 "M"}'; }
@@ -1809,199 +2004,187 @@ pause_return() { echo; read -rp "Presiona ENTER para volver... " _; }
 
 # --- ZIVPN MANAGEMENT FUNCTIONS ---
 add_zivpn() {
-    clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "                 ${BOLD}CREAR USUARIO ZIVPN${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    read -rp " Ingresa Contraseña: " new_pass
-    
-    if grep -qw "^$new_pass" "$ZIVPN_USER_DB" 2>/dev/null; then
-        echo -e "\n${RED}Error: Contraseña ya existe!${NC}"
-        pause_return; return
-    fi
-    read -rp " Validez (Dias): " days
-    if ! [[ "$days" =~ ^[0-9]+$ ]]; then echo -e "${RED}Numero Invalido.${NC}"; pause_return; return; fi
-    exp_date=$(date -d "+${days} days" +"%Y-%m-%d")
-    
-    jq ".auth.config += [\"$new_pass\"]" "$ZIVPN_CONFIG" > /tmp/z.json && mv /tmp/z.json "$ZIVPN_CONFIG"
-    echo "$new_pass $exp_date" >> "$ZIVPN_USER_DB"
-    systemctl restart zivpn.service
-    
-    OBFS_VAL=$(jq -r '.obfs' "$ZIVPN_CONFIG" 2>/dev/null || echo "hu\`\`hqb\`c")
-    
-    echo -e "\n${GREEN}✔ Usuario creado exitosamente!${NC}"
-    echo -e "${CYAN}--------------------------------------------------------------${NC}"
-    echo -e " ${BOLD}IP:${NC}          ${YELLOW}$(server_ip)${NC}"
-    echo -e " ${BOLD}Dominio:${NC}      ${YELLOW}${DOMAIN:-$(server_ip)}${NC}"
-    echo -e " ${BOLD}Puerto De Rango:${NC}  ${YELLOW}6000-19999${NC}"
-    echo -e " ${BOLD}Usuario (Contraseña):${NC} ${YELLOW}${new_pass}${NC}"
-    echo -e " ${BOLD}Fecha de Expiración:${NC} ${YELLOW}${exp_date}${NC}"
-    echo -e "${CYAN}--------------------------------------------------------------${NC}"
-    pause_return
+  local new_pass days exp_date _ztmp
+  echo -e "\n${YELLOW}AGREGAR USUARIO ZIVPN${NC}"
+  read -rp " Ingresa Contraseña: " new_pass
+  if [[ -z "$new_pass" ]]; then echo -e "${RED}Error: La contraseña no puede estar vacía.${NC}"; pause_return; return; fi
+  if (( ${#new_pass} < 4 || ${#new_pass} > 64 )); then echo -e "${RED}Error: La contraseña debe tener entre 4 y 64 caracteres.${NC}"; pause_return; return; fi
+  if [[ "$new_pass" =~ [[:space:]] ]]; then echo -e "${RED}Error: La contraseña no puede contener espacios.${NC}"; pause_return; return; fi
+  if awk -v p="$new_pass" '$1 == p {found=1} END {exit !found}' "$ZIVPN_USER_DB" 2>/dev/null; then
+    echo -e "\n${RED}Error: Contraseña ya existe!${NC}"
+    pause_return; return
+  fi
+  read -rp " Validez (Dias): " days
+  if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
+  _ztmp=$(mktemp /tmp/zivpn-add.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if jq --arg p "$new_pass" '.auth.config += [$p]' "$ZIVPN_CONFIG" > "$_ztmp" 2>/dev/null; then
+    mv "$_ztmp" "$ZIVPN_CONFIG"
+    echo "$new_pass $new_pass $exp_date" >> "$ZIVPN_USER_DB"
+    chmod 600 "$ZIVPN_USER_DB" 2>/dev/null || true
+    systemctl restart zivpn.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar zivpn.${NC}"
+    echo -e "\n${GREEN}✔ Usuario ZiVPN agregado. Expira: $exp_date${NC}"
+  else
+    rm -f "$_ztmp"
+    echo -e "${RED}Error: no se pudo actualizar la configuración de ZiVPN.${NC}"
+  fi
+  pause_return
 }
 
 del_zivpn() {
-    clear
-    echo -e "${RED}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "                 ${BOLD}ELIMINAR USUARIO ZIVPN${NC}"
-    echo -e "${RED}══════════════════════════════════════════════════════════════${NC}"
-    if [ ! -s "$ZIVPN_USER_DB" ]; then echo -e "No Hay Usuarios."; pause_return; return; fi
-    cat -n "$ZIVPN_USER_DB" | awk '{print " ["$1"] User: "$2" | Exp: "$3}'
-    echo ""
-    read -rp " Ingrese el número de ID del usuario a eliminar: " del_id
-    if ! [[ "$del_id" =~ ^[0-9]+$ ]]; then echo -e "${RED}ID inválido.${NC}"; pause_return; return; fi
-
-    del_pass=$(sed -n "${del_id}p" "$ZIVPN_USER_DB" | awk '{print $1}')
-    if [ -z "$del_pass" ]; then echo -e "${RED}ID no encontrado.${NC}"; pause_return; return; fi
-    jq ".auth.config |= map(select(. != \"$del_pass\"))" "$ZIVPN_CONFIG" > /tmp/z.json && mv /tmp/z.json "$ZIVPN_CONFIG"
-    sed -i "${del_id}d" "$ZIVPN_USER_DB"
-    systemctl restart zivpn.service
-    echo -e "\n${GREEN}✔ Usuario '$del_pass' eliminado exitosamente!${NC}"
-    pause_return
+  local del_id del_pass total _ztmp _dtmp
+  [[ -s "$ZIVPN_USER_DB" ]] || { echo -e "${RED}No hay usuarios ZiVPN.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Contraseña: " $1 " | Exp: " $3}' "$ZIVPN_USER_DB"
+  read -rp " ID a eliminar: " del_id
+  [[ "$del_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$ZIVPN_USER_DB")
+  (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  del_pass=$(awk -v id="$del_id" 'NR==id{print $1}' "$ZIVPN_USER_DB")
+  _ztmp=$(mktemp /tmp/zivpn-del.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if jq --arg p "$del_pass" '.auth.config |= map(select(. != $p))' "$ZIVPN_CONFIG" > "$_ztmp" 2>/dev/null; then
+    mv "$_ztmp" "$ZIVPN_CONFIG"
+    _dtmp=$(mktemp /tmp/zivpn-del.XXXXXX.txt) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+    awk -v id="$del_id" 'NR != id' "$ZIVPN_USER_DB" > "$_dtmp" && mv "$_dtmp" "$ZIVPN_USER_DB"
+    chmod 600 "$ZIVPN_USER_DB" 2>/dev/null || true
+    systemctl restart zivpn.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar zivpn.${NC}"
+    echo -e "${GREEN}✔ Usuario ZiVPN eliminado.${NC}"
+  else
+    rm -f "$_ztmp"
+    echo -e "${RED}Error: no se pudo actualizar la configuración de ZiVPN.${NC}"
+  fi
+  pause_return
 }
 
 extend_zivpn() {
-    clear
-      echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-      echo -e "                 ${BOLD}EXTENDER USUARIO ZIVPN${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    if [ ! -s "$ZIVPN_USER_DB" ]; then echo -e "Usuarios No Encontrados."; pause_return; return; fi
-
-    cat -n "$ZIVPN_USER_DB" | awk '{print " ["$1"] User: "$2" | Exp: "$3}'
-    echo ""
-    read -rp " Ingrese el número de ID del usuario a extender: " ext_id
-    if ! [[ "$ext_id" =~ ^[0-9]+$ ]]; then echo -e "${RED}Número de ID inválido.${NC}"; pause_return; return; fi
-    
-    ext_pass=$(sed -n "${ext_id}p" "$ZIVPN_USER_DB" | awk '{print $1}')
-    current_exp=$(sed -n "${ext_id}p" "$ZIVPN_USER_DB" | awk '{print $2}')
-    if [ -z "$ext_pass" ]; then echo -e "${RED}ID No Encontrado.${NC}"; pause_return; return; fi
-  
-    read -rp " Agregar Validez (Dias): " days
-    if ! [[ "$days" =~ ^[0-9]+$ ]]; then echo -e "${RED}Numero Invalido.${NC}"; pause_return; return; fi
-    
-    new_exp=$(date -d "$current_exp + $days days" +"%Y-%m-%d")
-    sed -i "${ext_id}s/.*/$ext_pass $new_exp/" "$ZIVPN_USER_DB"
-    
-    echo -e "\n${GREEN}✔ Usuario '$ext_pass' Extendido Exitosamente!${NC}\n New Expiry: ${YELLOW}$new_exp${NC}"
-    pause_return
+  local ext_id ext_pass ext_days current_exp base new_exp total _dtmp
+  [[ -s "$ZIVPN_USER_DB" ]] || { echo -e "${RED}No hay usuarios ZiVPN.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Contraseña: " $1 " | Exp: " $3}' "$ZIVPN_USER_DB"
+  read -rp " ID a extender: " ext_id
+  [[ "$ext_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$ZIVPN_USER_DB")
+  (( ext_id >= 1 && ext_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  ext_pass=$(awk -v id="$ext_id" 'NR==id{print $1}' "$ZIVPN_USER_DB")
+  current_exp=$(awk -v id="$ext_id" 'NR==id{print $3}' "$ZIVPN_USER_DB")
+  read -rp " Días a Agregar: " ext_days
+  if ! valid_days "$ext_days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  base="$(date +%Y-%m-%d)"
+  if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
+  new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
+  _dtmp=$(mktemp /tmp/zivpn-ext.XXXXXX.txt) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if awk -v id="$ext_id" -v e="$new_exp" 'NR==id{$3=e}1' "$ZIVPN_USER_DB" > "$_dtmp" 2>/dev/null; then
+    mv "$_dtmp" "$ZIVPN_USER_DB"
+    chmod 600 "$ZIVPN_USER_DB" 2>/dev/null || true
+    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+  else
+    rm -f "$_dtmp"
+    echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
+  fi
+  pause_return
 }
 
 list_zivpn() {
-    clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "                   ${BOLD}LISTA DE USUARIOS ZIVPN${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    if [ ! -s "$ZIVPN_USER_DB" ]; then echo -e "\n No Hay Usuarios En Linea.\n"
-    else
-        printf " %-5s | %-25s | %-15s\n" "ID" "PASSWORD" "EXPIRY DATE"
-        echo -e "${CYAN}--------------------------------------------------------------${NC}"
-        cat -n "$ZIVPN_USER_DB" | while read -r num user exp; do
-            printf " [%-3s] | %-25s | %-15s\n" "$num" "$user" "$exp"
-        done
-        echo -e "${CYAN}--------------------------------------------------------------${NC}"
-        echo -e " Total Usuarios Activos: ${YELLOW}$(wc -l < "$ZIVPN_USER_DB")${NC}"
-    fi
-    pause_return
+  local today total_active total
+  today="$(date +%Y-%m-%d)"
+  echo -e "\n${YELLOW}USUARIOS ZIVPN${NC}"
+  if [[ ! -s "$ZIVPN_USER_DB" ]]; then echo "  (sin usuarios)"; pause_return; return; fi
+  awk '{print " [" NR "] Contraseña: " $2 " | Exp: " $3}' "$ZIVPN_USER_DB"
+  total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$ZIVPN_USER_DB" 2>/dev/null || echo 0)
+  total=$(wc -l < "$ZIVPN_USER_DB")
+  echo -e " Total Usuarios Activos: ${YELLOW}${total_active}${NC} de ${total}"
+  pause_return
 }
 
 
 # --- HYSTERIA MANAGEMENT FUNCTIONS ---
 add_hysteria() {
-    clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "                 ${BOLD}CREAR USUARIO HYSTERIA${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    read -rp " Ingresa Contraseña/Cadena de Auth: " new_pass
-    
-    if grep -qw "^$new_pass" "$HYST_USER_DB" 2>/dev/null || jq -e ".inbounds[0].users[] | select(.auth_str == \"$new_pass\")" "$HYST_CONFIG" >/dev/null; then
-        echo -e "\n${RED}Error: ¡El usuario/contraseña ya existe!${NC}"
-        pause_return; return
-    fi
-    read -rp " Validez (Días): " days
-    if ! [[ "$days" =~ ^[0-9]+$ ]]; then echo -e "${RED}Número inválido.${NC}"; pause_return; return; fi
-    exp_date=$(date -d "+${days} days" +"%Y-%m-%d")
-    
-    jq ".inbounds[0].users += [{\"auth_str\": \"$new_pass\"}]" "$HYST_CONFIG" > /tmp/h.json && mv /tmp/h.json "$HYST_CONFIG"
-    echo "$new_pass $exp_date" >> "$HYST_USER_DB"
-    systemctl restart hysteria-server
-    
-    OBFS_VAL=$(jq -r '.inbounds[0].obfs' "$HYST_CONFIG" 2>/dev/null || echo "HexTunnel")
-    
-    echo -e "\n${GREEN}✔ ¡Usuario creado exitosamente!${NC}"
-    echo -e "${CYAN}--------------------------------------------------------------${NC}"
-    echo -e " ${BOLD}IP:${NC}          ${YELLOW}$(server_ip)${NC}"
-    echo -e " ${BOLD}Dominio:${NC}      ${YELLOW}${DOMAIN:-$(server_ip)}${NC}"
-    echo -e " ${BOLD}Rango de Puertos:${NC}  ${YELLOW}20000-50000 (-> 36712)${NC}"
-    echo -e " ${BOLD}Usuario (Contraseña):${NC} ${YELLOW}${new_pass}${NC}"
-    echo -e " ${BOLD}Obfs:${NC}        ${YELLOW}${OBFS_VAL}${NC}"
-    echo -e " ${BOLD}Fecha de Expiración:${NC} ${YELLOW}${exp_date}${NC}"
-    echo -e "${CYAN}--------------------------------------------------------------${NC}"
-    pause_return
+  local new_pass days exp_date _ztmp
+  echo -e "\n${YELLOW}AGREGAR USUARIO HYSTERIA${NC}"
+  read -rp " Ingresa Contraseña/Cadena de Auth: " new_pass
+  if [[ -z "$new_pass" ]]; then echo -e "${RED}Error: La contraseña no puede estar vacía.${NC}"; pause_return; return; fi
+  if (( ${#new_pass} < 4 || ${#new_pass} > 64 )); then echo -e "${RED}Error: La contraseña debe tener entre 4 y 64 caracteres.${NC}"; pause_return; return; fi
+  if [[ "$new_pass" =~ [[:space:]] ]]; then echo -e "${RED}Error: La contraseña no puede contener espacios.${NC}"; pause_return; return; fi
+  if awk -v p="$new_pass" '$1 == p {found=1} END {exit !found}' "$HYST_USER_DB" 2>/dev/null; then
+    echo -e "\n${RED}Error: Contraseña ya existe!${NC}"
+    pause_return; return
+  fi
+  read -rp " Validez (Días): " days
+  if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
+  _ztmp=$(mktemp /tmp/hysteria-add.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if jq --arg p "$new_pass" '.inbounds[0].users += [{"auth_str": $p}]' "$HYST_CONFIG" > "$_ztmp" 2>/dev/null; then
+    mv "$_ztmp" "$HYST_CONFIG"
+    echo "$new_pass $new_pass $exp_date" >> "$HYST_USER_DB"
+    chmod 600 "$HYST_USER_DB" 2>/dev/null || true
+    systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria.${NC}"
+    echo -e "\n${GREEN}✔ Usuario Hysteria agregado. Expira: $exp_date${NC}"
+  else
+    rm -f "$_ztmp"
+    echo -e "${RED}Error: no se pudo actualizar la configuración de Hysteria.${NC}"
+  fi
+  pause_return
 }
 
 del_hysteria() {
-    clear
-    echo -e "${RED}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "                 ${BOLD}ELIMINAR USUARIO HYSTERIA${NC}"
-    echo -e "${RED}══════════════════════════════════════════════════════════════${NC}"
-    if [ ! -s "$HYST_USER_DB" ]; then echo -e "No se encontraron usuarios."; pause_return; return; fi
-    cat -n "$HYST_USER_DB" | awk '{print " ["$1"] User: "$2" | Exp: "$3}'
-    echo ""
-    read -rp " Ingresa el número de ID del usuario a eliminar: " del_id
-    if ! [[ "$del_id" =~ ^[0-9]+$ ]]; then echo -e "${RED}ID inválido.${NC}"; pause_return; return; fi
-
-    del_pass=$(sed -n "${del_id}p" "$HYST_USER_DB" | awk '{print $1}')
-    if [ -z "$del_pass" ]; then echo -e "${RED}ID no encontrado.${NC}"; pause_return; return; fi
-
-    jq ".inbounds[0].users |= map(select(.auth_str != \"$del_pass\"))" "$HYST_CONFIG" > /tmp/h.json && mv /tmp/h.json "$HYST_CONFIG"
-    sed -i "${del_id}d" "$HYST_USER_DB"
-    systemctl restart hysteria-server
-    echo -e "\n${GREEN}✔ ¡Usuario '$del_pass' eliminado exitosamente!${NC}"
-    pause_return
+  local del_id del_pass total _ztmp _dtmp
+  [[ -s "$HYST_USER_DB" ]] || { echo -e "${RED}No hay usuarios Hysteria.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Contraseña: " $1 " | Exp: " $3}' "$HYST_USER_DB"
+  read -rp " ID a eliminar: " del_id
+  [[ "$del_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$HYST_USER_DB")
+  (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  del_pass=$(awk -v id="$del_id" 'NR==id{print $1}' "$HYST_USER_DB")
+  _ztmp=$(mktemp /tmp/hysteria-del.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if jq --arg p "$del_pass" '.inbounds[0].users |= map(select(.auth_str != $p))' "$HYST_CONFIG" > "$_ztmp" 2>/dev/null; then
+    mv "$_ztmp" "$HYST_CONFIG"
+    _dtmp=$(mktemp /tmp/hysteria-del.XXXXXX.txt) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+    awk -v id="$del_id" 'NR != id' "$HYST_USER_DB" > "$_dtmp" && mv "$_dtmp" "$HYST_USER_DB"
+    chmod 600 "$HYST_USER_DB" 2>/dev/null || true
+    systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria.${NC}"
+    echo -e "${GREEN}✔ Usuario Hysteria eliminado.${NC}"
+  else
+    rm -f "$_ztmp"
+    echo -e "${RED}Error: no se pudo actualizar la configuración de Hysteria.${NC}"
+  fi
+  pause_return
 }
 
 extend_hysteria() {
-    clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "                 ${BOLD}EXTENDER USUARIO HYSTERIA${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    if [ ! -s "$HYST_USER_DB" ]; then echo -e "No se encontraron usuarios."; pause_return; return; fi
-
-    cat -n "$HYST_USER_DB" | awk '{print " ["$1"] User: "$2" | Exp: "$3}'
-    echo ""
-    read -rp " Ingresa el número de ID del usuario a extender: " ext_id
-    if ! [[ "$ext_id" =~ ^[0-9]+$ ]]; then echo -e "${RED}ID inválido.${NC}"; pause_return; return; fi
-    
-    ext_pass=$(sed -n "${ext_id}p" "$HYST_USER_DB" | awk '{print $1}')
-    current_exp=$(sed -n "${ext_id}p" "$HYST_USER_DB" | awk '{print $2}')
-    if [ -z "$ext_pass" ]; then echo -e "${RED}ID no encontrado.${NC}"; pause_return; return; fi
-    
-    read -rp " Días a Agregar: " days
-    if ! [[ "$days" =~ ^[0-9]+$ ]]; then echo -e "${RED}Número inválido.${NC}"; pause_return; return; fi
-    
-    new_exp=$(date -d "$current_exp + $days days" +"%Y-%m-%d")
-    sed -i "${ext_id}s/.*/$ext_pass $new_exp/" "$HYST_USER_DB"
-    
-    echo -e "\n${GREEN}✔ ¡Usuario '$ext_pass' extendido exitosamente!${NC}\n Nueva Expiración: ${YELLOW}$new_exp${NC}"
-    pause_return
+  local ext_id ext_pass ext_days current_exp base new_exp total _dtmp
+  [[ -s "$HYST_USER_DB" ]] || { echo -e "${RED}No hay usuarios Hysteria.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Contraseña: " $1 " | Exp: " $3}' "$HYST_USER_DB"
+  read -rp " ID a extender: " ext_id
+  [[ "$ext_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$HYST_USER_DB")
+  (( ext_id >= 1 && ext_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  ext_pass=$(awk -v id="$ext_id" 'NR==id{print $1}' "$HYST_USER_DB")
+  current_exp=$(awk -v id="$ext_id" 'NR==id{print $3}' "$HYST_USER_DB")
+  read -rp " Días a Agregar: " ext_days
+  if ! valid_days "$ext_days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  base="$(date +%Y-%m-%d)"
+  if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
+  new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
+  _dtmp=$(mktemp /tmp/hysteria-ext.XXXXXX.txt) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if awk -v id="$ext_id" -v e="$new_exp" 'NR==id{$3=e}1' "$HYST_USER_DB" > "$_dtmp" 2>/dev/null; then
+    mv "$_dtmp" "$HYST_USER_DB"
+    chmod 600 "$HYST_USER_DB" 2>/dev/null || true
+    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+  else
+    rm -f "$_dtmp"
+    echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
+  fi
+  pause_return
 }
 
 list_hysteria() {
-    clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "                   ${BOLD}LISTA DE USUARIOS HYSTERIA${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    if [ ! -s "$HYST_USER_DB" ]; then echo -e "\n No se encontraron usuarios activos.\n"
-    else
-        printf " %-5s | %-25s | %-15s\n" "ID" "PASSWORD (AUTH STRING)" "EXPIRY DATE"
-        echo -e "${CYAN}--------------------------------------------------------------${NC}"
-        cat -n "$HYST_USER_DB" | while read -r num user exp; do
-            printf " [%-3s] | %-25s | %-15s\n" "$num" "$user" "$exp"
-        done
-        echo -e "${CYAN}--------------------------------------------------------------${NC}"
-        echo -e " Total de Usuarios Activos: ${YELLOW}$(wc -l < "$HYST_USER_DB")${NC}"
-    fi
-    pause_return
+  local today total_active total
+  today="$(date +%Y-%m-%d)"
+  echo -e "\n${YELLOW}USUARIOS HYSTERIA${NC}"
+  if [[ ! -s "$HYST_USER_DB" ]]; then echo "  (sin usuarios)"; pause_return; return; fi
+  awk '{print " [" NR "] Contraseña: " $2 " | Exp: " $3}' "$HYST_USER_DB"
+  total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$HYST_USER_DB" 2>/dev/null || echo 0)
+  total=$(wc -l < "$HYST_USER_DB")
+  echo -e " Total Usuarios Activos: ${YELLOW}${total_active}${NC} de ${total}"
+  pause_return
 }
 
 speed_hysteria() {
@@ -2136,6 +2319,7 @@ show_hysteria2() {
     [ -s "$HYST2_USER_DB" ] || { echo "No se encontraron usuarios Hysteria 2."; pause_return; return; }
     nl -w2 -s'. ' "$HYST2_USER_DB"
     read -rp " ID de usuario: " id
+  [[ "$id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
     line=$(sed -n "${id}p" "$HYST2_USER_DB")
     user=$(awk '{print $1}' <<< "$line"); token=$(awk '{print $2}' <<< "$line")
     [ -n "$user" ] || { echo -e "\n${RED}ID no encontrado.${NC}"; pause_return; return; }
@@ -2157,7 +2341,12 @@ add_xray() {
   read -rp " Selecciona Protocolo: " prot
   read -rp " Nombre de usuario: " user
   
-  if grep -qw "^$user" /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt 2>/dev/null; then
+  _xray_dup=0
+  for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt; do
+    [[ -f "$_f" ]] || continue
+    awk -v u="$user" '$1==u{found=1; exit} END{exit !found}' "$_f" 2>/dev/null && _xray_dup=1
+  done
+  if (( _xray_dup == 1 )); then
     echo -e "${RED}¡El nombre de usuario ya existe!${NC}"; pause_return; return
   fi
 
@@ -2171,7 +2360,16 @@ add_xray() {
     uuid=$(cat /proc/sys/kernel/random/uuid)
   fi
 
-  pass="HexTunnel${uuid:0:6}"
+  if ! [[ "$prot" =~ ^[1-4]$ ]]; then echo -e "${RED}Error: Protocolo inválido.${NC}"; pause_return; return 1; fi
+  if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return 1; fi
+  if ! valid_days "$masa"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return 1; fi
+  if ! [[ -x /usr/local/bin/xray ]]; then echo -e "${RED}Error: xray no está instalado.${NC}"; pause_return; return 1; fi
+  if [[ "$custom_uuid_prompt" =~ ^[Yy]$ ]]; then
+    if ! [[ "$uuid" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then echo -e "${RED}Error: UUID personalizado inválido.${NC}"; pause_return; return 1; fi
+    if grep -qF -- "$uuid" /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt 2>/dev/null; then echo -e "${RED}Error: UUID ya en uso.${NC}"; pause_return; return 1; fi
+  fi
+  _xray_tmp="$(mktemp /tmp/xray-add.XXXXXX.json)" || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return 1; }
+  pass="$(openssl rand -hex 12 2>/dev/null || head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   
   VLESS_TAGS='["vless-tls-dispatcher","vless-tcp-http","vless-plain-public","vless-ws","vless-xhttp","vless-httpupgrade","vless-grpc"]'
   VMESS_TAGS='["vmess-tcp-http","vmess-ws","vmess-xhttp","vmess-httpupgrade","vmess-grpc"]'
@@ -2180,7 +2378,7 @@ add_xray() {
   if [ "$prot" == "1" ]; then
     jq --arg uuid "$uuid" --arg user "$user" --argjson tags "$VLESS_TAGS" \
       '(.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) += [{"id": $uuid, "email": $user}]' \
-      /etc/xray/config.json > /tmp/x.json && mv /tmp/x.json /etc/xray/config.json
+      /etc/xray/config.json > "$_xray_tmp" && /usr/local/bin/xray run -test -config "$_xray_tmp" >/dev/null 2>&1 && mv "$_xray_tmp" /etc/xray/config.json || { echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json.${NC}"; rm -f "$_xray_tmp"; return 1; }
     echo "$user $uuid $exp" >> /etc/xray/vless.txt
     
     clear
@@ -2204,7 +2402,7 @@ add_xray() {
   elif [ "$prot" == "2" ]; then
     jq --arg uuid "$uuid" --arg user "$user" --argjson tags "$VMESS_TAGS" \
       '(.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) += [{"id": $uuid, "alterId": 0, "email": $user}]' \
-      /etc/xray/config.json > /tmp/x.json && mv /tmp/x.json /etc/xray/config.json
+      /etc/xray/config.json > "$_xray_tmp" && /usr/local/bin/xray run -test -config "$_xray_tmp" >/dev/null 2>&1 && mv "$_xray_tmp" /etc/xray/config.json || { echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json.${NC}"; rm -f "$_xray_tmp"; return 1; }
     echo "$user $uuid $exp" >> /etc/xray/vmess.txt
     
     clear
@@ -2235,7 +2433,7 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
   elif [ "$prot" == "3" ]; then
     jq --arg pass "$pass" --arg user "$user" --argjson tags "$TROJAN_TAGS" \
       '(.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) += [{"password": $pass, "email": $user}]' \
-      /etc/xray/config.json > /tmp/x.json && mv /tmp/x.json /etc/xray/config.json
+      /etc/xray/config.json > "$_xray_tmp" && /usr/local/bin/xray run -test -config "$_xray_tmp" >/dev/null 2>&1 && mv "$_xray_tmp" /etc/xray/config.json || { echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json.${NC}"; rm -f "$_xray_tmp"; return 1; }
     echo "$user $pass $exp" >> /etc/xray/trojan.txt
     
     clear
@@ -2252,7 +2450,7 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
       '(.inbounds[] | select(.tag as $t | $vtags | index($t)) | .settings.clients) += [{"id": $uuid, "email": $user}]
        | (.inbounds[] | select(.tag as $t | $mtags | index($t)) | .settings.clients) += [{"id": $uuid, "alterId": 0, "email": $user}]
        | (.inbounds[] | select(.tag as $t | $ttags | index($t)) | .settings.clients) += [{"password": $pass, "email": $user}]' \
-      /etc/xray/config.json > /tmp/x.json && mv /tmp/x.json /etc/xray/config.json
+      /etc/xray/config.json > "$_xray_tmp" && /usr/local/bin/xray run -test -config "$_xray_tmp" >/dev/null 2>&1 && mv "$_xray_tmp" /etc/xray/config.json || { echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json.${NC}"; rm -f "$_xray_tmp"; return 1; }
     
     echo "$user $uuid $exp" >> /etc/xray/vless.txt
     echo "$user $uuid $exp" >> /etc/xray/vmess.txt
@@ -2299,56 +2497,100 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
     echo -e "\n${YELLOW}[ TROJAN TLS (443) ]${NC}\ntrojan://${pass}@${DOMAIN}:443?type=ws&security=tls&path=%2Ftrojan&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}"
     echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
   fi
-  systemctl restart xray
+  systemctl restart xray 2>/dev/null || echo -e "${YELLOW}Advertencia: xray no se reinició.${NC}"
   pause_return
 }
 
+list_xray() {
+  local f proto user uuid exp state cfg u2
+  echo -e "\n${YELLOW}CUENTAS XRAY${NC}"
+  printf '  %-20s %-8s %-12s %s\n' "USUARIO" "PROTO" "EXPIRA" "ESTADO"
+  for f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt; do
+    proto=$(basename "$f" .txt)
+    [[ -f "$f" ]] || continue
+    while read -r user uuid exp; do
+      [[ -z "$user" ]] && continue
+      state="activa"
+      if [[ -n "$exp" && "$exp" < "$(date +%Y-%m-%d)" ]]; then state="expirada"; fi
+      if [[ -f /etc/xray/config.json ]]; then
+        if ! grep -qF "\"email\": \"$user\"" /etc/xray/config.json 2>/dev/null; then
+          state="solo-txt (huérfana)"
+        fi
+      fi
+      printf '  %-20s %-8s %-12s %s\n' "$user" "$proto" "${exp:-?}" "$state"
+    done < "$f"
+  done
+  if [[ -f /etc/xray/config.json ]] && command -v jq >/dev/null 2>&1; then
+    cfg=$(jq -r '.inbounds[]?.settings.clients[]?.email // empty' /etc/xray/config.json 2>/dev/null || true)
+    for u2 in $cfg; do
+      if ! awk -v u="$u2" '$1==u{found=1} END{exit !found}' /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt 2>/dev/null; then
+        printf '  %-20s %-8s %-12s %s\n' "$u2" "-" "?" "solo-config (huérfana)"
+      fi
+    done
+  fi
+}
 del_xray() {
-  clear
-  echo -e "${RED}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "                   ${BOLD}ELIMINAR CUENTA XRAY${NC}"
-  echo -e "${RED}══════════════════════════════════════════════════════════════${NC}"
-  
-  mapfile -t users < <(cat /etc/xray/*.txt 2>/dev/null | awk '{print $1}' | sort -u)
-  
-  if [ ${#users[@]} -eq 0 ]; then 
-      echo -e "${YELLOW}No se encontraron usuarios de Xray.${NC}"; pause_return; return
+  local user proto f _xtmp _dtmp found
+  list_xray
+  read -rp " Nombre de usuario a eliminar: " user
+  if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return; fi
+  found=0
+  for f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt; do
+    [[ -f "$f" ]] || continue
+    awk -v u="$user" '$1==u{found=1} END{exit !found}' "$f" 2>/dev/null && found=1
+  done
+  if [[ -f /etc/xray/config.json ]] && grep -qF "\"email\": \"$user\"" /etc/xray/config.json 2>/dev/null; then found=1; fi
+  if (( found == 0 )); then echo -e "${RED}Usuario no encontrado.${NC}"; pause_return; return; fi
+  _xtmp=$(mktemp /tmp/xray-del.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+  if [[ -f /etc/xray/config.json ]]; then
+    if jq --arg u "$user" '.inbounds |= map(if .settings.clients then .settings.clients |= map(select(.email != $u)) else . end)' /etc/xray/config.json > "$_xtmp" 2>/dev/null \
+      && /usr/local/bin/xray run -test -config "$_xtmp" >/dev/null 2>&1; then
+      mv "$_xtmp" /etc/xray/config.json
+    else
+      rm -f "$_xtmp"
+      echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json.${NC}"
+      pause_return; return
+    fi
   fi
-  for i in "${!users[@]}"; do printf "  [${YELLOW}%02d${NC}] %s\n" $((i+1)) "${users[$i]}"; done
-  echo -e "\n  [${YELLOW}00${NC}] Cancelar\n"
-
-  read -rp "  Selecciona usuario a eliminar: " idx
-  if [[ "$idx" == "00" || "$idx" == "0" ]]; then return; fi
-  if ! [[ "$idx" =~ ^[0-9]+$ ]] || [ "$idx" -le 0 ] || [ "$idx" -gt "${#users[@]}" ]; then 
-      echo -e "${RED}Selección inválida.${NC}"; pause_return; return 
-  fi
-
-  user="${users[$((idx-1))]}"
-  jq "(.inbounds[].settings.clients) |= map(select(.email != \"$user\"))" /etc/xray/config.json > /tmp/x.json && mv /tmp/x.json /etc/xray/config.json
-  sed -i "/^$user /d" /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt 2>/dev/null
-  systemctl restart xray
-  echo -e "\n${GREEN}✔ Usuario $user eliminado exitosamente.${NC}"
+  for proto in vless vmess trojan; do
+    f="/etc/xray/${proto}.txt"
+    [[ -f "$f" ]] || continue
+    _dtmp=$(mktemp /tmp/xray-del.XXXXXX.txt) || continue
+    awk -v u="$user" '$1 != u' "$f" > "$_dtmp" 2>/dev/null && mv "$_dtmp" "$f"
+    chmod 600 "$f" 2>/dev/null || true
+  done
+  systemctl restart xray 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar xray.${NC}"
+  echo -e "${GREEN}✔ Usuario '$user' eliminado de Xray.${NC}"
   pause_return
 }
 
 renew_xray() {
-  clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "                   ${BOLD}RENOVAR CUENTA XRAY${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-  read -rp " Usuario a renovar: " user
-  
-  if ! grep -qw "^$user" /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt 2>/dev/null; then 
-    echo -e "${RED}Usuario no encontrado.${NC}"; pause_return; return
-  fi
+  local user days current_exp new_exp base found f _tmp proto
+  read -rp " Nombre de usuario: " user
+  if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return; fi
   read -rp " Días a Agregar: " days
-  for proto in vless vmess trojan; do 
-    if grep -qw "^$user" "/etc/xray/${proto}.txt"; then
-      current_exp=$(grep -w "^$user" "/etc/xray/${proto}.txt" | awk '{print $3}')
-      new_exp=$(date -d "$current_exp + $days days" +"%Y-%m-%d")
-      sed -i "s/^$user .* $current_exp/$(grep -w "^$user" "/etc/xray/${proto}.txt" | awk '{print $1 " " $2}') $new_exp/" "/etc/xray/${proto}.txt"
+  if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  found=0
+  for proto in vless vmess trojan; do
+    f="/etc/xray/${proto}.txt"
+    [[ -f "$f" ]] || continue
+    current_exp=$(awk -v u="$user" '$1==u{print $3; exit}' "$f" 2>/dev/null || true)
+    [[ -z "$current_exp" ]] && continue
+    found=1
+    base="$(date +%Y-%m-%d)"
+    if [[ "$current_exp" > "$base" ]]; then base="$current_exp"; fi
+    new_exp=$(date -d "$base + $days days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
+    _tmp=$(mktemp /tmp/xray-renew.XXXXXX.txt) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
+    if awk -v u="$user" -v e="$new_exp" '$1==u{$3=e}1' "$f" > "$_tmp" 2>/dev/null; then
+      mv "$_tmp" "$f"
+      chmod 600 "$f" 2>/dev/null || true
+    else
+      rm -f "$_tmp"
+      echo -e "${RED}Error: no se pudo renovar en $f.${NC}"
+      pause_return; return
     fi
   done
+  if (( found == 0 )); then echo -e "${RED}Usuario no encontrado.${NC}"; pause_return; return; fi
   echo -e "\n${GREEN}✔ Usuario '$user' renovado exitosamente.${NC}\nNueva Expiración: $new_exp"
   pause_return
 }
@@ -2384,220 +2626,273 @@ show_xray() {
 }
 
 # --- SSH USER FUNCTIONS ---
-list_real_users() { awk -F: '$3 >= 1000 && $1 != "nobody" && $1 != "systemd-network" && $1 != "messagebus" {print $1}' /etc/passwd 2>/dev/null; }
+list_ssh_users() {
+  local u exp limit online state exp_iso
+  echo -e "\n${YELLOW}CUENTAS SSH DEL PANEL${NC}"
+  printf '  %-20s %-12s %-10s %-9s %s\n' "USUARIO" "EXPIRA" "LÍMITE" "EN LÍNEA" "ESTADO"
+  while IFS= read -r u; do
+    [[ -z "$u" ]] && continue
+    exp=$(chage -l "$u" 2>/dev/null | awk -F": " '/Account expires/ {print $2}')
+    [[ -z "$exp" ]] && exp="nunca"
+    limit=$(ssh_limit_get "$u")
+    [[ -z "$limit" ]] && limit="sin límite"
+    online=$(ssh_count_online "$u")
+    state="activa"
+    if [[ "$exp" != "nunca" && "$exp" != "never" ]]; then
+      exp_iso=$(date -d "$exp" +"%Y-%m-%d" 2>/dev/null || true)
+      if [[ -n "$exp_iso" && "$exp_iso" < "$(date +%Y-%m-%d)" ]]; then state="expirada"; fi
+    fi
+    printf '  %-20s %-12s %-10s %-9s %s\n' "$u" "$exp" "$limit" "$online" "$state"
+  done < <(list_real_users)
+  pause_return
+}
+list_real_users() {
+  if [[ -s "$SSH_REGISTRY" ]]; then
+    grep -v '^[[:space:]]*$' "$SSH_REGISTRY" 2>/dev/null | sort -u
+  else
+    awk -F: '$3 >= 1000 && $7 == "/bin/false" {print $1}' /etc/passwd 2>/dev/null
+  fi
+}
 
 select_user() {
-  local purpose="$1"
+  local title="$1" i=1 u
+  local -a panel_users=()
   mapfile -t USERS < <(list_real_users)
-  if [ "${#USERS[@]}" -eq 0 ]; then echo -e "${RED}No se encontraron cuentas de usuario activas.${NC}"; return 1; fi
-  clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-  printf " %-56s \n" "${BOLD}$purpose${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-  for i in "${!USERS[@]}"; do printf "  [${YELLOW}%02d${NC}] %s\n" $((i+1)) "${USERS[$i]}"; done
-  echo -e "\n  [${YELLOW}00${NC}] Atrás\n"
-  read -rp "  Selecciona un número de cuenta: " idx
-  [[ "$idx" == "00" || "$idx" == "0" ]] && return 1
-  if ! [[ "$idx" =~ ^[0-9]+$ ]] || [ "$idx" -lt 1 ] || [ "$idx" -gt "${#USERS[@]}" ]; then echo -e "${RED}  Selección inválida.${NC}"; return 1; fi
-  SELECTED_USER="${USERS[$((idx-1))]}"
+  for u in "${USERS[@]}"; do
+    is_protected_user "$u" || panel_users+=("$u")
+  done
+  USERS=("${panel_users[@]}")
+  if (( ${#USERS[@]} == 0 )); then
+    echo -e "${RED}No hay cuentas SSH del panel.${NC}"
+    return 1
+  fi
+  echo -e "${YELLOW}${title}${NC}"
+  for u in "${USERS[@]}"; do
+    echo "  [$i] $u"
+    i=$((i+1))
+  done
+  read -rp " Selecciona: " SELECTED_INDEX
+  [[ "$SELECTED_INDEX" =~ ^[0-9]+$ ]] || { echo -e "${RED}Selección inválida.${NC}"; return 1; }
+  (( SELECTED_INDEX >= 1 && SELECTED_INDEX <= ${#USERS[@]} )) || { echo -e "${RED}Selección fuera de rango.${NC}"; return 1; }
+  SELECTED_USER="${USERS[$((SELECTED_INDEX-1))]}"
   return 0
 }
 
 create_user() {
-  clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "                   ${BOLD}CREAR NUEVO USUARIO SSH${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "  ${YELLOW}(Escribe 00 en cualquier campo para cancelar y volver)${NC}\n"
-
+  local user pass pass2 days conn_limit exp ua_err cp_err IP CURRENT_NS
   while true; do
-    read -rp "  Nombre de usuario: " user
-    user="$(echo -n "$user" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-    [ "$user" = "00" ] && return
-    if [ -z "$user" ]; then echo -e "${RED}  Error: El usuario no puede estar vacío.${NC}\n"; continue; fi
-    if ! [[ "$user" =~ ^[a-zA-Z_][a-zA-Z0-9_-]{0,31}$ ]]; then echo -e "${RED}  Error: Nombre inválido (letras/números/guiones, sin espacios).${NC}\n"; continue; fi
-    if id "$user" >/dev/null 2>&1; then echo -e "${RED}  Error: El usuario '$user' ya existe.${NC}\n"; continue; fi
+    read -rp " Nombre de usuario (00 para cancelar): " user
+    user="$(printf '%s' "$user" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    [[ "$user" == "00" || -z "$user" ]] && return
+    if ! valid_username "$user"; then
+      echo -e "${RED}  Error: usuario inválido. Usa 3-32 caracteres: letra inicial, letras, números, _ . -${NC}\n"
+      continue
+    fi
+    if is_protected_user "$user"; then
+      echo -e "${RED}  Error: ese nombre es una cuenta del sistema, no se puede crear como cuenta del panel.${NC}\n"
+      continue
+    fi
+    if id "$user" >/dev/null 2>&1; then
+      echo -e "${RED}  Error: El usuario ya existe.${NC}\n"
+      continue
+    fi
     break
   done
-
   while true; do
-    read -rp "  Contraseña: " pass
-    pass="$(echo -n "$pass" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-    [ "$pass" = "00" ] && return
-    if [ -z "$pass" ]; then echo -e "${RED}  Error: La contraseña no puede estar vacía.${NC}\n"; continue; fi
-    if [[ "$pass" =~ [[:space:]] ]]; then echo -e "${RED}  Error: La contraseña no puede contener espacios.${NC}\n"; continue; fi
+    read -rsp "  Contraseña: " pass; echo
+    [[ "$pass" == "00" ]] && return
+    pass="$(printf '%s' "$pass" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    if [[ -z "$pass" ]]; then echo -e "${RED}  Error: La contraseña no puede estar vacía.${NC}\n"; continue; fi
+    if (( ${#pass} < 4 || ${#pass} > 64 )); then echo -e "${RED}  Error: La contraseña debe tener entre 4 y 64 caracteres.${NC}\n"; continue; fi
+    if [[ "$pass" =~ [[:space:]:@] ]]; then echo -e "${RED}  Error: La contraseña no puede contener espacios, ':' ni '@'.${NC}\n"; continue; fi
+    read -rsp "  Confirmar contraseña: " pass2; echo
+    if [[ "$pass" != "$pass2" ]]; then echo -e "${RED}  Error: Las contraseñas no coinciden.${NC}\n"; continue; fi
     break
   done
-
   while true; do
-    read -rp "  Válido por (días): " days
-    days="$(echo -n "$days" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-    [ "$days" = "00" ] && return
-    if ! [[ "$days" =~ ^[0-9]+$ ]] || [ "$days" -eq 0 ]; then echo -e "${RED}  Error: Debe ser un número de días mayor a 0.${NC}\n"; continue; fi
+    read -rp " Validez (Días): " days
+    [[ "$days" == "00" ]] && return
+    if ! valid_days "$days"; then echo -e "${RED}  Error: Días inválidos (número mayor que 0).${NC}\n"; continue; fi
     break
   done
-
-  while true; do
-    read -rp "  Límite de conexiones simultáneas (0 = sin límite): " conn_limit
-    conn_limit="$(echo -n "$conn_limit" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-    [ "$conn_limit" = "00" ] && return
-    [ -z "$conn_limit" ] && conn_limit=0
-    if ! [[ "$conn_limit" =~ ^[0-9]+$ ]]; then echo -e "${RED}  Error: Debe ser un número.${NC}\n"; continue; fi
-    break
-  done
-
-  ua_err=$(useradd --badname -e "$(date -d "+$days days" +%Y-%m-%d)" -s /bin/false -M "$user" 2>&1 1>/dev/null)
-  if [ $? -ne 0 ]; then
-    echo -e "\n${RED}  Error: No se pudo crear el usuario '$user'.${NC}"
-    echo -e "  ${YELLOW}Detalle:${NC} ${ua_err:-desconocido}"
-    echo "$(date '+%F %T') create_user FALLÓ useradd user=$user :: ${ua_err:-desconocido}" >> /var/log/deekayvpn-menu-errors.log
-    pause_return; return
-  fi
-  cp_err=$(echo "$user:$pass" | chpasswd 2>&1 1>/dev/null)
-  if [ $? -ne 0 ]; then
-    echo -e "\n${RED}  Error: No se pudo establecer la contraseña. Eliminando cuenta incompleta...${NC}"
-    echo -e "  ${YELLOW}Detalle:${NC} ${cp_err:-desconocido}"
-    echo "$(date '+%F %T') create_user FALLÓ chpasswd user=$user :: ${cp_err:-desconocido}" >> /var/log/deekayvpn-menu-errors.log
-    userdel -f "$user" 2>/dev/null
-    pause_return; return
-  fi
-
-  sed -i "/^$user /d" "$SSH_LIMIT_DB" 2>/dev/null
-  if [ "$conn_limit" -gt 0 ]; then echo "$user $conn_limit" >> "$SSH_LIMIT_DB"; fi
-
-  IP=$(curl -s ipv4.icanhazip.com)
-  CURRENT_NS=$(grep 'ExecStart=' /etc/systemd/system/server-sldns.service 2>/dev/null | sed 's/.*server\.key \([^ ]*\) .*/\1/')
-
-  clear
-  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "                   ${BOLD}CUENTA CREADA EXITOSAMENTE${NC}"
-  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "  ${BOLD}Dominio/Host${NC}: ${YELLOW}$DOMAIN${NC}"
-  echo -e "  ${BOLD}Dirección IP${NC} : ${YELLOW}$IP${NC}"
-  echo -e "  ${BOLD}Usuario${NC}   : ${YELLOW}$user${NC}"
-  echo -e "  ${BOLD}Contraseña${NC}   : ${YELLOW}$pass${NC}"
-  echo -e "  ${BOLD}Expiración${NC}     : ${YELLOW}$(date -d "+$days days" +%Y-%m-%d)${NC}"
-  echo -e "  ${BOLD}Límite Conexiones${NC}: ${YELLOW}$([ "$conn_limit" -gt 0 ] && echo "$conn_limit" || echo "Sin límite")${NC}"
-  echo -e "${CYAN}--------------------------------------------------------------${NC}"
-  echo -e "  SSH Port   : 22, 299"
-  echo -e "  SSL/TLS    : 443"
-  echo -e "  SSL/WS     : 443"
-  echo -e "  WebSocket  : 80, 8080, 8880, 2082, 2086, 25"
-  echo -e "  SlowDNS/SlipStream (dnsdist): 53"
-  echo -e "  BadVPN     : 7300"
-  echo -e "  UDP Custom : 1-65535"
-  echo -e "${CYAN}--------------------------------------------------------------${NC}"
-  echo -e "  ${BOLD}Payload HTTP     :${NC}"
-  echo -e "  ${YELLOW}GET / HTTP/1.1[crlf]Host: ${DOMAIN}[crlf]Connection: upgrade[crlf]Upgrade: websocket[crlf][crlf]${NC}"
-  echo -e ""
-  echo -e "  ${BOLD}Payload Mejorado :${NC}"
-  echo -e "  ${YELLOW}GET / HTTP/1.1[crlf]Host: bug.com[crlf][crlf]PATCH / HTTP/1.1[crlf]Host: ${DOMAIN}[crlf]Connection: upgrade[crlf]Upgrade: websocket[crlf][crlf]${NC}"
-  echo -e "${CYAN}--------------------------------------------------------------${NC}"
-  echo -e "  ${BOLD}SlowDNS NS ${NC}: ${YELLOW}${CURRENT_NS:-No configurado}${NC}"
-  echo -e "  ${BOLD}SlipStream ${NC}: ${YELLOW}${SLIPSTREAM_DOMAIN}${NC}"
-  echo -e "  ${BOLD}DNS PUB KEY${NC}: 7fbd1f8aa0abfe15a7903e837f78aba39cf61d36f183bd604daa2fe4ef3b7b59"
-  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  exp=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}  Error: no se pudo calcular la expiración.${NC}"; return 1; }
+  read -rp " Límite de conexiones simultáneas [1, 0 = sin límite]: " conn_limit
+  conn_limit="$(printf '%s' "$conn_limit" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  [[ -z "$conn_limit" ]] && conn_limit=1
+  if ! [[ "$conn_limit" =~ ^[0-9]+$ ]]; then echo -e "${RED}  Error: Límite inválido.${NC}"; return 1; fi
+  ua_err=$(useradd -s /bin/false -M -e "$exp" "$user" 2>&1 1>/dev/null) || {
+    echo -e "${RED}  Error al crear el usuario: $ua_err${NC}"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') create_user user=$user err=$ua_err" >> /var/log/deekayvpn-menu-errors.log 2>/dev/null || true
+    return 1
+  }
+  cp_err=$(printf '%s:%s\n' "$user" "$pass" | chpasswd 2>&1 1>/dev/null) || {
+    echo -e "${RED}  Error al asignar la contraseña: $cp_err${NC}"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') create_user user=$user err=$cp_err" >> /var/log/deekayvpn-menu-errors.log 2>/dev/null || true
+    userdel "$user" 2>/dev/null || true
+    return 1
+  }
+  ssh_registry_add "$user"
+  ssh_limit_set "$user" "$conn_limit"
+  IP=$(server_ip 2>/dev/null || true)
+  CURRENT_NS=$(grep -m1 -o 'nameserver [0-9.]*' /etc/resolv.conf 2>/dev/null | awk '{print $2}' || true)
+  echo -e "\n${GREEN}✔ Cuenta SSH creada.${NC}"
+  echo -e "  Usuario: ${YELLOW}$user${NC} | Expira: $exp | Límite: $conn_limit"
+  [[ -n "$IP" ]] && echo -e "  Servidor: $IP"
+  [[ -n "$CURRENT_NS" ]] && echo -e "  Nameserver: $CURRENT_NS"
+  echo -e "  Payload ejemplo: GET / HTTP/1.1[crlf]Host: $DOMAIN[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
+  echo -e "  Payload ejemplo 2: PATCH / HTTP/1.1[crlf]Host: bug.com[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
   pause_return
 }
 
 delete_user() {
+  local typed=""
   if ! select_user "DELETE SSH USER"; then pause_return; return; fi
-  clear; echo -e "${RED}Advertencia: Estás a punto de eliminar al usuario: ${YELLOW}$SELECTED_USER${NC}"
-  read -rp "¿Estás seguro? [y/N]: " ans
-  if [[ "$ans" =~ ^[Yy]$ ]]; then
-    # Force kill all processes owned by the user to free up the account
-    pkill -u "$SELECTED_USER" 2>/dev/null
-    
-    # Execute forced deletion
-    if userdel -r -f "$SELECTED_USER" 2>/dev/null || userdel -f "$SELECTED_USER" 2>/dev/null; then
-        sed -i "/^$SELECTED_USER /d" "$SSH_LIMIT_DB" 2>/dev/null
-        echo -e "${GREEN}El usuario $SELECTED_USER ha sido eliminado.${NC}"
-    else
-        echo -e "${RED}Fallo al eliminar $SELECTED_USER. Revisa archivos bloqueados.${NC}"
-    fi
+  if is_protected_user "$SELECTED_USER"; then
+    echo -e "${RED}No se puede eliminar la cuenta de acceso al servidor ($SELECTED_USER).${NC}"
+    pause_return; return
+  fi
+  echo -e "${YELLOW}Vas a eliminar la cuenta SSH '$SELECTED_USER' y todos sus datos.${NC}"
+  read -rp " Escribe el nombre de usuario para confirmar: " typed
+  if [[ "$typed" != "$SELECTED_USER" ]]; then
+    echo -e "${RED}El nombre no coincide. Eliminación cancelada.${NC}"
+    pause_return; return
+  fi
+  pkill -u "$SELECTED_USER" 2>/dev/null || true
+  if userdel -r -f "$SELECTED_USER" 2>/dev/null || userdel -f "$SELECTED_USER" 2>/dev/null; then
+    ssh_registry_del "$SELECTED_USER"
+    ssh_limit_del "$SELECTED_USER"
+    echo -e "${GREEN}✔ Usuario '$SELECTED_USER' eliminado.${NC}"
+  else
+    echo -e "${RED}Error: no se pudo eliminar '$SELECTED_USER'.${NC}"
   fi
   pause_return
 }
 
 extend_user() {
-  if ! select_user "EXTEND USER EXPIRY"; then pause_return; return; fi
-  clear; echo -e "Extendiendo cuenta de: ${YELLOW}$SELECTED_USER${NC}"
-  read -rp "Ingresa número de días a agregar: " days
-  if ! [[ "$days" =~ ^[0-9]+$ ]]; then echo -e "${RED}Formato de número inválido.${NC}"; pause_return; return; fi
+  local days current current_iso base new_exp
+  if ! select_user "EXTEND SSH USER"; then pause_return; return; fi
+  if is_protected_user "$SELECTED_USER"; then
+    echo -e "${RED}No se puede extender la cuenta de acceso al servidor ($SELECTED_USER).${NC}"
+    pause_return; return
+  fi
+  read -rp " Días a Agregar: " days
+  if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
   current=$(chage -l "$SELECTED_USER" 2>/dev/null | awk -F": " '/Account expires/ {print $2}')
-  if [ "$current" = "never" ] || [ -z "$current" ]; then new_exp=$(date -d "+$days days" +%Y-%m-%d)
-  else new_exp=$(date -d "$current +$days days" +%Y-%m-%d); fi
-  chage -E "$new_exp" "$SELECTED_USER"
-  echo -e "${GREEN}¡Éxito!${NC} Cuenta extendida.\nNueva Fecha de Expiración: ${YELLOW}$new_exp${NC}"
+  base="$(date +%Y-%m-%d)"
+  if [[ -n "$current" && "$current" != "never" ]]; then
+    current_iso=$(date -d "$current" +"%Y-%m-%d" 2>/dev/null || true)
+    if [[ -n "$current_iso" && "$current_iso" > "$base" ]]; then base="$current_iso"; fi
+  fi
+  new_exp=$(date -d "$base +$days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
+  if [[ "$new_exp" < "$(date +%Y-%m-%d)" ]]; then echo -e "${RED}Error: la nueva expiración quedó en el pasado.${NC}"; pause_return; return; fi
+  if chage -E "$new_exp" "$SELECTED_USER" 2>/dev/null; then
+    echo -e "\n${GREEN}✔ ¡Éxito! Cuenta extendida.${NC}\nNueva Expiración: $new_exp"
+  else
+    echo -e "${RED}Error al extender la cuenta.${NC}"
+  fi
   pause_return
 }
 
 # --- Monitor ---
 online_users() {
-  clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "               ${BOLD}MONITOR DE SESIONES ACTIVAS${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-
-  echo -e "${YELLOW}--- SSH LEGADO ---${NC}"
-  declare -A active_ssh
-  mapfile -t USERS < <(awk -F: '$3 >= 1000 && $1 != "nobody" && $1 != "systemd-network" && $1 != "messagebus" {print $1}' /etc/passwd 2>/dev/null)
-  
-  for user in "${USERS[@]}"; do
-      ssh_count=$(ps -u "$user" 2>/dev/null | grep -c "sshd")
-      total=$ssh_count
-      if [ "$total" -gt 0 ]; then active_ssh["$user"]=$total; fi
-  done
-
-  if [ "${#active_ssh[@]}" -eq 0 ]; then 
-      echo -e "  No hay usuarios de SSH legado autenticados en línea actualmente.\n"
-  else
-    printf "  %-25s %-15s\n" "USERNAME" "ACTIVE SESSIONS"
-    echo -e "${CYAN}  ----------------------------------------------------------${NC}"
-    for user in "${!active_ssh[@]}"; do 
-        if [ "${active_ssh[$user]}" -gt 1 ]; then
-            printf "  %-25s ${RED}%-15s (Multi-Login)${NC}\n" "$user" "${active_ssh[$user]}"
-        else
-            printf "  %-25s ${GREEN}%-15s${NC}\n" "$user" "${active_ssh[$user]}"
-        fi
-    done | sort
-    echo
-  fi
-
-  echo -e "${YELLOW}--- INICIOS DE SESIÓN ACTIVOS XRAY CORE (IPs Únicas Recientes) ---${NC}"
-  if grep -q '"loglevel": "warning"' /etc/xray/config.json 2>/dev/null; then
-      sed -i 's/"loglevel": "warning"/"loglevel": "info"/g' /etc/xray/config.json
-      systemctl restart xray 2>/dev/null
-      echo -e "  [Nota del Sistema] Registro de Xray habilitado. Reconecta a los usuarios para ver los logs.\n"
-  elif [ -f /var/log/xray/access.log ]; then
-      active_xray=$(tail -n 10000 /var/log/xray/access.log 2>/dev/null | grep "accepted" | awk '{ user=""; for(i=1;i<=NF;i++) if($i=="email:") user=$(i+1); if(user!="") { split($3, a, ":"); print user " " a[1] } }' | sort -u | awk '{print $1}' | uniq -c | sort -nr)
-      if [ -z "$active_xray" ]; then 
-          echo -e "  No se encontraron usuarios activos de Xray en los logs recientes.\n"
+  local u online max total_online total_max has_unlimited cutoff
+  local h1_total h1_active h2_total h2_active zv_total zv_active svc_state
+  total_online=0
+  total_max=0
+  has_unlimited=0
+  echo -e "\n${YELLOW}MONITOR DE SESIONES ACTIVAS — SSH (solo cuentas del panel)${NC}"
+  printf '  %-20s %-9s %s\n' "USUARIO" "EN LÍNEA" "MÁXIMO"
+  echo "  ------------------------------------------------"
+  while IFS= read -r u; do
+    [[ -z "$u" ]] && continue
+    is_protected_user "$u" && continue
+    online=$(ssh_count_online "$u")
+    max=$(ssh_limit_get "$u")
+    if [[ -z "$max" ]]; then max="sin límite"; has_unlimited=1; else total_max=$((total_max + max)); fi
+    total_online=$((total_online + online))
+    if (( online > 0 )); then
+      if [[ "$max" != "sin límite" ]] && (( online > max )); then
+        printf '  %-20s %-9s %s %s\n' "$u" "$online" "$max" "${RED}(Multi-Login)${NC}"
+      elif [[ "$max" != "sin límite" ]] && (( online == max )); then
+        printf '  %-20s %-9s %s %s\n' "$u" "$online" "$max" "${YELLOW}(al límite)${NC}"
       else
-          printf "  %-15s %-25s\n" "UNIQUE IPs" "USERNAME"
-          echo -e "${CYAN}  ----------------------------------------------------------${NC}"
-          while read -r count username; do 
-              if [ -n "$username" ]; then 
-                  if [ "$count" -gt 1 ]; then
-                      printf "  ${RED}%-15s${NC} %-25s ${RED}(Multi-IP)${NC}\n" "$count" "$username"
-                  else
-                      printf "  %-15s %-25s\n" "$count" "$username"
-                  fi
-              fi
-          done <<< "$active_xray"
+        printf '  %-20s %-9s %s\n' "$u" "$online" "$max"
       fi
-  else echo -e "  Log de acceso de Xray no encontrado.\n"; fi
-  
+    fi
+  done < <(list_real_users)
+  echo "  ------------------------------------------------"
+  echo -e "  Total conectados: ${YELLOW}${total_online}${NC}"
+  echo -e "  Máximo total: ${YELLOW}${total_max}${NC} (suma de los máximos por cuenta)"
+  (( has_unlimited == 1 )) && echo -e "  ${YELLOW}Nota: hay cuentas sin límite; no se cuentan en el máximo total.${NC}"
+  echo ""
+  echo -e "${YELLOW}XRAY — vistos recientemente (últimos 15 min, solo lectura)${NC}"
+  if [[ -f /var/log/xray/access.log ]]; then
+    cutoff=$(date -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')
+    tail -n 20000 /var/log/xray/access.log 2>/dev/null | awk -v cutoff="$cutoff" '
+      $1 >= cutoff && /accepted/ {
+        email=""
+        for (i=NF; i>=1; i--) { if ($i ~ /^\[.*\]$/) { email=$i; break } }
+        if (email != "") { gsub(/[\[\]]/, "", email); count[email]++ }
+      }
+      END { for (e in count) print "  " e " — " count[e] " conexion(es)" }
+    ' | sort
+    echo "  (fuente: /var/log/xray/access.log; una línea es una conexión vista, no una sesión garantizada)"
+  else
+    echo "  Log de acceso de Xray no encontrado."
+  fi
+  echo ""
+  echo -e "${YELLOW}HYSTERIA v1${NC}"
+  if systemctl is-active --quiet hysteria-server 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
+  h1_total=0; h1_active=0
+  if [[ -f "$HYST_USER_DB" ]]; then
+    h1_total=$(wc -l < "$HYST_USER_DB" 2>/dev/null || echo 0)
+    h1_active=$(awk -v d="$(date +%Y-%m-%d)" '$3 >= d {c++} END {print c+0}' "$HYST_USER_DB" 2>/dev/null || echo 0)
+  fi
+  echo "  Servicio: $svc_state | Cuentas registradas: $h1_total (vigentes: $h1_active)"
+  echo "  Sesiones en vivo: no se monitorea (Hysteria v1 no expone sesiones en vivo)."
+  echo ""
+  echo -e "${YELLOW}HYSTERIA 2${NC}"
+  if systemctl is-active --quiet hysteria2-server 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
+  h2_total=0; h2_active=0
+  if [[ -f "$HYST2_USER_DB" ]]; then
+    h2_total=$(wc -l < "$HYST2_USER_DB" 2>/dev/null || echo 0)
+    h2_active=$(awk -v d="$(date +%Y-%m-%d)" '$3 >= d {c++} END {print c+0}' "$HYST2_USER_DB" 2>/dev/null || echo 0)
+  fi
+  echo "  Servicio: $svc_state | Cuentas registradas: $h2_total (vigentes: $h2_active)"
+  echo "  Sesiones en vivo: no se monitorea (Hysteria 2 no expone sesiones en vivo)."
+  echo ""
+  echo -e "${YELLOW}ZIVPN${NC}"
+  if systemctl is-active --quiet zivpn.service 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
+  zv_total=0; zv_active=0
+  if [[ -f "$ZIVPN_USER_DB" ]]; then
+    zv_total=$(wc -l < "$ZIVPN_USER_DB" 2>/dev/null || echo 0)
+    zv_active=$(awk -v d="$(date +%Y-%m-%d)" '$3 >= d {c++} END {print c+0}' "$ZIVPN_USER_DB" 2>/dev/null || echo 0)
+  fi
+  echo "  Servicio: $svc_state | Cuentas registradas: $zv_total (vigentes: $zv_active)"
+  echo "  Sesiones en vivo: no se monitorea (ZiVPN no expone sesiones en vivo)."
+  echo ""
+  echo -e "${YELLOW}SLOWDNS${NC}"
+  if systemctl is-active --quiet server-sldns 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
+  echo "  Servicio: $svc_state"
+  echo "  Sesiones en vivo: no se monitorea (SlowDNS no expone sesiones por cliente)."
+  echo ""
+  echo -e "${YELLOW}UDP CUSTOM${NC}"
+  if systemctl is-active --quiet udp-custom 2>/dev/null; then svc_state="activo"; else svc_state="inactivo"; fi
+  echo "  Servicio: $svc_state"
+  echo "  Sesiones en vivo: no se monitorea (UDP Custom no expone sesiones por cliente)."
   pause_return
 }
 
 # --- Service Controls ---
 restart_service() {
-  local service_name="$1"
-  local display_name="$2"
-  echo -e "Reiniciando ${display_name}..."
-  systemctl restart $service_name 2>/dev/null || true
-  echo -e "${GREEN}✔ ${display_name} reiniciado.${NC}"
+  local -a services=() _split=()
+  local part=""
+  if (( $# == 0 )); then echo -e "${RED}restart_service: falta el nombre del servicio.${NC}"; return 1; fi
+  for part in "$@"; do
+    read -ra _split <<< "$part"
+    services+=("${_split[@]}")
+  done
+  systemctl restart "${services[@]}" 2>/dev/null || true
 }
 
 service_control_menu() {
@@ -2631,10 +2926,26 @@ service_control_menu() {
 
 # --- Backup & Restore ---
 backup_snapshot() {
-  clear; local out="/root/hextunnel_backup_$(date +%Y%m%d_%H%M%S).tar.gz"
-  echo -e "Empaquetando configuraciones del servidor..."
-  tar -czf "$out" /etc/ssh /etc/stunnel /etc/squid /etc/hysteria /etc/hysteria2 /etc/deekayvpn /etc/systemd/system/ws-proxy@.service /etc/xray 2>/dev/null
-  echo -e "\n${GREEN}✔ ¡Respaldo creado exitosamente!${NC}\nUbicación: ${YELLOW}$out${NC}"
+  local out="/root/hextunnel_backup_$(date +%Y%m%d%H%M%S).tar.gz"
+  local -a dirs=()
+  local d
+  echo -e "\nCreando respaldo..."
+  for d in /etc/ssh /etc/stunnel /etc/squid /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/deekayvpn /etc/systemd/system/ws-proxy@.service /etc/xray; do
+    [[ -e "$d" ]] && dirs+=("$d")
+  done
+  if tar -czf "$out" "${dirs[@]}" 2>/dev/null; then
+    if tar -tzf "$out" >/dev/null 2>&1; then
+      echo -e "\n${GREEN}✔ ¡Respaldo creado exitosamente!${NC}\nUbicación: ${YELLOW}$out${NC}"
+    else
+      rm -f "$out"
+      echo -e "${RED}Error: el respaldo se creó pero no pasa la verificación.${NC}"
+      return 1
+    fi
+  else
+    rm -f "$out"
+    echo -e "${RED}Error: no se pudo crear el respaldo.${NC}"
+    return 1
+  fi
   pause_return
 }
 
@@ -2643,22 +2954,31 @@ restore_snapshot() {
   echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}RESTAURAR CONFIGURACIÓN${NC}"
   echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  _nullglob_was_set=0; shopt -q nullglob && _nullglob_was_set=1
   shopt -s nullglob
   backups=(/root/hextunnel_backup_*.tar.gz)
+  (( _nullglob_was_set == 0 )) && shopt -u nullglob
   if [ ${#backups[@]} -eq 0 ]; then echo -e "${RED}  No se encontraron archivos de respaldo en /root/.${NC}"; pause_return; return; fi
   echo -e "  Respaldos Disponibles:\n"
   for i in "${!backups[@]}"; do printf "  [${YELLOW}%02d${NC}] %s\n" $((i+1)) "$(basename "${backups[$i]}")"; done
   echo -e "\n  [${YELLOW}00${NC}] Cancelar\n"
   read -rp "  Selecciona respaldo a restaurar: " sel
   if [[ "$sel" == "00" || "$sel" == "0" ]]; then return; fi
+  if ! [[ "$sel" =~ ^[0-9]+$ ]] || [ "$sel" -le 0 ] || [ "$sel" -gt "${#backups[@]}" ]; then echo -e "${RED}Selección inválida.${NC}"; pause_return; return; fi
   idx=$((sel-1))
   if [ -n "${backups[$idx]}" ]; then
     echo -e "\nRestaurando ${YELLOW}$(basename "${backups[$idx]}")${NC}..."
+  tar -tzf "${backups[$idx]}" >/dev/null 2>&1 || { echo -e "${RED}Error: el archivo de respaldo no es válido.${NC}"; pause_return; return; }
+  echo -e "\nContenido del respaldo:"
+  tar -tzf "${backups[$idx]}" 2>/dev/null | head -n 20
+  read -rp "¿Restaurar este respaldo? Se sobrescribirá la configuración actual. [y/N]: " _confirm
+  [[ "$_confirm" =~ ^[Yy]$ ]] || { echo "Restauración cancelada."; pause_return; return; }
     tar -xzf "${backups[$idx]}" -C /
     systemctl daemon-reload; systemctl restart ssh stunnel4 sslh squid nginx server-sldns hysteria-server badvpn ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086 xray slipstream danted dnsdist 2>/dev/null || true
     echo -e "${GREEN}✔ ¡Restauración completa!${NC}"
   else echo -e "${RED}Selección inválida.${NC}"; fi
   pause_return
+  (( _nullglob_was_set == 0 )) && shopt -u nullglob 2>/dev/null || true
 }
 
 # --- System Utilities ---
@@ -2687,7 +3007,7 @@ utilities_menu() {
       2) 
          clear
          echo -e "${YELLOW}Ejecutando Verificación de Restricción Regional (Inglés)...${NC}\n"
-         bash <(curl -sL https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/check.sh) -E en
+         hextunnel doctor 2>/dev/null || echo -e "${YELLOW}hextunnel doctor no disponible en esta instalación.${NC}"
          echo ""
          pause_return 
          ;;
@@ -2707,11 +3027,12 @@ change_domain() {
     current_cert=$(cat /etc/xray/cert_type 2>/dev/null || echo "desconocido")
     echo -e " Dominio/IP Actual: ${YELLOW}$current_dom${NC}  (certificado: ${YELLOW}$current_cert${NC})\n"
     read -rp " Ingresa Nuevo Dominio o IP: " new_dom
+  if ! valid_domain "$new_dom"; then echo -e "${RED}Error: dominio inválido.${NC}"; pause_return; return; fi
 
     if [ -z "$new_dom" ]; then echo -e "\n${RED}Acción cancelada.${NC}"; pause_return; return; fi
     if [ "$new_dom" = "$current_dom" ]; then echo -e "\n${RED}Es el mismo dominio/IP, sin cambios.${NC}"; pause_return; return; fi
 
-    SERVER_IP=$(curl -4 -s --max-time 2 ipv4.icanhazip.com || hostname -I | awk '{print $1}')
+    SERVER_IP=$(curl -4 -s --max-time 2 https://ipv4.icanhazip.com || hostname -I | awk '{print $1}')
 
     if [[ "$new_dom" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         echo -e "\n${YELLOW}Generando certificado autofirmado para la IP $new_dom...${NC}"
@@ -2797,6 +3118,7 @@ change_slowdns() {
     current_ns=$(grep 'ExecStart=' "$svc_file" | sed 's/.*server\.key \([^ ]*\) .*/\1/')
     echo -e " Nameserver Actual: ${YELLOW}$current_ns${NC}\n"
     read -rp " Ingresa Nuevo Nameserver (ej. ns1.dominio.com): " new_ns
+  if ! valid_domain "$new_ns"; then echo -e "${RED}Error: nameserver inválido.${NC}"; pause_return; return; fi
     ss_dom=$(cat /etc/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "")
     if [ -n "$new_ns" ] && [ "$new_ns" = "$ss_dom" ]; then
         echo -e "\n${RED}✘ Ese dominio ya lo usa Slipstream. dnsdist enruta por dominio, no pueden ser iguales.${NC}"
@@ -2804,6 +3126,9 @@ change_slowdns() {
     fi
     if [ -n "$new_ns" ] && [ "$new_ns" != "$current_ns" ]; then
         sed -i "s/$current_ns/$new_ns/g" "$svc_file"
+  mkdir -p /etc/deekayvpn 2>/dev/null || true
+  printf '%s\n' "$new_ns" > /etc/deekayvpn/slowdns_ns.txt 2>/dev/null || true
+  chmod 600 /etc/deekayvpn/slowdns_ns.txt 2>/dev/null || true
         systemctl daemon-reload; systemctl restart server-sldns
         echo -e "\n${GREEN}✔ Nameserver de SlowDNS actualizado a: $new_ns${NC}"
     else echo -e "\n${RED}Acción cancelada o se ingresó el mismo NS.${NC}"; fi
@@ -2830,6 +3155,7 @@ change_slipstream() {
     current_dom=$(cat /etc/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "No configurado")
     echo -e " Dominio Actual: ${YELLOW}$current_dom${NC}\n"
     read -rp " Ingresa Nuevo Dominio (enter para dejarlo igual): " new_dom
+  if ! valid_domain "$new_dom"; then echo -e "${RED}Error: dominio inválido.${NC}"; pause_return; return; fi
     [ -z "$new_dom" ] && { echo -e "\n${RED}Sin cambios.${NC}"; pause_return; return; }
     current_ns=$(grep 'ExecStart=' "$sldns_svc" 2>/dev/null | sed 's/.*server\.key \([^ ]*\) .*/\1/')
     if [ "$new_dom" = "$current_ns" ]; then
@@ -2885,7 +3211,7 @@ install_slipstream() {
 
     echo -e "${GREEN}Configurando Dante SOCKS...${NC}"
     EXT_IP="$(ip -4 addr show scope global 2>/dev/null | awk '/inet/{print $2}' | cut -d/ -f1 | head -1)"
-    [ -z "$EXT_IP" ] && EXT_IP="$(curl -s --max-time 5 ifconfig.me 2>/dev/null)"
+    [ -z "$EXT_IP" ] && EXT_IP="$(curl -s --max-time 5 https://ifconfig.me 2>/dev/null)"
     cat > /etc/danted.conf <<DANTE_EOF
 logoutput: syslog
 
@@ -2906,34 +3232,41 @@ socks pass {
     log: connect disconnect error
 }
 DANTE_EOF
-    systemctl restart danted; systemctl enable danted >/dev/null 2>&1
+    systemctl restart danted || { echo "ERROR: no se pudo reiniciar Dante." >&2; pause_return; return 1; }
+    systemctl enable danted >/dev/null 2>&1 || echo "ADVERTENCIA: no se pudo habilitar Dante." >&2
 
     echo -e "${GREEN}Instalando Rust (si hace falta)...${NC}"
+    # No se instala Rust automáticamente: el instalador Rust heredado
+    # ejecutaba código remoto mutable.
     if ! command -v cargo &>/dev/null; then
-        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y >/dev/null 2>&1
-        source "$HOME/.cargo/env"
-    else
-        source "$HOME/.cargo/env" 2>/dev/null || true
+        echo "ERROR: cargo no está instalado. Instala Rust (rustup oficial o el módulo mantenido) y vuelve a intentarlo." >&2
+        pause_return; return 1
     fi
+    source "$HOME/.cargo/env" 2>/dev/null || true
 
     echo -e "${GREEN}Clonando y compilando Slipstream (esto tarda unos minutos)...${NC}"
     if [ -d "$SlipstreamInstallDir/.git" ]; then
-        cd "$SlipstreamInstallDir"
+        cd "$SlipstreamInstallDir" || { echo "ERROR: no se pudo entrar a $SlipstreamInstallDir." >&2; pause_return; return 1; }
     else
         rm -rf "$SlipstreamInstallDir"
-        git clone --quiet https://github.com/Mygod/slipstream-rust.git "$SlipstreamInstallDir"
-        cd "$SlipstreamInstallDir"
+        git clone --quiet https://github.com/Mygod/slipstream-rust.git "$SlipstreamInstallDir" || { echo "ERROR: no se pudo clonar slipstream-rust." >&2; pause_return; return 1; }
+        cd "$SlipstreamInstallDir" || { echo "ERROR: no se pudo entrar a $SlipstreamInstallDir." >&2; pause_return; return 1; }
     fi
-    git fetch --quiet origin
-    git checkout --quiet "$SlipstreamPinnedCommit"
-    git submodule update --init --recursive --quiet
-    cargo build --release -p slipstream-server --quiet 2>&1
+    git fetch --quiet origin || { echo "ERROR: no se pudo actualizar slipstream-rust." >&2; pause_return; return 1; }
+    git checkout --quiet "$SlipstreamPinnedCommit" || { echo "ERROR: no se pudo fijar slipstream-rust en $SlipstreamPinnedCommit." >&2; pause_return; return 1; }
+    if [[ "$(git rev-parse HEAD)" != "$SlipstreamPinnedCommit" ]]; then
+        echo "ERROR: slipstream-rust no quedó en el commit fijado $SlipstreamPinnedCommit." >&2
+        pause_return; return 1
+    fi
+    git submodule update --init --recursive --quiet || { echo "ERROR: no se pudieron actualizar los submódulos de slipstream-rust." >&2; pause_return; return 1; }
+    cargo build --release -p slipstream-server --quiet 2>&1 || { echo "ERROR: falló la compilación de slipstream-server." >&2; pause_return; return 1; }
     cd /root
 
     cat > /etc/systemd/system/slipstream.service <<SLIPSTREAM_EOF
 [Unit]
 Description=Slipstream DNS Tunnel Server
 After=network.target danted.service
+Wants=danted.service
 
 [Service]
 Type=simple
@@ -2952,8 +3285,11 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 SLIPSTREAM_EOF
-    systemctl daemon-reload; systemctl enable slipstream >/dev/null 2>&1; systemctl restart slipstream
+    systemctl daemon-reload
+    systemctl enable slipstream >/dev/null 2>&1 || echo "ADVERTENCIA: no se pudo habilitar SlipStream." >&2
+    systemctl restart slipstream || { echo "ERROR: no se pudo reiniciar SlipStream." >&2; pause_return; return 1; }
     echo "$SlipstreamDomain" > /etc/deekayvpn/slipstream_domain.txt
+    chmod 600 /etc/deekayvpn/slipstream_domain.txt
 
     echo -e "${GREEN}Configurando dnsdist como multiplexor en el puerto 53...${NC}"
     mkdir -p "$(dirname "$DnsdistConf")"
@@ -2971,7 +3307,9 @@ setPoolServers("slipstream_pool", {getServer(1)})
 
 addAction(AllRule(), DropAction())
 DNSDIST_EOF
-    systemctl daemon-reload; systemctl enable dnsdist >/dev/null 2>&1; systemctl restart dnsdist
+    systemctl daemon-reload
+    systemctl enable dnsdist >/dev/null 2>&1 || echo "ADVERTENCIA: no se pudo habilitar dnsdist." >&2
+    systemctl restart dnsdist || { echo "ERROR: no se pudo reiniciar dnsdist." >&2; pause_return; return 1; }
 
     if systemctl is-active --quiet slipstream && systemctl is-active --quiet dnsdist && systemctl is-active --quiet danted; then
         echo -e "\n${GREEN}✔ SlipStream instalado y multiplexado con SlowDNS en el puerto 53.${NC}"
@@ -3044,7 +3382,7 @@ advanced_menu() {
     echo -e "  [${YELLOW}00${NC}] Atrás\n"
     read -rp "  Selecciona una opción: " opt
     case "$opt" in
-      1|01) clear; cat /etc/hysteria/config.json 2>/dev/null || echo "No encontrado."; pause_return ;;
+      1|01) clear; cat /etc/hysteria1/config.json 2>/dev/null || echo "No encontrado."; pause_return ;;
     2|02) 
         clear; echo -e "[1] SSH  [2] WS-Proxies  [3] Hysteria  [4] Stunnel  [5] SlowDNS  [6] Xray  [7] Slipstream  [8] dnsdist (Multiplexor)  [9] Dante SOCKS  [10] Hysteria 2\n"
         read -rp "Selecciona log: " lopt
@@ -3059,7 +3397,7 @@ advanced_menu() {
           8) journalctl -u dnsdist -n 50 --no-pager ;;
           9) journalctl -u danted -n 50 --no-pager ;;
           10) journalctl -u hysteria2-server -n 50 --no-pager ;;
-        esac; pause_return ;;
+        *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac; pause_return ;;
       3|03) change_domain ;;
       4|04) change_slowdns ;;
       8|08) change_slipstream ;;
@@ -3068,31 +3406,100 @@ advanced_menu() {
       9|09) restart_service "server-sldns hysteria-server hysteria2-server badvpn udp-custom zivpn" "UDP Core Services"; pause_return ;;
       5|05) remove_script ;;
       0|00) break ;;
+    *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;;
     esac
   done
 }
 
 remove_script() {
-  clear
-  echo -e "${RED}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "                     ${BOLD}DESINSTALACIÓN COMPLETA${NC}"
-  echo -e "${RED}══════════════════════════════════════════════════════════════${NC}"
-  read -rp "  ¿Estás completamente seguro? [y/N]: " ans
-  if [[ "$ans" =~ ^[Yy]$ ]]; then
-      echo -e "\nDeteniendo servicios..."
-      systemctl stop ws-proxy@* server-sldns badvpn hysteria-server hysteria2-server sslh stunnel4 squid nginx xray slipstream danted dnsdist 2>/dev/null || true
-      systemctl disable ws-proxy@* server-sldns badvpn hysteria-server hysteria2-server xray slipstream danted dnsdist 2>/dev/null || true
-      echo "Eliminando archivos..."
-      rm -f /etc/systemd/system/ws-proxy@.service /etc/systemd/system/server-sldns.service /etc/systemd/system/badvpn.service /etc/systemd/system/xray.service /etc/systemd/system/slipstream.service /etc/systemd/system/hysteria2-server.service
-      rm -f /etc/cron.d/service-checker /etc/cron.d/logrotate /etc/cron.d/xray-expiry /etc/cron.d/hysteria-expiry /etc/cron.d/hysteria2-expiry /etc/sysctl.d/99-freenet-tuning.conf /etc/security/limits.d/99-freenet.conf
-      rm -rf /etc/deekayvpn /etc/slowdns /etc/socksproxy /etc/xray /etc/hysteria /etc/hysteria2 /usr/local/bin/hysteria2 /usr/local/libexec/hysteria2-auth /etc/dnsdist /etc/danted.conf /opt/slipstream-rust /usr/local/bin/menu /usr/bin/menu /usr/bin/Menu
-      systemctl daemon-reload; sysctl --system >/dev/null 2>&1 || true
-      echo -e "${GREEN}✔ Eliminación completa.${NC}"
-  else echo "Cancelado."; fi
+  local ans ans2 v_all v_default
+  echo -e "${RED}ADVERTENCIA: Esto eliminará Hex Tunnel, sus configuraciones y el framework modular.${NC}"
+  read -rp "¿Desinstalar todo? [y/N]: " ans
+  [[ "$ans" =~ ^[Yy]$ ]] || { echo "Desinstalación cancelada."; pause_return; return; }
+  read -rp "Escribe DESINSTALAR para confirmar: " ans2
+  [[ "$ans2" == "DESINSTALAR" ]] || { echo "Desinstalación cancelada."; pause_return; return; }
+  v_all=0; v_default=0
+  if [[ -f /etc/deekayvpn/ipv6-state.env ]]; then
+    v_all=$(grep -E '^all=' /etc/deekayvpn/ipv6-state.env 2>/dev/null | cut -d= -f2 | tr -dc '01' || echo 0)
+    v_default=$(grep -E '^default=' /etc/deekayvpn/ipv6-state.env 2>/dev/null | cut -d= -f2 | tr -dc '01' || echo 0)
+    [[ -z "$v_all" ]] && v_all=0
+    [[ -z "$v_default" ]] && v_default=0
+  fi
+  systemctl disable --now hextunnel-license-renew.timer hextunnel-license-renew.service 2>/dev/null || true
+  systemctl disable --now hextunnel-ssh-limit.timer hextunnel-ssh-limit.service 2>/dev/null || true
+  systemctl stop "ws-proxy@*" server-sldns badvpn hysteria-server hysteria2-server sslh stunnel4 squid nginx xray slipstream danted dnsdist zivpn.service slowdns 2>/dev/null || true
+  systemctl disable "ws-proxy@*" ws-proxy@.service server-sldns badvpn hysteria-server hysteria2-server xray slipstream danted dnsdist zivpn.service slowdns 2>/dev/null || true
+  systemctl daemon-reload 2>/dev/null || true
+  rm -rf /etc/deekayvpn /etc/slowdns /etc/socksproxy /etc/xray /etc/hysteria /etc/hysteria1 /etc/hysteria2 /usr/local/bin/hysteria2 /usr/local/libexec/hysteria2-auth /etc/dnsdist /etc/danted.conf /opt/slipstream-rust /usr/local/bin/menu /usr/bin/menu /usr/bin/Menu
+  rm -rf /opt/hextunnel /etc/hextunnel /var/lib/hextunnel /var/backups/hextunnel
+  rm -f /usr/local/bin/hextunnel* 2>/dev/null || true
+  echo "$v_all" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true
+  echo "$v_default" > /proc/sys/net/ipv6/conf/default/disable_ipv6 2>/dev/null || true
+  sysctl -w net.ipv6.conf.all.disable_ipv6="$v_all" net.ipv6.conf.default.disable_ipv6="$v_default" 2>/dev/null || true
+  sed -i '/disable_ipv6/d' /etc/deekaystartup 2>/dev/null || true
+  rm -f /etc/sysctl.d/99-disable-ipv6.conf 2>/dev/null || true
+  echo -e "${GREEN}Eliminación completa.${NC}"
+  echo "Se eliminaron: servicios heredados, framework modular (/opt/hextunnel, /etc/hextunnel), temporizadores de licencia/límite SSH y el menú."
+  echo "IPv6 restaurado a su estado previo a la instalación (all=$v_all, default=$v_default)."
   pause_return
 }
 
 # --- Main Dashboard ---
+update_xray_core() {
+  local arch asset ver tmpdir expected actual old_bin
+  ver="v26.5.9"
+  case "$(uname -m 2>/dev/null)" in
+    x86_64|amd64) asset="Xray-linux-64.zip" ;;
+    aarch64|arm64) asset="Xray-linux-arm64-v8a.zip" ;;
+    *) echo -e "${RED}Arquitectura no soportada: $(uname -m 2>/dev/null).${NC}"; pause_return; return 1 ;;
+  esac
+  command -v wget >/dev/null 2>&1 || { echo -e "${RED}wget no disponible.${NC}"; pause_return; return 1; }
+  command -v unzip >/dev/null 2>&1 || { echo -e "${RED}unzip no disponible.${NC}"; pause_return; return 1; }
+  command -v sha256sum >/dev/null 2>&1 || { echo -e "${RED}sha256sum no disponible.${NC}"; pause_return; return 1; }
+  tmpdir="$(mktemp -d /tmp/xray-update.XXXXXX)" || { echo -e "${RED}No se pudo crear el directorio temporal.${NC}"; pause_return; return 1; }
+  echo "Descargando Xray Core ${ver} (${asset})..."
+  if ! wget -qO "$tmpdir/xray.zip" "https://github.com/XTLS/Xray-core/releases/download/${ver}/${asset}"; then
+    echo -e "${RED}Error: no se pudo descargar Xray ${ver}.${NC}"; rm -rf "$tmpdir"; pause_return; return 1
+  fi
+  if ! wget -qO "$tmpdir/xray.zip.dgst" "https://github.com/XTLS/Xray-core/releases/download/${ver}/${asset}.dgst"; then
+    echo -e "${RED}Error: no se pudo descargar el digest de Xray ${ver}.${NC}"; rm -rf "$tmpdir"; pause_return; return 1
+  fi
+  expected=$(awk '$1=="SHA2-256"{print $2; exit}' "$tmpdir/xray.zip.dgst" 2>/dev/null || true)
+  actual=$(sha256sum "$tmpdir/xray.zip" 2>/dev/null | awk '{print $1}')
+  if [[ -z "$expected" || "$actual" != "$expected" ]]; then
+    echo -e "${RED}Error: el checksum SHA-256 de Xray ${ver} no coincide.${NC}"; rm -rf "$tmpdir"; pause_return; return 1
+  fi
+  if ! unzip -q -o "$tmpdir/xray.zip" -d "$tmpdir/xray" 2>/dev/null; then
+    echo -e "${RED}Error: no se pudo descomprimir Xray ${ver}.${NC}"; rm -rf "$tmpdir"; pause_return; return 1
+  fi
+  [[ -x "$tmpdir/xray/xray" ]] || { echo -e "${RED}Error: el paquete no contiene el binario xray.${NC}"; rm -rf "$tmpdir"; pause_return; return 1; }
+  old_bin="/usr/local/bin/xray.bak.$(date +%Y%m%d%H%M%S)"
+  systemctl stop xray 2>/dev/null || true
+  if [[ -f /usr/local/bin/xray ]]; then
+    cp -a /usr/local/bin/xray "$old_bin" 2>/dev/null || { echo -e "${RED}Error: no se pudo respaldar el binario actual.${NC}"; systemctl start xray 2>/dev/null || true; rm -rf "$tmpdir"; pause_return; return 1; }
+  fi
+  if ! mv -f "$tmpdir/xray/xray" /usr/local/bin/xray 2>/dev/null; then
+    echo -e "${RED}Error: no se pudo instalar el nuevo binario.${NC}"
+    [[ -f "$old_bin" ]] && cp -a "$old_bin" /usr/local/bin/xray 2>/dev/null || true
+    systemctl start xray 2>/dev/null || true; rm -rf "$tmpdir"; pause_return; return 1
+  fi
+  chmod +x /usr/local/bin/xray 2>/dev/null || true
+  if ! /usr/local/bin/xray version >/dev/null 2>&1; then
+    echo -e "${RED}Error: el nuevo binario no ejecuta. Restaurando respaldo.${NC}"
+    [[ -f "$old_bin" ]] && cp -a "$old_bin" /usr/local/bin/xray 2>/dev/null || true
+    systemctl start xray 2>/dev/null || true; rm -rf "$tmpdir"; pause_return; return 1
+  fi
+  systemctl start xray 2>/dev/null || true
+  if systemctl is-active --quiet xray 2>/dev/null; then
+    echo -e "${GREEN}✔ ¡Xray actualizado a ${ver}!${NC}"
+    [[ -f "$old_bin" ]] && echo -e "Respaldo anterior: ${YELLOW}$old_bin${NC}"
+  else
+    echo -e "${RED}Error: xray no levantó tras la actualización. Respaldo en ${old_bin}.${NC}"
+    rm -rf "$tmpdir"; pause_return; return 1
+  fi
+  rm -rf "$tmpdir"
+  pause_return
+}
 draw_header() {
   local os_name=$(. /etc/os-release 2>/dev/null; echo "${ID:-UNKNOWN}" | tr '[:lower:]' '[:upper:]')
   local os_ver=$(. /etc/os-release 2>/dev/null; echo "${VERSION_ID:-}")
@@ -3133,12 +3540,12 @@ while true; do
   echo -e "  [${YELLOW}03${NC}] Gestión de Cuentas Hysteria (UDP)"
   echo -e "  [${YELLOW}04${NC}] Gestión de Cuentas Hysteria 2 (UDP)"
   echo -e "  [${YELLOW}05${NC}] ZiVPN Account Management (UDP)"
-  echo -e "  [${YELLOW}05${NC}] Monitorear Conexiones Activas"
-  echo -e "  [${YELLOW}06${NC}] Control de Servicios (Reiniciar Protocolos)"
-  echo -e "  [${YELLOW}07${NC}] Respaldar y Restaurar Datos"
-  echo -e "  [${YELLOW}08${NC}] Utilidades del Sistema (BBR y Netflix)"
-  echo -e "  [${YELLOW}09${NC}] Configuración Avanzada (Dominio / Nameserver)"
-  echo -e "  [${YELLOW}10${NC}] Reiniciar Servidor"
+  echo -e "  [${YELLOW}06${NC}] Monitorear Conexiones Activas"
+  echo -e "  [${YELLOW}07${NC}] Control de Servicios (Reiniciar Protocolos)"
+  echo -e "  [${YELLOW}08${NC}] Respaldar y Restaurar Datos"
+  echo -e "  [${YELLOW}09${NC}] Utilidades del Sistema (BBR y Netflix)"
+  echo -e "  [${YELLOW}10${NC}] Configuración Avanzada (Dominio / Nameserver)"
+  echo -e "  [${YELLOW}11${NC}] Reiniciar Servidor"
   echo -e "  [${RED}00${NC}] Salir\n"
   read -rp "  ► Selecciona una opción: " opt
   case "$opt" in
@@ -3146,41 +3553,43 @@ while true; do
       while true; do
         clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS SSH${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
         echo -e "  [${YELLOW}1${NC}] Crear Usuario SSH\n  [${YELLOW}2${NC}] Extender Expiración\n  [${YELLOW}3${NC}] Eliminar Usuario SSH\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}0${NC}] Atrás\n"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) create_user;; 2) extend_user;; 3) delete_user;; 4) list_real_users | nl -w2 -s'. '; pause_return;; 0) break;; esac
+        read -rp "  ► Opción: " sub; case "$sub" in 1) create_user;; 2) extend_user;; 3) delete_user;; 4) list_ssh_users; pause_return;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
     2|02) 
       while true; do
         clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS XRAY${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
         echo -e "  [${YELLOW}1${NC}] Agregar Cuenta Xray\n  [${YELLOW}2${NC}] Renovar Cuenta Xray\n  [${YELLOW}3${NC}] Eliminar Cuenta Xray\n  [${YELLOW}4${NC}] Mostrar Enlaces de Config\n  [${YELLOW}5${NC}] Forzar Eliminación de Usuarios Xray Expirados\n  [${YELLOW}6${NC}] Actualizar Versión de Xray Core\n  [${YELLOW}0${NC}] Atrás\n"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) add_xray;; 2) renew_xray;; 3) del_xray;; 4) show_xray;; 5) /usr/local/bin/exp-check; echo "Usuarios Xray expirados eliminados."; pause_return;; 6) systemctl stop xray; XRAY_VER="v26.5.9"; echo "Reinstalando Xray Core ${XRAY_VER}..."; wget -qO /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VER}/Xray-linux-64.zip"; unzip -q -o /tmp/xray.zip -d /tmp/xray/ && mv -f /tmp/xray/xray /usr/local/bin/xray; systemctl start xray; echo -e "${GREEN}✔ ¡Xray Restaurado a ${XRAY_VER}!${NC}"; pause_return;; 0) break;; esac
+  echo -e "  [${YELLOW}7${NC}] Listar Todas Las Cuentas"
+        read -rp "  ► Opción: " sub; case "$sub" in 1) add_xray;; 2) renew_xray;; 3) del_xray;; 4) show_xray;; 5) /usr/local/bin/exp-check; echo "Usuarios Xray expirados eliminados."; pause_return;; 6) update_xray_core;; 0) break;; 7|07) list_xray; pause_return;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
     3|03)
       while true; do
         clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS HYSTERIA${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
         echo -e "  [${YELLOW}1${NC}] Agregar Cuenta Hysteria\n  [${YELLOW}2${NC}] Renovar Cuenta Hysteria\n  [${YELLOW}3${NC}] Eliminar Cuenta Hysteria\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Editar Velocidades Subida/Bajada\n  [${YELLOW}6${NC}] Cambiar Obfs\n  [${YELLOW}0${NC}] Atrás\n"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) add_hysteria;; 2) extend_hysteria;; 3) del_hysteria;; 4) list_hysteria;; 5) speed_hysteria;; 6) change_obfs_hysteria;; 0) break;; esac
+        read -rp "  ► Opción: " sub; case "$sub" in 1) add_hysteria;; 2) extend_hysteria;; 3) del_hysteria;; 4) list_hysteria;; 5) speed_hysteria;; 6) change_obfs_hysteria;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
     4|04)
       while true; do
         clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS HYSTERIA 2${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
         echo -e "  [${YELLOW}1${NC}] Agregar Cuenta Hysteria 2\n  [${YELLOW}2${NC}] Renovar Cuenta Hysteria 2\n  [${YELLOW}3${NC}] Eliminar Cuenta Hysteria 2\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Enlace de Cuenta\n  [${YELLOW}0${NC}] Atrás\n"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) add_hysteria2;; 2) extend_hysteria2;; 3) del_hysteria2;; 4) list_hysteria2;; 5) show_hysteria2;; 0) break;; esac
+        read -rp "  ► Opción: " sub; case "$sub" in 1) add_hysteria2;; 2) extend_hysteria2;; 3) del_hysteria2;; 4) list_hysteria2;; 5) show_hysteria2;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
       5|05)
       while true; do
         clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTION DE CUENTAS ZIVPN${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
         echo -e "  [${YELLOW}1${NC}] Agregar Cuenta ZiVPN\n  [${YELLOW}2${NC}] Renovar Cuenta ZiVPN\n  [${YELLOW}3${NC}] Eliminar Cuenta ZiVPN\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}0${NC}] Atrás\n"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) add_zivpn;; 2) extend_zivpn;; 3) del_zivpn;; 4) list_zivpn;; 0) break;; esac
+        read -rp "  ► Opción: " sub; case "$sub" in 1) add_zivpn;; 2) extend_zivpn;; 3) del_zivpn;; 4) list_zivpn;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
     6|06) online_users ;;
     7|07) service_control_menu ;;
     8|08)
       clear; echo -e "  [1] Respaldar Configuraciones del Sistema\n  [2] Restaurar Desde Respaldo\n  [0] Atrás"
-      read -rp " Selecciona: " subopt; case "$subopt" in 1) backup_snapshot;; 2) restore_snapshot;; esac ;;
+      read -rp " Selecciona: " subopt; case "$subopt" in 1) backup_snapshot;; 2) restore_snapshot;; 0) ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac ;;
     9|09) utilities_menu ;;
     10) advanced_menu ;;
     11) clear; read -rp "¿Reiniciar el servidor ahora? [y/N]: " ans; [[ "$ans" =~ ^[Yy]$ ]] && reboot ;;
     0|00) clear; exit 0 ;;
+    *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;;
   esac
 done
 EOF_MENU
@@ -3214,6 +3623,12 @@ fi
 chown -R www-data:www-data /home/vps/public_html
 clear
 figlet Hex Auto Script By JotchuaDevz -c | lolcat
+if [[ -n "${PASSWORD:-}" ]]; then
+  printf '%s\n' "  Contrasena Hysteria / ZiVPN / UDP (guardala, solo se muestra una vez): ${PASSWORD}"
+fi
+if [[ -n "${OBFS:-}" ]]; then
+  printf '%s\n' "  Obfuscation (obfs): ${OBFS}"
+fi
 echo "       ¡Instalación Completa! El sistema necesita reiniciarse para aplicar todos los cambios! "
 history -c; rm /root/full.sh 2>/dev/null || true
 if [[ "$HEXTUNNEL_NO_REBOOT" == "1" ]]; then

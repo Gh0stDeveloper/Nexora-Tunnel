@@ -64,6 +64,7 @@ jobs:
             lib/validation.sh
           bash tests/unit/test-module-contract.sh
           bash tests/security/test-hardening.sh
+          bash tests/unit/test-menu-parity.sh
 
       - name: Run native ARM64 installer dry-run
         shell: bash

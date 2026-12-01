@@ -46,6 +46,9 @@ EOF
 }
 
 hysteria2_install_expiry() {
+  # ACC-L2: el job de expiración usa lock con timeout (flock -w 30), archivo
+  # temporal mktemp, validación del resultado antes de instalarlo y respaldo
+  # para restaurar si la instalación falla, como los jobs de Xray/Hysteria.
   write_file /usr/local/sbin/hextunnel-hysteria2-expire 700 <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -55,9 +58,15 @@ user_db=/etc/hysteria2/users.txt
 exec 9>/run/lock/hextunnel-hysteria2.lock
 flock -w 30 9
 work="$(mktemp /tmp/hextunnel-hysteria2-users.XXXXXX)"
-trap 'rm -f "$work"' EXIT
+trap 'rm -f "$work" "$work.backup"' EXIT
 awk -v today="$(date +%Y-%m-%d)" '$3 >= today' "$user_db" > "$work"
-install -m 640 -o root -g hextunnel-hysteria2 "$work" "$user_db"
+# Validar el resultado antes de tocar el archivo vivo: cada línea debe tener
+# 3 campos (usuario, token, expiración YYYY-MM-DD).
+awk 'NF != 3 {exit 1} $3 !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ {exit 1}' "$work" \
+  || { echo "hextunnel-hysteria2-expire: resultado inválido; se conserva $user_db" >&2; exit 1; }
+cp -p "$user_db" "$work.backup"
+install -m 640 -o root -g hextunnel-hysteria2 "$work" "$user_db" \
+  || { install -m 640 -o root -g hextunnel-hysteria2 "$work.backup" "$user_db"; exit 1; }
 EOF
   write_file /etc/cron.d/hextunnel-hysteria2-expiry 644 <<'EOF'
 11 0 * * * root /usr/local/sbin/hextunnel-hysteria2-expire >/dev/null 2>&1

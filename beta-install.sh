@@ -72,12 +72,19 @@ beta_main() {
     "https://codeload.github.com/${repository}/tar.gz/${ref}" \
     -o "$archive" || beta_error "No se pudo descargar el commit beta fijado."
 
-  if [[ -n "$expected_sha" ]]; then
-    [[ "$expected_sha" =~ ^[0-9a-fA-F]{64}$ ]] \
-      || beta_error "HEXTUNNEL_BETA_ARCHIVE_SHA256 debe contener 64 caracteres hexadecimales."
-    printf '%s  %s\n' "${expected_sha,,}" "$archive" | sha256sum -c - >/dev/null \
-      || beta_error "El paquete beta no coincide con el SHA-256 configurado."
-  fi
+  # INF-H7: HEXTUNNEL_BETA_ARCHIVE_SHA256 es OBLIGATORIO. Sin él, la descarga
+  # se aceptaría solo por TLS + lo que devuelva la API de GitHub, y un repo
+  # comprometido significaría ejecución arbitraria como root sin ninguna
+  # comprobación independiente. El hash debe publicarse fuera de banda (CI /
+  # manifiesto firmado del release) y fijarse antes de invocar este script;
+  # install.sh documenta el origen. No hay salto silencioso: sin hash, no
+  # hay instalación.
+  [[ -n "$expected_sha" ]] \
+    || beta_error "HEXTUNNEL_BETA_ARCHIVE_SHA256 es obligatorio: el paquete beta debe verificarse con el SHA-256 publicado fuera de banda (CI/manifiesto firmado)."
+  [[ "$expected_sha" =~ ^[0-9a-fA-F]{64}$ ]] \
+    || beta_error "HEXTUNNEL_BETA_ARCHIVE_SHA256 debe contener 64 caracteres hexadecimales."
+  printf '%s  %s\n' "${expected_sha,,}" "$archive" | sha256sum -c - >/dev/null \
+    || beta_error "El paquete beta no coincide con el SHA-256 configurado."
 
   beta_validate_archive_paths "$archive"
   tar -xzf "$archive" -C "$extract_root"
@@ -88,10 +95,17 @@ beta_main() {
   entrypoint="${entrypoint_matches[0]}"
   package_root="${entrypoint%/bin/hextunnel-beta-install}"
   chmod 700 "$entrypoint"
-  # El tarball de codeload conserva los modos de git (100644): los binarios
-  # de bin/ no quedan ejecutables y el instalador heredado los invoca
-  # directamente. Se les da permiso de ejecución aquí.
-  chmod 700 "$package_root"/bin/*
+  # INF-L1: el tarball de codeload conserva los modos de git (100644): los
+  # binarios de bin/ no quedan ejecutables y el instalador heredado los invoca
+  # directamente. Se da permiso de ejecución SOLO a los archivos con shebang,
+  # no a todo bin/*: un archivo sin shebang nunca debe volverse ejecutable por
+  # el hecho de haber aterrizado en bin/.
+  local bin_file first_line
+  for bin_file in "$package_root"/bin/*; do
+    [[ -f "$bin_file" ]] || continue
+    IFS= read -r first_line < "$bin_file" || continue
+    [[ "$first_line" == '#!'* ]] && chmod 700 "$bin_file"
+  done
 
   if [[ "$verify_only" == 1 ]]; then
     printf 'Paquete beta verificado correctamente para el commit %s.\n' "${ref,,}"

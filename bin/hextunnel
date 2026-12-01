@@ -198,6 +198,8 @@ rollback_command() {
 
 case "${1:-help}" in
   version|--version|-V)
+    # MEN-L5: version no acepta argumentos.
+    (($# <= 1)) || { usage; exit 64; }
     printf 'Hex Tunnel %s (%s)\n' "$HEXTUNNEL_VERSION" "$HEXTUNNEL_RELEASE_CHANNEL"
     ;;
   preflight)
@@ -206,6 +208,8 @@ case "${1:-help}" in
     if ((${#modules[@]} == 0)); then
       modules=(ssh xray hysteria hysteria2 udp-custom slowdns slipstream zivpn webmin)
     fi
+    # MEN-L5: un módulo desconocido ya se rechaza en resolve_module_dependencies
+    # (die); no hay argumento suelto que se ignore.
     resolve_module_dependencies modules
     preflight_all "${modules[@]}"
     ;;
@@ -213,12 +217,22 @@ case "${1:-help}" in
     shift
     if [[ "${1:-}" == --report ]]; then
       shift
+      # MEN-L5: --report exige el nombre de archivo; antes, "doctor --report"
+      # sin archivo escribía el informe en la ruta por defecto sin avisar.
+      [[ -n "${1:-}" ]] || { usage; exit 64; }
+      (($# == 1)) || { usage; exit 64; }
       doctor "${1:-}"
-    else
+    elif (($# == 0)); then
       doctor
+    else
+      # MEN-L5: doctor no acepta otros argumentos ("doctor foo" se ignoraba).
+      usage
+      exit 64
     fi
     ;;
   status)
+    # MEN-L5: status no acepta argumentos.
+    (($# <= 1)) || { usage; exit 64; }
     for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do
       if module_is_installed "$module"; then
         printf '%-14s ' "$module"

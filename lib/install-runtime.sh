@@ -355,6 +355,21 @@ ipv6_ssh_session_active() {
   [[ -n "$remote" && "$remote" == *:* ]]
 }
 
+# INF-M3 — Política IPv6 única para todas las rutas de instalación:
+#   * Instalador modular (install.sh): deshabilita IPv6 (drop-in sysctl +
+#     valores en vivo) salvo HEXTUNNEL_DISABLE_IPV6=0 o sesión SSH por IPv6.
+#     El estado previo queda en $HEXTUNNEL_STATE/ipv6-state.env y el rollback
+#     de la transacción restaura los valores en vivo (restore_ipv6_runtime_state).
+#   * Instalador heredado sanitizado: conserva IPv6 (sus líneas de
+#     desactivación son no-ops); no escribe el drop-in ni el estado.
+#   * bin/hextunnel-finalize-install: no toca IPv6.
+#   * Desinstalación completa (install.sh uninstall --all): quita el drop-in
+#     y restaura los valores previos del estado (network_restore_ipv6_policy).
+#   Sin estado previo registrado, se quita el drop-in y se vuelve a 0
+#   (habilitado) con aviso: el valor anterior es desconocido.
+HEXTUNNEL_IPV6_STATE_FILE="${HEXTUNNEL_IPV6_STATE_FILE:-$HEXTUNNEL_STATE/ipv6-state.env}"
+HEXTUNNEL_IPV6_DROPIN=/etc/sysctl.d/99-hextunnel-disable-ipv6.conf
+
 network_ipv6_capture_runtime() {
   local file="$HEXTUNNEL_TRANSACTION_DIR/ipv6-runtime.env"
   [[ -n "${HEXTUNNEL_TRANSACTION_DIR:-}" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
@@ -363,6 +378,21 @@ IPV6_ALL_PREVIOUS=$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || 
 IPV6_DEFAULT_PREVIOUS=$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6 2>/dev/null || printf 0)
 EOF
   chmod 600 "$file"
+}
+
+# INF-M3: registra el estado IPv6 previo a la instalación en un archivo de
+# estado persistente (no solo en la transacción), para poder restaurarlo en
+# la desinstalación completa aunque la transacción ya no exista.
+network_ipv6_record_pre_install_state() {
+  [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
+  ensure_dir 700 "$HEXTUNNEL_STATE"
+  cat > "$HEXTUNNEL_IPV6_STATE_FILE" <<EOF
+IPV6_ALL_PREVIOUS=$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || printf 0)
+IPV6_DEFAULT_PREVIOUS=$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6 2>/dev/null || printf 0)
+IPV6_DISABLED_BY_HEXTUNNEL=1
+IPV6_RECORDED_AT=$(date -Is)
+EOF
+  chmod 600 "$HEXTUNNEL_IPV6_STATE_FILE"
 }
 
 network_prepare_ipv4_only_configs() {
@@ -410,8 +440,9 @@ network_apply_ipv6_policy() {
     return 0
   fi
   network_ipv6_capture_runtime
+  network_ipv6_record_pre_install_state
   network_prepare_ipv4_only_configs
-  write_file /etc/sysctl.d/99-hextunnel-disable-ipv6.conf 644 <<'EOF'
+  write_file "$HEXTUNNEL_IPV6_DROPIN" 644 <<'EOF'
 # Administrado por Hex Tunnel.
 net.ipv6.conf.all.disable_ipv6 = 1
 net.ipv6.conf.default.disable_ipv6 = 1
@@ -420,6 +451,33 @@ EOF
   sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null
   network_restart_ipv4_services
   log_success "IPv6 deshabilitado; los listeners administrados quedaron fijados a IPv4."
+}
+
+# INF-M3: revierte la política IPv6 en la desinstalación completa: quita el
+# drop-in y restaura los valores previos registrados al instalar. Sin estado
+# previo, vuelve a 0 (habilitado) con aviso.
+network_restore_ipv6_policy() {
+  local all_value=0 default_value=0
+  [[ -f "$HEXTUNNEL_IPV6_STATE_FILE" ]] || [[ -f "$HEXTUNNEL_IPV6_DROPIN" ]] || return 0
+  if [[ -s "$HEXTUNNEL_IPV6_STATE_FILE" ]]; then
+    all_value="$(awk -F= '$1=="IPV6_ALL_PREVIOUS"{print $2}' "$HEXTUNNEL_IPV6_STATE_FILE")"
+    default_value="$(awk -F= '$1=="IPV6_DEFAULT_PREVIOUS"{print $2}' "$HEXTUNNEL_IPV6_STATE_FILE")"
+    [[ "$all_value" =~ ^[01]$ ]] || all_value=0
+    [[ "$default_value" =~ ^[01]$ ]] || default_value=0
+  else
+    log_warn "No hay estado IPv6 previo registrado; se restaura IPv6 habilitado (0)."
+  fi
+  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    log_dry "quitar $HEXTUNNEL_IPV6_DROPIN y restaurar IPv6 (all=$all_value default=$default_value)"
+    return 0
+  fi
+  backup_path "$HEXTUNNEL_IPV6_DROPIN"
+  backup_path "$HEXTUNNEL_IPV6_STATE_FILE"
+  rm -f "$HEXTUNNEL_IPV6_DROPIN"
+  sysctl -w "net.ipv6.conf.all.disable_ipv6=$all_value" >/dev/null 2>&1 || true
+  sysctl -w "net.ipv6.conf.default.disable_ipv6=$default_value" >/dev/null 2>&1 || true
+  rm -f "$HEXTUNNEL_IPV6_STATE_FILE"
+  log_success "IPv6 restaurado a su estado previo (all=$all_value default=$default_value)."
 }
 
 restore_ipv6_runtime_state() {
