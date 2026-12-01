@@ -176,7 +176,14 @@ record_installed_version ssh 1.0.0 "" install
 FF_SHA=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 
 # Versiones del manifiesto por defecto (todo al día). Cada etapa las ajusta.
-M_FRAMEWORK=1.0.0
+# framework/installer siguen la VERSION del repo (la detección lee
+# $ROOT/VERSION vía HEXTUNNEL_INSTALL_DIR): con el manifiesto fijo en
+# 1.0.0, el bump a 1.1.0 los marcaba "actualizar" y el orquestador
+# aplicaba el framework en etapas que no lo esperaban (ordering-subset).
+# Las etapas que suben el framework a 1.0.2/1.0.3 para probar su
+# actualización no cambian: siguen por encima de lo instalado.
+REPO_VERSION="$(tr -d '\r\n' < "$ROOT/VERSION")"
+M_FRAMEWORK="$REPO_VERSION"
 M_XRAY=v26.3.27
 M_HYSTERIA2="app/v2.9.3"
 M_SINGBOX=1.12.22
@@ -441,7 +448,7 @@ M_XRAY=v26.3.31
 M_ZIVPN=1.4.13
 M_SLOWDNS_SHA="$SLOWDNS_SHA"
 M_UDP_SHA="$UDPCUSTOM_SHA"
-M_FRAMEWORK=1.0.0
+M_FRAMEWORK="$REPO_VERSION"
 M_HYSTERIA2="app/v2.9.3"
 M_SINGBOX=1.12.22
 M_SLIPSTREAM="$SLIPSTREAM_HEAD"
@@ -602,7 +609,7 @@ run_apply --all --foreground
 [[ "$(registry_version ssh)" == 1.0.3 ]]
 RUN_DIR="$(latest_run_dir)"
 [[ "$(cat "$RUN_DIR/status")" == "done" ]]
-M_FRAMEWORK=1.0.0
+M_FRAMEWORK="$REPO_VERSION"
 M_SSH=1.0.0
 record_installed_version ssh 1.0.0 "" install
 
@@ -611,7 +618,7 @@ M_XRAY=v26.3.37
 M_ZIVPN=1.4.9
 M_SLOWDNS_SHA="$SLOWDNS_SHA"
 M_UDP_SHA="$UDPCUSTOM_SHA"
-M_FRAMEWORK=1.0.0
+M_FRAMEWORK="$REPO_VERSION"
 write_manifest
 export HEXTUNNEL_UPDATE_SELF="$TMPDIR_TEST/driver.sh"
 : > "$UPDATE_COMPONENT_CALLS"

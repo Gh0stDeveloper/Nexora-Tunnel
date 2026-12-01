@@ -163,9 +163,14 @@ export HEXTUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$PORT/manifest.json"
 ARTIFACT_BASE="http://127.0.0.1:$PORT"
 
 # Manifiesto real: xray y slowdns desactualizados; el resto, al día.
-# slowdns apunta al artefacto v2 (su SHA difiere del binario instalado).
+# framework/installer siguen la VERSION del repo (la detección lee
+# $ROOT/VERSION): con el manifiesto fijo en 1.0.0, el bump a 1.1.0 los
+# marcaba "actualizar" y el orquestador aplicaba el framework antes que
+# xray, fuera de lo que este test quiere cubrir.
+REPO_VERSION="$(tr -d '\r\n' < "$ROOT/VERSION")"
 jq -n \
   --arg base "$ARTIFACT_BASE" \
+  --arg repo_version "$REPO_VERSION" \
   --arg slowdns_sha "$SL2_SHA" \
   --arg udp_sha "$UDPCUSTOM_SHA" \
   --arg slip "$SLIPSTREAM_HEAD" \
@@ -179,8 +184,8 @@ jq -n \
     channel: "stable",
     released_at: "2026-12-01T00:00:00Z",
     components: {
-      framework: {version: "1.0.0", changelog: "", artifacts: {all: {url: ($base + "/framework.tar.gz"), sha256: $fw_sha}}},
-      installer: {version: "1.0.0", changelog: "", artifacts: {all: {url: ($base + "/install.sh"), sha256: $in_sha}}},
+      framework: {version: $repo_version, changelog: "", artifacts: {all: {url: ($base + "/framework.tar.gz"), sha256: $fw_sha}}},
+      installer: {version: $repo_version, changelog: "", artifacts: {all: {url: ($base + "/install.sh"), sha256: $in_sha}}},
       xray: {version: "v26.3.28", changelog: "", artifacts: {amd64: {url: ($base + "/xray.zip"), sha256: $xr_sha}}},
       hysteria2: {version: "app/v2.9.3", changelog: "", artifacts: {amd64: {url: ($base + "/hysteria2"), sha256: $h2_sha}}},
       "sing-box": {version: "1.12.22", changelog: "", artifacts: {amd64: {url: ($base + "/sing-box.deb"), sha256: $sb_sha}}},
@@ -280,6 +285,21 @@ if kill -0 "$DRIVER_PID" 2>/dev/null; then
 fi
 wait "$DRIVER_PID" 2>/dev/null || DRIVER_STATUS=$?
 [[ "$DRIVER_STATUS" == 129 ]] || { printf 'el driver salió con %s, no 129 (HUP)\n' "$DRIVER_STATUS" >&2; cat "$TMPDIR_TEST/driver.log" >&2; exit 1; }
+# El rollback del hijo es asíncrono respecto a la salida del padre: el
+# padre sale 129 en cuanto su trampa HUP corre, sin esperar a que el hijo
+# termine de restaurar. Esperar (acotado) a que la transacción llegue a
+# ROLLED_BACK antes de afirmar nada sobre la víctima; sin esta espera el
+# test leía la víctima antes de que el rollback terminara y fallaba de
+# forma intermitente. Las aserciones de abajo no cambian.
+ROLLED_BACK=0
+for _ in $(seq 1 300); do
+  if [[ "$(cat "$SLOW_TX/status" 2>/dev/null)" == ROLLED_BACK ]]; then
+    ROLLED_BACK=1
+    break
+  fi
+  sleep 0.1
+done
+[[ "$ROLLED_BACK" == 1 ]] || { printf 'la transacción slowdns no llegó a ROLLED_BACK (quedó en %s)\n' "$(cat "$SLOW_TX/status" 2>/dev/null)" >&2; cat "$TMPDIR_TEST/driver.log" >&2; exit 1; }
 # La transacción de slowdns hizo rollback: víctima restaurada, ROLLED_BACK.
 [[ "$(cat "$VICTIM")" == ORIGINAL ]] || { printf 'la víctima no se restauró: %s\n' "$(cat "$VICTIM")" >&2; exit 1; }
 [[ "$(cat "$SLOW_TX/status")" == ROLLED_BACK ]] || { printf 'la transacción slowdns quedó en %s\n' "$(cat "$SLOW_TX/status")" >&2; exit 1; }

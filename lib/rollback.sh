@@ -215,7 +215,21 @@ rollback_transaction() {
 
 transaction_fail() {
   local code="$1" line="$2" command="$3"
-  trap - ERR INT TERM
+  # Las señales asíncronas se IGNORAN durante el rollback, no se
+  # restablecen a su acción por defecto: un segundo HUP/INT/TERM
+  # (p. ej. el que el orquestador reenvía al hijo con kill, que ya
+  # recibió el HUP del grupo) llegaba mientras el rollback esperaba a
+  # un comando externo —log_error horquilla varios sed— y re-entraba
+  # aquí; el guard HEXTUNNEL_TRANSACTION_FAILING salía entonces con el
+  # código del momento (a veces 0) y el rollback quedaba a medias: la
+  # transacción seguía RUNNING y los archivos sin restaurar
+  # (test-updater-hup.sh, hup-mid-component, ~1 de cada 2). Con las
+  # señales ignoradas, el segundo HUP se descarta y el rollback
+  # termina (FAILED -> ROLLED_BACK) antes de salir con el código
+  # original. La trampa ERR se quita como antes (sin ella no hay
+  # re-entrada por un fallo dentro del rollback).
+  trap '' HUP INT TERM
+  trap - ERR
 
   if [[ "${HEXTUNNEL_TRANSACTION_FAILING:-0}" == 1 ]]; then
     operation_lock_release

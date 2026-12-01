@@ -75,7 +75,8 @@ git -C "$SLIPSTREAM_REPO" -c user.email=test@example.invalid -c user.name=test \
 SLIPSTREAM_HEAD="$(git -C "$SLIPSTREAM_REPO" rev-parse HEAD)"
 
 stage load-versions-env
-[[ "$(versions_env_value FRAMEWORK_VERSION)" == 1.0.0 ]]
+# Los pins de versions.env; FRAMEWORK_VERSION debe ser igual al archivo
+# VERSION del repo (ver abajo, línea con $ROOT/VERSION).
 [[ "$(versions_env_value XRAY_VERSION)" == v26.3.27 ]]
 [[ "$(versions_env_value HYSTERIA2_VERSION)" == app/v2.9.3 ]]
 [[ "$(versions_env_value SINGBOX_VERSION)" == 1.12.22 ]]
@@ -253,9 +254,9 @@ versions_record_module_install slowdns
 versions_record_module_install ssh
 # ssh registra FRAMEWORK_VERSION, no la versión dpkg detectada
 # (corrección Fase 3: el manifiesto fija ssh = FRAMEWORK_VERSION).
-[[ "$(versions_registry_value ssh version)" == 1.0.0 ]]
+[[ "$(versions_registry_value ssh version)" == "$(versions_env_value FRAMEWORK_VERSION)" ]]
 versions_record_module_install legacy-all
-[[ "$(versions_registry_value menu version)" == 1.0.0 ]]
+[[ "$(versions_registry_value menu version)" == "$(versions_env_value FRAMEWORK_VERSION)" ]]
 
 stage module-mark-installed-records-version
 rm -f "$VERSIONS_DIR/xray" "$STATE_DIR/modules/xray"
@@ -264,7 +265,7 @@ module_mark_installed xray
 [[ "$(versions_registry_value xray version)" == v26.3.27 ]]
 [[ "$(module_installed_version xray)" == v26.3.27 ]]
 [[ "$(module_installed_version hysteria)" == 1.12.22 ]]
-[[ "$(module_installed_version legacy-all)" == 1.0.0 ]]
+[[ "$(module_installed_version legacy-all)" == "$(versions_env_value FRAMEWORK_VERSION)" ]]
 
 stage detection-registry-first-ssh-webmin
 # Con registro, el registro manda aunque dpkg diga otra cosa (corrección
@@ -309,6 +310,40 @@ jq '.components.ssh.version = "1.0.1" | .components.framework.version = "1.0.1"'
 CHECK_OUT="$(versions_check_compare "$CHECK_MANIFEST.2")"
 printf '%s\n' "$CHECK_OUT" | grep -q '^ssh | 1.0.0 | 1.0.1 | actualizar$'
 rm -f "$CHECK_MANIFEST" "$CHECK_MANIFEST.2"
+
+stage check-json
+# La misma comparación en JSON (check --json): version es la disponible,
+# installed la instalada (null si no se detecta), action la misma de la
+# tabla; outdated cuenta los "actualizar". El manifiesto de esta etapa
+# deja ssh y framework desactualizados (1.0.0 -> 1.0.1) y webmin al día.
+jq -n '{
+  channel: "stable",
+  released_at: "2026-12-01T00:00:00Z",
+  components: {
+    framework: {version: "1.0.1", changelog: ""},
+    ssh: {version: "1.0.1", changelog: ""},
+    webmin: {version: "2.111", changelog: ""}
+  }
+}' > "$CHECK_MANIFEST"
+CHECK_JSON="$(versions_check_compare_json "$CHECK_MANIFEST")"
+[[ "$(jq -r '.channel' <<< "$CHECK_JSON")" == stable ]]
+[[ "$(jq -r '.components.framework.version' <<< "$CHECK_JSON")" == 1.0.1 ]]
+[[ "$(jq -r '.components.framework.installed' <<< "$CHECK_JSON")" == 1.0.0 ]]
+[[ "$(jq -r '.components.framework.action' <<< "$CHECK_JSON")" == actualizar ]]
+[[ "$(jq -r '.components.ssh.version' <<< "$CHECK_JSON")" == 1.0.1 ]]
+[[ "$(jq -r '.components.ssh.action' <<< "$CHECK_JSON")" == actualizar ]]
+[[ "$(jq -r '.components.webmin.action' <<< "$CHECK_JSON")" == "al día" ]]
+[[ "$(jq -r '.components.xray.installed' <<< "$CHECK_JSON")" == v26.3.27 ]]
+[[ "$(jq -r '.components.xray.version' <<< "$CHECK_JSON")" == null ]]
+[[ "$(jq -r '.components.xray.action' <<< "$CHECK_JSON")" == "sin manifiesto" ]]
+[[ "$(jq -r '.outdated' <<< "$CHECK_JSON")" == 2 ]]
+# La tabla y el JSON coinciden componente a componente.
+CHECK_OUT="$(versions_check_compare "$CHECK_MANIFEST")"
+printf '%s\n' "$CHECK_OUT" | grep -q '^framework | 1.0.0 | 1.0.1 | actualizar$'
+printf '%s\n' "$CHECK_OUT" | grep -q '^ssh | 1.0.0 | 1.0.1 | actualizar$'
+printf '%s\n' "$CHECK_OUT" | grep -q '^webmin | 2.111 | 2.111 | al día$'
+printf '%s\n' "$CHECK_OUT" | grep -q '2 componente(s) con actualización disponible.'
+rm -f "$CHECK_MANIFEST"
 
 stage version-normalize
 [[ "$(versions_normalize app/v2.9.3)" == 2.9.3 ]]

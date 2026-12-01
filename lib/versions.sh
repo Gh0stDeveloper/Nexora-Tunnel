@@ -418,6 +418,65 @@ versions_normalize() {
   printf '%s' "${value,,}"
 }
 
+# versions_compare_component <manifiesto> <componente> <arch>: una línea
+#   installed<US>available<US>action
+# (separador \x1f, no un tabulador: installed o available pueden ser
+# vacíos y `read` con un IFS de espacios en blanco colapsa los campos
+# vacíos — con \x1f se conservan). La usan la tabla
+# (versions_check_compare) y el JSON (versions_check_compare_json) para
+# no duplicar la lógica.
+versions_compare_component() {
+  local manifest="$1" component="$2" arch="$3"
+  local installed available action="al día"
+  local artifact_fields artifact_sha registry_version _artifact_url
+  installed="$(installed_version "$component")"
+  # El manifiesto ya pasó la validación de esquema en
+  # update_fetch_verified_manifest; el `|| true` es solo para no
+  # abortar por `set -e` si jq fallara aquí.
+  available="$(jq -r --arg component "$component" '.components[$component].version // empty' "$manifest" 2>/dev/null || true)"
+  if [[ -z "$installed" ]]; then
+    action="no instalado"
+  elif [[ -z "$available" ]]; then
+    action="sin manifiesto"
+  elif [[ "$installed" =~ ^[0-9a-f]{64}$ ]]; then
+    # Identidad por SHA: el binario instalado se compara con el SHA del
+    # artefacto del manifiesto (misma arquitectura, o "all"). Si el
+    # registro guarda además una versión igual a la del manifiesto, eso
+    # también vale como "al día" (cubre el caso badvpn sin artefacto).
+    registry_version="$(versions_registry_value "$component" version 2>/dev/null || true)"
+    artifact_fields="$(jq -r --arg component "$component" --arg arch "$arch" \
+      '(.components[$component].artifacts[$arch] // .components[$component].artifacts.all // empty) | [.url, .sha256] | @tsv' \
+      "$manifest" 2>/dev/null || true)"
+    artifact_sha=""
+    if [[ -n "$artifact_fields" ]]; then
+      IFS=$'\t' read -r _artifact_url artifact_sha <<< "$artifact_fields"
+    fi
+    if [[ -n "$registry_version" \
+      && "$(versions_normalize "$registry_version")" == "$(versions_normalize "$available")" ]]; then
+      action="al día"
+    elif [[ -n "$artifact_sha" && "${artifact_sha,,}" == "$installed" ]]; then
+      action="al día"
+    else
+      action="actualizar"
+    fi
+  elif [[ "$(versions_normalize "$installed")" != "$(versions_normalize "$available")" ]]; then
+    action="actualizar"
+  fi
+  printf '%s\x1f%s\x1f%s\n' "$installed" "$available" "$action"
+}
+
+# versions_check_arch: arquitectura para la comparación (HEXTUNNEL_ARCH,
+# normalize_architecture o amd64).
+versions_check_arch() {
+  if [[ -n "${HEXTUNNEL_ARCH:-}" ]]; then
+    printf '%s' "$HEXTUNNEL_ARCH"
+  elif declare -F normalize_architecture >/dev/null 2>&1; then
+    normalize_architecture
+  else
+    printf 'amd64'
+  fi
+}
+
 # versions_check_compare <manifiesto>: tabla comparativa
 #   component | installed | available | action
 # con una fila por componente. Acciones: "al día", "actualizar",
@@ -429,52 +488,13 @@ versions_normalize() {
 # No escribe fuera de directorios temporales ni reinicia ningún servicio.
 versions_check_compare() {
   local manifest="$1" arch component installed available action
-  local artifact_fields artifact_sha registry_version outdated=0
+  local outdated=0
   [[ -f "$manifest" ]] || { versions_warn "No se encontró el manifiesto: $manifest"; return 1; }
   command -v jq >/dev/null 2>&1 || { versions_warn "jq es obligatorio para comparar el manifiesto."; return 1; }
-  if [[ -n "${HEXTUNNEL_ARCH:-}" ]]; then
-    arch="$HEXTUNNEL_ARCH"
-  elif declare -F normalize_architecture >/dev/null 2>&1; then
-    arch="$(normalize_architecture)"
-  else
-    arch="amd64"
-  fi
+  arch="$(versions_check_arch)"
   printf 'component | installed | available | action\n'
   for component in "${HEXTUNNEL_UPDATE_COMPONENTS[@]}"; do
-    installed="$(installed_version "$component")"
-    # El manifiesto ya pasó la validación de esquema en
-    # update_fetch_verified_manifest; el `|| true` es solo para no
-    # abortar por `set -e` si jq fallara aquí.
-    available="$(jq -r --arg component "$component" '.components[$component].version // empty' "$manifest" 2>/dev/null || true)"
-    action="al día"
-    if [[ -z "$installed" ]]; then
-      action="no instalado"
-    elif [[ -z "$available" ]]; then
-      action="sin manifiesto"
-    elif [[ "$installed" =~ ^[0-9a-f]{64}$ ]]; then
-      # Identidad por SHA: el binario instalado se compara con el SHA del
-      # artefacto del manifiesto (misma arquitectura, o "all"). Si el
-      # registro guarda además una versión igual a la del manifiesto, eso
-      # también vale como "al día" (cubre el caso badvpn sin artefacto).
-      registry_version="$(versions_registry_value "$component" version 2>/dev/null || true)"
-      artifact_fields="$(jq -r --arg component "$component" --arg arch "$arch" \
-        '(.components[$component].artifacts[$arch] // .components[$component].artifacts.all // empty) | [.url, .sha256] | @tsv' \
-        "$manifest" 2>/dev/null || true)"
-      artifact_sha=""
-      if [[ -n "$artifact_fields" ]]; then
-        IFS=$'\t' read -r _artifact_url artifact_sha <<< "$artifact_fields"
-      fi
-      if [[ -n "$registry_version" \
-        && "$(versions_normalize "$registry_version")" == "$(versions_normalize "$available")" ]]; then
-        action="al día"
-      elif [[ -n "$artifact_sha" && "${artifact_sha,,}" == "$installed" ]]; then
-        action="al día"
-      else
-        action="actualizar"
-      fi
-    elif [[ "$(versions_normalize "$installed")" != "$(versions_normalize "$available")" ]]; then
-      action="actualizar"
-    fi
+    IFS=$'\x1f' read -r installed available action <<< "$(versions_compare_component "$manifest" "$component" "$arch")"
     [[ "$action" == "actualizar" ]] && outdated=$((outdated + 1))
     printf '%s | %s | %s | %s\n' \
       "$component" "${installed:--}" "${available:--}" "$action"
@@ -483,6 +503,43 @@ versions_check_compare() {
     printf 'todo al día\n'
   else
     printf '%s componente(s) con actualización disponible.\n' "$outdated"
+  fi
+  return 0
+}
+
+# versions_check_compare_json <manifiesto>: la misma comparación que
+# versions_check_compare, en JSON para consumo por scripts (jq):
+#   {"channel": "stable",
+#    "components": {"framework": {"installed": "1.0.0",
+#                                 "version": "signed-update-v2",
+#                                 "action": "actualizar"}, ...},
+#    "outdated": 1}
+# "version" es la versión DISPONIBLE (la del manifiesto, misma semántica
+# que .components[X].version del manifiesto); "installed" es la instalada
+# (null si no se detecta) y "action" la misma acción de la tabla.
+# La tabla legible sigue siendo la salida por defecto de `check`.
+versions_check_compare_json() {
+  local manifest="$1" arch component installed available action
+  local channel outdated=0
+  [[ -f "$manifest" ]] || { versions_warn "No se encontró el manifiesto: $manifest"; return 1; }
+  command -v jq >/dev/null 2>&1 || { versions_warn "jq es obligatorio para comparar el manifiesto."; return 1; }
+  arch="$(versions_check_arch)"
+  channel="$(jq -r '.channel // empty' "$manifest" 2>/dev/null || true)"
+  local -a objs=()
+  for component in "${HEXTUNNEL_UPDATE_COMPONENTS[@]}"; do
+    IFS=$'\x1f' read -r installed available action <<< "$(versions_compare_component "$manifest" "$component" "$arch")"
+    [[ "$action" == "actualizar" ]] && outdated=$((outdated + 1))
+    objs+=("$(jq -n --arg c "$component" \
+      --arg installed "$installed" --arg available "$available" --arg action "$action" \
+      '{($c): {installed: (if $installed == "" then null else $installed end),
+                version: (if $available == "" then null else $available end),
+                action: $action}}')")
+  done
+  if ((${#objs[@]} > 0)); then
+    printf '%s\n' "${objs[@]}" | jq -s --arg channel "$channel" --argjson outdated "$outdated" \
+      '{channel: $channel, components: add, outdated: $outdated}'
+  else
+    jq -n --arg channel "$channel" '{channel: $channel, components: {}, outdated: 0}'
   fi
   return 0
 }

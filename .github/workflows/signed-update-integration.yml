@@ -150,7 +150,10 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          sudo hextunnel-update check --channel stable > /tmp/update-check.json
+          # El check emite JSON (--json) para que jq pueda afirmar la
+          # versión del framework; la tabla legible sigue siendo la
+          # salida por defecto de `check` sin --json.
+          sudo hextunnel-update check --channel stable --json > /tmp/update-check.json
           jq -e '.components.framework.version == "signed-update-v2"' /tmp/update-check.json
           before="$(sudo readlink -f /var/lib/hextunnel/last-successful 2>/dev/null || true)"
           sudo hextunnel-update apply framework --channel stable \
@@ -232,13 +235,16 @@ jobs:
           work=/tmp/update-server
           cp /tmp/manifest.valid.json "$work/manifest.json"
           cp /tmp/manifest.valid.sig "$work/manifest.json.sig"
-          rm -f /tmp/installer-upgrade.marker
+          # El marker lo crea el instalador stub como root; solo root
+          # puede borrarlo en /tmp (sticky bit). Sin sudo, `rm -f`
+          # falla y el paso muere aunque el apply haya ido bien.
+          sudo rm -f /tmp/installer-upgrade.marker
           sudo hextunnel-update apply installer --channel stable \
             2>&1 | tee /tmp/update-installer.log
           grep -q 'upgrade-args:upgrade' /tmp/installer-upgrade.marker
           grep -q 'expected-version:signed-update-v2' /tmp/installer-upgrade.marker
           [[ "$(sudo cat /opt/hextunnel/VERSION)" == signed-update-v2 ]]
-          sudo hextunnel-update check --channel stable > /tmp/update-check-installer.json
+          sudo hextunnel-update check --channel stable --json > /tmp/update-check-installer.json
           jq -e '.components.installer.version == "signed-update-v2"' /tmp/update-check-installer.json
 
       - name: Reject installer with an incorrect digest
@@ -251,7 +257,11 @@ jobs:
           mv "$work/manifest.bad-installer" "$work/manifest.json"
           openssl dgst -sha256 -sign /tmp/update-private.pem \
             -out "$work/manifest.json.sig" "$work/manifest.json"
-          rm -f /tmp/installer-upgrade.marker
+          # El marker lo crea el instalador stub como root; solo root
+          # puede borrarlo en /tmp (sticky bit). Sin sudo, `rm -f`
+          # falla y el paso muere aunque el apply haya rechazado bien
+          # el digest (fallo visto en a3d64696, run 46614966052).
+          sudo rm -f /tmp/installer-upgrade.marker
           if sudo hextunnel-update apply installer --channel stable > /tmp/bad-installer.out 2>&1; then
             echo 'bad installer digest was accepted' >&2
             exit 1

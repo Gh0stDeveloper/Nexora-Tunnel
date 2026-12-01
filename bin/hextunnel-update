@@ -21,7 +21,7 @@ export HEXTUNNEL_UPDATE_SELF
 
 usage() {
   cat <<'EOF'
-hextunnel-update check [--channel stable|testing]
+hextunnel-update check [--channel stable|testing] [--json]
 hextunnel-update apply <framework|xray|hysteria2|zivpn|ssh|hysteria|slowdns|slipstream|udp-custom|webmin|installer> [--channel stable|testing] [--dry-run]
 hextunnel-update apply [--all|--only <componente,componente...>] [--channel stable|testing] [--dry-run] [--detach] [--foreground] [--continue-on-error]
 hextunnel-update status [--run <id>]
@@ -40,10 +40,15 @@ case "$command" in
     # inválidos mueren ahí (die, salida no cero) antes de comparar nada.
     # El check no escribe fuera de directorios temporales ni reinicia
     # ningún servicio.
+    # --json emite la misma comparación en JSON (lib/versions.sh,
+    # versions_check_compare_json) para consumo por scripts (jq); sin
+    # él, la salida es la tabla legible de siempre.
+    check_json=0
     while (($# > 0)); do
       case "$1" in
         --channel) shift; HEXTUNNEL_UPDATE_CHANNEL="${1:-}" ;;
         --channel=*) HEXTUNNEL_UPDATE_CHANNEL="${1#*=}" ;;
+        --json) check_json=1 ;;
         --dry-run) HEXTUNNEL_DRY_RUN=1 ;;
         *) die "Opción desconocida: $1" ;;
       esac
@@ -53,7 +58,11 @@ case "$command" in
     work="$(mktemp -d /tmp/hextunnel-update.XXXXXX)"
     trap 'rm -rf "$work"' EXIT
     update_fetch_verified_manifest "$work"
-    versions_check_compare "$work/manifest.json"
+    if ((check_json == 1)); then
+      versions_check_compare_json "$work/manifest.json"
+    else
+      versions_check_compare "$work/manifest.json"
+    fi
     ;;
   apply)
     # Con un componente explícito, la ruta individual de siempre

@@ -116,10 +116,16 @@ sign_manifest() {
 }
 
 # write_manifest <xray_version> <slowdns_artifact_sha> [componente-a-omitir]
+# framework/installer siguen la VERSION del repo (la detección lee
+# $ROOT/VERSION vía HEXTUNNEL_INSTALL_DIR): con el manifiesto fijo en
+# 1.0.0, el bump a 1.1.0 los marcaba "actualizar" y check-all-current
+# fallaba aunque todo estuviera al día.
+REPO_VERSION="$(tr -d '\r\n' < "$ROOT/VERSION")"
 write_manifest() {
   local xray_version="$1" slowdns_sha="$2" omit="${3:-}"
   jq -n \
     --arg xray "$xray_version" \
+    --arg repo_version "$REPO_VERSION" \
     --arg slowdns_sha "$slowdns_sha" \
     --arg udp_sha "$UDPCUSTOM_SHA" \
     --arg slip "$SLIPSTREAM_HEAD" \
@@ -128,8 +134,8 @@ write_manifest() {
       channel: "stable",
       released_at: "2026-12-01T00:00:00Z",
       components: {
-        framework: {version: "1.0.0", changelog: "", artifacts: {all: {url: "https://example.invalid/framework.tar.gz", sha256: $zero}}},
-        installer: {version: "1.0.0", changelog: "", artifacts: {all: {url: "https://example.invalid/install.sh", sha256: $zero}}},
+        framework: {version: $repo_version, changelog: "", artifacts: {all: {url: "https://example.invalid/framework.tar.gz", sha256: $zero}}},
+        installer: {version: $repo_version, changelog: "", artifacts: {all: {url: "https://example.invalid/install.sh", sha256: $zero}}},
         xray: {version: $xray, changelog: "", artifacts: {amd64: {url: "https://example.invalid/xray.zip", sha256: $zero}}},
         hysteria2: {version: "app/v2.9.3", changelog: "", artifacts: {amd64: {url: "https://example.invalid/hysteria2", sha256: $zero}}},
         "sing-box": {version: "1.12.22", changelog: "", artifacts: {amd64: {url: "https://example.invalid/sing-box.deb", sha256: $zero}}},
@@ -248,6 +254,27 @@ run_check
 [[ "$CHECK_OUT" == *'todo al día'* ]]
 assert_no_side_effects "no instalado"
 mv "$STUB_BIN/zivpn.bak" "$STUB_BIN/zivpn"
+
+stage check-json
+# `check --json` por el binario real: la misma comparación en JSON.
+# xray desactualizado (v26.3.27 -> v26.3.28); framework al día en la
+# versión del repo; zivpn sin manifiesto queda con version null.
+write_manifest v26.3.28 "$SLOWDNS_SHA" zivpn
+CHECK_STATUS=0
+CHECK_JSON="$(bash "$ROOT/bin/hextunnel-update" check --json 2>"$TMPDIR_TEST/check-json-stderr.txt")" \
+  || CHECK_STATUS=$?
+[[ "$CHECK_STATUS" == 0 ]] || { printf 'check --json salió %s\n' "$CHECK_STATUS" >&2; cat "$TMPDIR_TEST/check-json-stderr.txt" >&2; exit 1; }
+[[ "$(jq -r '.channel' <<< "$CHECK_JSON")" == stable ]]
+[[ "$(jq -r '.components.xray.version' <<< "$CHECK_JSON")" == v26.3.28 ]]
+[[ "$(jq -r '.components.xray.installed' <<< "$CHECK_JSON")" == v26.3.27 ]]
+[[ "$(jq -r '.components.xray.action' <<< "$CHECK_JSON")" == actualizar ]]
+[[ "$(jq -r '.components.framework.version' <<< "$CHECK_JSON")" == "$REPO_VERSION" ]]
+[[ "$(jq -r '.components.framework.action' <<< "$CHECK_JSON")" == "al día" ]]
+[[ "$(jq -r '.components.zivpn.version' <<< "$CHECK_JSON")" == null ]]
+[[ "$(jq -r '.components.zivpn.action' <<< "$CHECK_JSON")" == "sin manifiesto" ]]
+[[ "$(jq -r '.outdated' <<< "$CHECK_JSON")" == 1 ]]
+assert_no_side_effects "check --json"
+write_manifest v26.3.27 "$SLOWDNS_SHA"
 
 stage check-bad-signature
 write_manifest v26.3.27 "$SLOWDNS_SHA"
