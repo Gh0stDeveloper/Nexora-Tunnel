@@ -15,18 +15,17 @@
 # (cp $HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh). Esta convención por
 # prefijo de ruta mantiene el manifiesto compatible con `sha256sum -c`;
 # un campo de rol por línea rompería ese formato.
-# Transición (olas 1-2): mientras queden rangos sin extraer, el
-# complemento vive en modules/90-remainder-<inicio>-<fin>.sh, un archivo
-# por tramo contiguo sin extraer, en orden de ensamblado entre los
-# módulos reales. Son andamiaje temporal: se borran a medida que sus
-# rangos se extraen como módulos reales y no queda ninguno al final de
-# la Fase 3. Sin ellos, el manifiesto no cubriría el archivo entero y
-# build-legacy.sh --check (y la suite) fallaría en las olas intermedias.
+# Fase 3 completa: los 16 módulos cubren el instalador entero
+# (L1-2016); ya no queda ningún archivo 90-remainder-*.sh. En las olas
+# 1-2 esos archivos fueron el andamiaje temporal que mantuvo el
+# manifiesto cubriendo el archivo entero mientras quedaban rangos sin
+# extraer (ver REPORT.md de la Fase 3).
 640f7680036762d815124038ae43970174b2b3da5435ecde62501054e810b6bd  modules/00-header.sh
 c77b5decd8912ac3ccee39aae4706a018cdab0f289ec9d71a1f2ad8ee5c81375  modules/10-logmask.sh
-04e903ecedde9e2e60dca1f0393f1ae4f9cabd093ec0eae1ca7e6928c066493c  modules/90-remainder-182-412.sh
+5f6138efb28635b2107e0743598e234d923fcabb1ddfc853ea4cf3be715a0f90  modules/20-license.sh
+c43949b797c18be34a7c35eabbe9a63a8edc698598e90e6292142193fe0a3476  modules/30-prompts.sh
 babf50ef90acbecef7a70fad3ea8438f604b2f536a4472273642806849f766e6  modules/40-base.sh
-dffb169c366596e5f4cc9e6cc43f1ca31f2a56601781efd09f36def4c547aae0  modules/90-remainder-705-1054.sh
+dffb169c366596e5f4cc9e6cc43f1ca31f2a56601781efd09f36def4c547aae0  modules/50-xray.sh
 65adf79362f09a62eb9aed09da9bb05634824fe08b50f5248751eeb5565c2666  modules/55-expiry-crons.sh
 05226a7e5b5b3736cf0bf3315de048b324bf650d3c462816a2d3e6fadfbc2e43  modules/56-proxies.sh
 2bb066f3f9b2c3c8b172939c0a9059828cf6ec28bb1a81eac3e8c753633aff35  modules/60-slowdns.sh
