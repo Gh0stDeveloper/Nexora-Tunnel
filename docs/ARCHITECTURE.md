@@ -1,7 +1,7 @@
 # Arquitectura manual de Nexora Tunnel
 
 ```text
-Porno-OS/
+Nexora-Tunnel/
 ├── install.sh
 ├── bin/
 │   ├── hextunnel

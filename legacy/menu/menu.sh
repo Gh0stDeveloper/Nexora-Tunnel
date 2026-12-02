@@ -66,7 +66,7 @@ mkdir -p /etc/deekayvpn 2>/dev/null || true
 touch "$SSH_LIMIT_DB" 2>/dev/null || true
 
 # --- Utility Functions ---
-# --- Panel helpers (Worker A: auditoria Porno-OS) ---
+# --- Panel helpers (Worker A: auditoria Nexora Tunnel) ---
 valid_username() { [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_.-]{2,31}$ ]]; }
 valid_days() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 > 0 )); }
 valid_domain() { [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && [[ "$1" != *..* ]]; }

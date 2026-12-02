@@ -218,9 +218,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           if [[ "$channel" == stable ]]; then
-            manifest_url="https://github.com/Gh0stDeveloper/Porno-OS/releases/latest/download/manifest.json"
+            manifest_url="https://github.com/Gh0stDeveloper/Nexora-Tunnel/releases/latest/download/manifest.json"
           else
-            manifest_url="https://github.com/Gh0stDeveloper/Porno-OS/releases/download/$RELEASE_TAG/manifest.json"
+            manifest_url="https://github.com/Gh0stDeveloper/Nexora-Tunnel/releases/download/$RELEASE_TAG/manifest.json"
           fi
           work="$(mktemp -d)"
           for _ in $(seq 1 30); do

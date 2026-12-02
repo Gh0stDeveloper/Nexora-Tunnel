@@ -26,7 +26,7 @@ bootstrap_install_dependencies() {
 
 bootstrap_install_without_license() {
   local branch="instalacion-sin-licencia"
-  local repository="Gh0stDeveloper/Porno-OS"
+  local repository="Gh0stDeveloper/Nexora-Tunnel"
   local sha beta_installer tmp
 
   bootstrap_require_root
@@ -83,7 +83,7 @@ bootstrap_validate_url() {
 }
 
 bootstrap_upgrade_from_manifest() {
-  local manifest_url="${HEXTUNNEL_UPGRADE_MANIFEST_URL:-${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Porno-OS/releases/latest/download/manifest.json}}"
+  local manifest_url="${HEXTUNNEL_UPGRADE_MANIFEST_URL:-${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Nexora-Tunnel/releases/latest/download/manifest.json}}"
   local pubkey="${HEXTUNNEL_UPDATE_PUBLIC_KEY:-/etc/hextunnel/update-public.pem}"
   local channel="${HEXTUNNEL_UPDATE_CHANNEL:-stable}"
   local tmp manifest manifest_channel framework_url framework_sha version archive root

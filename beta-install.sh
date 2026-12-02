@@ -34,7 +34,7 @@ beta_validate_archive_paths() {
 }
 
 beta_main() {
-  local repository="${HEXTUNNEL_BETA_REPOSITORY:-Gh0stDeveloper/Porno-OS}"
+  local repository="${HEXTUNNEL_BETA_REPOSITORY:-Gh0stDeveloper/Nexora-Tunnel}"
   local ref="${HEXTUNNEL_BETA_REF:-}"
   local expected_sha="${HEXTUNNEL_BETA_ARCHIVE_SHA256:-}"
   local acknowledgement="${HEXTUNNEL_BETA_ACK:-}"
@@ -47,8 +47,8 @@ beta_main() {
 
   [[ "$acknowledgement" == "ACEPTO_BETA_PRIVADA" ]] \
     || beta_error "Debes establecer HEXTUNNEL_BETA_ACK=ACEPTO_BETA_PRIVADA."
-  [[ "$repository" == "Gh0stDeveloper/Porno-OS" ]] \
-    || beta_error "El bootstrap beta solo admite Gh0stDeveloper/Porno-OS."
+  [[ "$repository" == "Gh0stDeveloper/Nexora-Tunnel" ]] \
+    || beta_error "El bootstrap beta solo admite Gh0stDeveloper/Nexora-Tunnel."
   [[ "$ref" =~ ^[0-9a-fA-F]{40}$ ]] \
     || beta_error "HEXTUNNEL_BETA_REF debe ser el SHA completo de un commit, no una rama."
   [[ "$verify_only" == 0 || "$verify_only" == 1 ]] \

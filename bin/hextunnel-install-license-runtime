@@ -51,7 +51,7 @@ if [[ -r /etc/hextunnel/hextunnel.env ]]; then
   # shellcheck disable=SC1091
   source /etc/hextunnel/hextunnel.env
 fi
-manifest_url="${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Porno-OS/releases/latest/download/manifest.json}"
+manifest_url="${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Nexora-Tunnel/releases/latest/download/manifest.json}"
 [[ -n "$manifest_url" ]] || { echo "ERROR: HEXTUNNEL_STABLE_MANIFEST_URL no está definido; no se puede verificar la actualización." >&2; exit 1; }
 valid_manifest_url() { [[ "$1" == https://* ]] || { [[ "${HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK:-0}" == 1 ]] && [[ "$1" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?/ ]]; }; }
 valid_manifest_url "$manifest_url" || { echo "ERROR: la URL del manifiesto debe ser https (o http loopback con HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1)." >&2; exit 1; }

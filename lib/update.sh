@@ -9,7 +9,7 @@ HEXTUNNEL_UPDATE_PUBLIC_KEY="${HEXTUNNEL_UPDATE_PUBLIC_KEY:-/etc/hextunnel/updat
 # scripts/build-update-manifest.sh: si cambia, cambia en los cuatro sitios.
 # Sin un release publicado, la URL responde 404 y la actualización falla
 # cerrada; publica primero con .github/workflows/publish-update-manifest.yml.
-HEXTUNNEL_STABLE_MANIFEST_URL="${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Porno-OS/releases/latest/download/manifest.json}"
+HEXTUNNEL_STABLE_MANIFEST_URL="${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Nexora-Tunnel/releases/latest/download/manifest.json}"
 HEXTUNNEL_TESTING_MANIFEST_URL="${HEXTUNNEL_TESTING_MANIFEST_URL:-}"
 UPDATE_ARTIFACT_SHA256=""
 

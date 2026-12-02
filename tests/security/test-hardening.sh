@@ -107,7 +107,7 @@ grep -q 'HEXTUNNEL_BETA_ACK' beta-install.sh
 grep -q 'ACEPTO_BETA_PRIVADA' beta-install.sh
 grep -q 'HEXTUNNEL_BETA_REF' beta-install.sh
 grep -q '\^\[0-9a-fA-F\]{40}\$' beta-install.sh
-grep -q 'Gh0stDeveloper/Porno-OS' beta-install.sh
+grep -q 'Gh0stDeveloper/Nexora-Tunnel' beta-install.sh
 grep -q HEXTUNNEL_BETA_MODE=1 beta-install.sh
 grep -q HEXTUNNEL_BETA_MODE bin/hextunnel-beta-install
 grep -q HEXTUNNEL_BETA_SOURCE_SHA bin/hextunnel-beta-install

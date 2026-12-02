@@ -69,7 +69,7 @@ Opciones:
   --private-key   Clave privada RSA/EC para firmar (PEM, no se copia).
   --public-key    Clave pública fijada (config/update-public.pem).
   --out           Directorio donde escribir manifest.json y .sig.
-  --repo          Repositorio GitHub (por defecto Gh0stDeveloper/Porno-OS).
+  --repo          Repositorio GitHub (por defecto Gh0stDeveloper/Nexora-Tunnel).
   --base-url      Base de las URLs de los artefactos (por defecto
                   https://github.com/<repo>/releases/download/<tag>).
                   Solo para pruebas locales con un servidor loopback.
@@ -99,7 +99,7 @@ FRAMEWORK=""
 PRIVATE_KEY=""
 PUBLIC_KEY=""
 OUT=""
-REPO="Gh0stDeveloper/Porno-OS"
+REPO="Gh0stDeveloper/Nexora-Tunnel"
 BASE_URL_OVERRIDE=""
 VERSIONS_ENV="$ROOT/config/versions.env"
 COMPONENT_LOCK="$ROOT/config/component-lock.env"
