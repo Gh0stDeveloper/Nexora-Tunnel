@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-WORK="$(mktemp -d /tmp/hextunnel-legacy-runtime-test.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-legacy-runtime-test.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 
 for mode in beta licensed; do
@@ -13,21 +13,21 @@ for mode in beta licensed; do
     "$ROOT/legacy/menu/menu.sh" "$menu_output" >/dev/null
   bash -n "$output"
   bash -n "$menu_output"
-  grep -q 'hextunnel-install-locked-component.*slowdns' "$output"
-  grep -q 'hextunnel-install-locked-component.*badvpn' "$output"
-  grep -q 'hextunnel-install-locked-component.*udp-custom' "$output"
-  grep -q 'hextunnel-install-locked-component.*zivpn' "$output"
-  grep -q 'hextunnel-install-locked-component.*sing-box' "$output"
+  grep -q 'nexora-tunnel-install-locked-component.*slowdns' "$output"
+  grep -q 'nexora-tunnel-install-locked-component.*badvpn' "$output"
+  grep -q 'nexora-tunnel-install-locked-component.*udp-custom' "$output"
+  grep -q 'nexora-tunnel-install-locked-component.*zivpn' "$output"
+  grep -q 'nexora-tunnel-install-locked-component.*sing-box' "$output"
   grep -q 'PermitRootLogin prohibit-password' "$output"
   grep -q 'X11Forwarding no' "$output"
   grep -q 'LogLevel INFO' "$output"
   grep -q 'systemd-resolved se conserva activo' "$output"
   grep -q 'Se conserva /root/.profile' "$output"
-  grep -q '^hextunnel_dns_listen_address()' "$output"
-  grep -Fq 'SlowDNS_Listen="$(hextunnel_dns_listen_address):53"' "$output"
-  grep -Fq 'setLocal("$(hextunnel_dns_listen_address):53")' "$output"
-  grep -Fq 'hextunnel-cloudflare-warp" cleanup' "$output"
-  grep -Fq 'hextunnel-cloudflare-warp" install || exit $?' "$output"
+  grep -q '^nexora_tunnel_dns_listen_address()' "$output"
+  grep -Fq 'SlowDNS_Listen="$(nexora_tunnel_dns_listen_address):53"' "$output"
+  grep -Fq 'setLocal("$(nexora_tunnel_dns_listen_address):53")' "$output"
+  grep -Fq 'nexora-tunnel-cloudflare-warp" cleanup' "$output"
+  grep -Fq 'nexora-tunnel-cloudflare-warp" install || exit $?' "$output"
   grep -Fq 'Instalando paquetes necesarios (esto tarda unos minutos)' "$output"
   grep -Fq 'if [[ -e /var/log/syslog ]]; then chown syslog:adm /var/log/syslog && chmod 640 /var/log/syslog; fi' "$output"
 
@@ -37,9 +37,9 @@ for mode in beta licensed; do
   fi
   # Fase 2: el menú se sanea como segundo input; sus aserciones van
   # sobre la salida del menú, no sobre la del instalador.
-  grep -q 'hextunnel-slipstream-compat' "$menu_output"
+  grep -q 'nexora-tunnel-slipstream-compat' "$menu_output"
   grep -Fq 'read -rp "  Contraseña: "' "$menu_output"
-  grep -Fq "# hextunnel-version: $(tr -d '\r\n' < "$ROOT/VERSION")" "$menu_output"
+  grep -Fq "# nexora-tunnel-version: $(tr -d '\r\n' < "$ROOT/VERSION")" "$menu_output"
   if grep -q 'slipstream-rust.git' "$menu_output"; then
     echo "runtime $mode conserva el clon de SlipStream en el menú" >&2
     exit 1
@@ -51,7 +51,7 @@ for mode in beta licensed; do
   # Worker B (mejoras): enmascarado del log de instalación, chequeo de
   # límites Xray y entrada visible de contraseña (nunca silenciosa).
   grep -q 'mask_install_log' "$output"
-  grep -q 'hextunnel_mask_stream' "$output"
+  grep -q 'nexora_tunnel_mask_stream' "$output"
   grep -q 'xray-limit-check' "$output"
   if grep -q 'read -rsp' "$output" || grep -q 'read -rsp' "$menu_output"; then
     echo "runtime $mode conserva lectura silenciosa de contraseña (read -rsp)" >&2
@@ -59,8 +59,8 @@ for mode in beta licensed; do
   fi
 done
 
-grep -q 'HEXTUNNEL_BETA_MODE' "$WORK/install-beta.sh"
-grep -q 'HEXTUNNEL_LICENSE_PREVALIDATED' "$WORK/install-licensed.sh"
+grep -q 'NEXORA_TUNNEL_BETA_MODE' "$WORK/install-beta.sh"
+grep -q 'NEXORA_TUNNEL_LICENSE_PREVALIDATED' "$WORK/install-licensed.sh"
 
 # Puerta de SO (fail-open): el saneador debe emitir el `elif` con
 # `$SUPPORT_LEVEL`. Sin el `$`, la condición compara el literal
@@ -70,7 +70,7 @@ grep -q 'HEXTUNNEL_LICENSE_PREVALIDATED' "$WORK/install-licensed.sh"
 os_gate_fixture="$WORK/os-gate-fixture.sh"
 cat > "$os_gate_fixture" <<'EOF_FIXTURE'
 #!/usr/bin/env bash
-validar_key_hextunnel
+validar_key_nexora_tunnel
 echo "  -> Actualizando el sistema (apt upgrade)..."
 apt-get update -y && apt-get upgrade -y --with-new-pkgs
 systemctl stop systemd-resolved 2>/dev/null
@@ -158,7 +158,7 @@ done
 printf 'legacy runtime sanitization, DNS binding, WARP recovery, syslog guard and menu slipstream: ok\n'
 
 # Paso del menú (Fase 2): el saneador reescribe install_slipstream del
-# menú con la llamada a hextunnel-slipstream-compat y falla cerrado
+# menú con la llamada a nexora-tunnel-slipstream-compat y falla cerrado
 # (exit 42) si la función no está.
 menu_fixture="$WORK/menu-fixture.sh"
 cat > "$menu_fixture" <<'EOF_MENU_FIXTURE'
@@ -178,7 +178,7 @@ for mode in beta licensed; do
     "$ROOT/legacy/install-all.sh" "$WORK/install-menu-fixture-${mode}.sh" "$mode" \
     "$menu_fixture" "$menu_out" >/dev/null
   bash -n "$menu_out"
-  grep -q 'hextunnel-slipstream-compat' "$menu_out"
+  grep -q 'nexora-tunnel-slipstream-compat' "$menu_out"
   if grep -q 'setLocal("0.0.0.0:53")' "$menu_out"; then
     echo "menú $mode conserva setLocal 0.0.0.0:53 tras el saneador" >&2
     exit 1

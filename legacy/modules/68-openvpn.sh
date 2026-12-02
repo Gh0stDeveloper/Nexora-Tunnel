@@ -161,7 +161,7 @@ CLIENTS_DIR="/etc/openvpn/clients"
 [ -r /etc/openvpn/ports.env ] && . /etc/openvpn/ports.env
 OVPN_TCP_PORT="${OVPN_TCP_PORT:-1194}"
 OVPN_UDP_PORT="${OVPN_UDP_PORT:-1194}"
-DOMAIN="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
 [ -d "$EASYRSA_DIR/pki" ] || { echo "ovpn-make-client: no existe la PKI." >&2; exit 1; }
 cd "$EASYRSA_DIR" || exit 1
 export EASYRSA_BATCH=1

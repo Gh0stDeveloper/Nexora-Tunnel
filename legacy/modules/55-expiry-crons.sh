@@ -60,18 +60,18 @@ echo "0 0 * * * root /usr/local/bin/exp-check >/dev/null 2>&1" > /etc/cron.d/xra
 # Acción manual: Gestión Xray → Eliminar Cuenta (del_xray).
 cat <<'EOF_XRAY_LIMIT' > /usr/local/bin/xray-limit-check
 #!/bin/bash
-# Verificador de límites Xray: lee /etc/hextunnel/xray-limits.tsv
+# Verificador de límites Xray: lee /etc/nexora-tunnel/xray-limits.tsv
 # (usuario<TAB>máximo) y cuenta las conexiones vistas en los últimos
 # 15 min en /var/log/xray/access.log con EL MISMO programa awk que el
 # monitor (marca XRAY-COUNT-AWK). Solo registra en syslog; nunca elimina
 # ni suspende cuentas.
 set -o pipefail
 umask 077
-DB="/etc/hextunnel/xray-limits.tsv"
+DB="/etc/nexora-tunnel/xray-limits.tsv"
 LOG="/var/log/xray/access.log"
 [ -s "$DB" ] || exit 0
 [ -f "$LOG" ] || exit 0
-exec 9>/run/lock/hextunnel-xray-limit.lock 2>/dev/null || exit 0
+exec 9>/run/lock/nexora-tunnel-xray-limit.lock 2>/dev/null || exit 0
 flock -n 9 || exit 0
 # XRAY-COUNT-AWK-BEGIN
 # XRAY-COUNT-AWK-INJECT: legacy/lib/xray-count.awk

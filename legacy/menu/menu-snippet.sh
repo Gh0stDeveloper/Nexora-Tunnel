@@ -6,7 +6,7 @@
 # que recalcular el hash de menu/menu.sh en legacy/manifest.sha256 y
 # añadir las líneas 66-69 a tests/unit/legacy-module-anchors.tsv.
 # Reglas respetadas: contraseñas siempre visibles (regla de Pedro),
-# credenciales en modo 600, bloqueos hextunnel_lock_acquire y respaldo
+# credenciales en modo 600, bloqueos nexora_tunnel_lock_acquire y respaldo
 # previo (backup_snapshot_quiet) como el resto de protocolos.
 # Este archivo es bash -n válido por sí solo (las funciones referencian
 # ayudantes de menu.sh que solo existen en tiempo de ejecución).
@@ -66,8 +66,8 @@ regenerate_mtproto() {
   command -v mtg >/dev/null 2>&1 || { echo -e "${RED}El binario mtg no está instalado.${NC}"; pause_return; return; }
   new_secret="$(mtg generate-secret --hex "$DOMAIN" 2>/dev/null)" || { echo -e "${RED}Error: no se pudo generar el secreto.${NC}"; pause_return; return; }
   [[ -n "$new_secret" ]] || { echo -e "${RED}Error: mtg devolvió un secreto vacío.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/mtproto-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de MTProto.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/mtproto-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de MTProto.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   printf '%s\n' "$new_secret" > "$MTPROTO_SECRET_FILE" || { echo -e "${RED}Error: no se pudo guardar el secreto.${NC}"; pause_return; return; }
@@ -142,8 +142,8 @@ add_naiveproxy() {
   read -rp " Validez (Días): " days
   if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$NAIVE_USER_DB" "$new_user $new_pass $exp_date" && rebuild_naiveproxy_caddyfile; then
@@ -171,8 +171,8 @@ del_naiveproxy() {
   [[ "$del_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$NAIVE_USER_DB")
-  hextunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$NAIVE_USER_DB" "$del_id" && rebuild_naiveproxy_caddyfile; then
@@ -198,8 +198,8 @@ extend_naiveproxy() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$NAIVE_USER_DB" "$ext_id" "$new_exp"; then
@@ -284,8 +284,8 @@ regenerate_snell() {
   else
     new_psk="sn-$RANDOM$RANDOM$RANDOM$RANDOM"
   fi
-  hextunnel_lock_acquire /run/lock/snell-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Snell.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/snell-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Snell.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _stmp=$(mktemp "${SNELL_CONFIG}.XXXXXX") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
@@ -339,8 +339,8 @@ add_brook() {
   read -rp " Validez (Días): " days
   if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$BROOK_USER_DB" "$new_user $new_pass $exp_date"; then
@@ -363,8 +363,8 @@ del_brook() {
   [[ "$del_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$BROOK_USER_DB")
   [[ -n "$del_user" ]] || { echo -e "${RED}ID no encontrado.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$BROOK_USER_DB" "$del_id"; then
@@ -395,8 +395,8 @@ extend_brook() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$BROOK_USER_DB" "$ext_id" "$new_exp"; then
@@ -449,8 +449,8 @@ regenerate_brook() {
   else
     new_pass="bk-$RANDOM$RANDOM$RANDOM"
   fi
-  hextunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _btmp=$(mktemp "${BROOK_USER_DB}.XXXXXX") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
@@ -573,7 +573,7 @@ niche_menu() {
 #       de la lista: mtproto naiveproxy snell-server brook-server
 #   H2: en la línea `systemctl disable "ws-proxy@*" ...` añadir al
 #       final de la lista: mtproto naiveproxy snell-server brook-server
-#   H3: en la línea `rm -rf /etc/deekayvpn ...` añadir al final:
+#   H3: en la línea `rm -rf /etc/nexora-tunnel/deekayvpn ...` añadir al final:
 #       /etc/mtproto /etc/naiveproxy /etc/snell /etc/brook
 #       /usr/local/bin/mtg /usr/local/bin/caddy-naive
 #       /usr/local/bin/snell-server /usr/local/bin/brook

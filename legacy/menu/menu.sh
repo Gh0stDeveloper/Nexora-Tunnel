@@ -1,5 +1,5 @@
 #!/bin/bash
-# hextunnel-version: 1.1.0
+# nexora-tunnel-version: 1.2.0
 
 # Detecta si el certificado activo es real (Let's Encrypt) o autofirmado
 if [ -f /etc/xray/cert_type ] && grep -q "letsencrypt" /etc/xray/cert_type; then
@@ -21,8 +21,8 @@ WHITE='\033[1;37m'
 NC='\033[0m' # No Color
 BOLD='\033[1m'
 
-DOMAIN=$(cat /etc/deekayvpn/domain.txt 2>/dev/null || curl -4 -s --max-time 2 https://ipv4.icanhazip.com)
-SLIPSTREAM_DOMAIN=$(cat /etc/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "No configurado")
+DOMAIN=$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || curl -4 -s --max-time 2 https://ipv4.icanhazip.com)
+SLIPSTREAM_DOMAIN=$(cat /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "No configurado")
 
 HYST_CONFIG="/etc/hysteria1/config.json"
 HYST_USER_DB="/etc/hysteria1/users.txt"
@@ -61,8 +61,8 @@ IKEV2_USER_DB="/etc/ipsec.d/users.txt"
 touch "$IKEV2_USER_DB" 2>/dev/null || true
 OCSERV_USER_DB="/etc/ocserv/users.txt"
 touch "$OCSERV_USER_DB" 2>/dev/null || true
-SSH_LIMIT_DB="/etc/deekayvpn/ssh_limits.txt"
-mkdir -p /etc/deekayvpn 2>/dev/null || true
+SSH_LIMIT_DB="/etc/nexora-tunnel/deekayvpn/ssh_limits.txt"
+mkdir -p /etc/nexora-tunnel/deekayvpn 2>/dev/null || true
 touch "$SSH_LIMIT_DB" 2>/dev/null || true
 
 # --- Utility Functions ---
@@ -70,8 +70,8 @@ touch "$SSH_LIMIT_DB" 2>/dev/null || true
 valid_username() { [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_.-]{2,31}$ ]]; }
 valid_days() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 > 0 )); }
 valid_domain() { [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && [[ "$1" != *..* ]]; }
-SSH_LIMIT_TSV="/etc/hextunnel/ssh-limits.tsv"
-SSH_REGISTRY="/etc/deekayvpn/ssh_accounts.txt"
+SSH_LIMIT_TSV="/etc/nexora-tunnel/ssh-limits.tsv"
+SSH_REGISTRY="/etc/nexora-tunnel/deekayvpn/ssh_accounts.txt"
 is_protected_user() {
   local u="$1"
   [[ "$u" == "root" || "$u" == "ubuntu" ]] && return 0
@@ -93,7 +93,7 @@ ssh_limit_get() {
 ssh_limit_set() {
   local u="$1" limit="$2" tmp=""
   if ! [[ "$limit" =~ ^[0-9]+$ ]] || (( limit <= 0 )); then ssh_limit_del "$u"; return 0; fi
-  mkdir -p /etc/hextunnel /etc/deekayvpn 2>/dev/null || true
+  mkdir -p /etc/nexora-tunnel /etc/nexora-tunnel/deekayvpn 2>/dev/null || true
   tmp=$(mktemp /tmp/ssh-limits.XXXXXX) || return 1
   if [[ -f "$SSH_LIMIT_TSV" ]]; then
     awk -F'\t' -v u="$u" '$1!=u' "$SSH_LIMIT_TSV" > "$tmp" 2>/dev/null || true
@@ -130,7 +130,7 @@ ssh_limit_del() {
 }
 ssh_registry_add() {
   local u="$1"
-  mkdir -p /etc/deekayvpn 2>/dev/null || true
+  mkdir -p /etc/nexora-tunnel/deekayvpn 2>/dev/null || true
   touch "$SSH_REGISTRY" 2>/dev/null || return 1
   chmod 600 "$SSH_REGISTRY" 2>/dev/null || true
   grep -qxF -- "$u" "$SSH_REGISTRY" 2>/dev/null || printf '%s\n' "$u" >> "$SSH_REGISTRY"
@@ -150,18 +150,18 @@ ssh_count_online() {
 }
 
 # --- Límites por protocolo (ACC-H7) ---
-# Almacén canónico: un TSV por protocolo en /etc/hextunnel/, modo 600,
+# Almacén canónico: un TSV por protocolo en /etc/nexora-tunnel/, modo 600,
 # formato `usuario<TAB>máximo` (0 o ausente = sin límite). SSH conserva
 # ssh-limits.tsv. Trojan vive en la configuración Xray (inbound
 # "trojan-ws" en /etc/xray/config.json, registro /etc/xray/trojan.txt):
 # comparte xray-limits.tsv y su detección. Crear agrega la fila con el
 # máximo por defecto 1; eliminar la quita.
-XRAY_LIMIT_TSV="/etc/hextunnel/xray-limits.tsv"
-HYST_LIMIT_TSV="/etc/hextunnel/hysteria-limits.tsv"
-HYST2_LIMIT_TSV="/etc/hextunnel/hysteria2-limits.tsv"
-ZIVPN_LIMIT_TSV="/etc/hextunnel/zivpn-limits.tsv"
-TUIC_LIMIT_TSV="/etc/hextunnel/tuic-limits.tsv"
-HEXTUNNEL_LIMITS_LOCK="/run/lock/hextunnel-limits.lock"
+XRAY_LIMIT_TSV="/etc/nexora-tunnel/xray-limits.tsv"
+HYST_LIMIT_TSV="/etc/nexora-tunnel/hysteria-limits.tsv"
+HYST2_LIMIT_TSV="/etc/nexora-tunnel/hysteria2-limits.tsv"
+ZIVPN_LIMIT_TSV="/etc/nexora-tunnel/zivpn-limits.tsv"
+TUIC_LIMIT_TSV="/etc/nexora-tunnel/tuic-limits.tsv"
+NEXORA_TUNNEL_LIMITS_LOCK="/run/lock/nexora-tunnel-limits.lock"
 
 proto_limit_get() {
   local tsv="$1" u="$2" v=""
@@ -184,7 +184,7 @@ proto_limit_set() {
     printf '%s\t%s\n' "$u" "$limit" >> "$tmp"
     mv "$tmp" "$tsv" 2>/dev/null || { rm -f "$tmp"; exit 1; }
     chmod 600 "$tsv" 2>/dev/null || true
-  ) 9>"$HEXTUNNEL_LIMITS_LOCK"
+  ) 9>"$NEXORA_TUNNEL_LIMITS_LOCK"
   _rc=$?
   rm -f "$tmp" 2>/dev/null || true
   return "$_rc"
@@ -197,7 +197,7 @@ proto_limit_del() {
     flock -w 10 9 || exit 1
     awk -F'\t' -v u="$u" '$1!=u' "$tsv" > "$tmp" 2>/dev/null || true
     mv "$tmp" "$tsv" 2>/dev/null || rm -f "$tmp"
-  ) 9>"$HEXTUNNEL_LIMITS_LOCK"
+  ) 9>"$NEXORA_TUNNEL_LIMITS_LOCK"
   _rc=$?
   rm -f "$tmp" 2>/dev/null || true
   return "$_rc"
@@ -214,10 +214,10 @@ hysteria2_limit_del() { proto_limit_del "$HYST2_LIMIT_TSV" "$1"; }
 zivpn_limit_get() { proto_limit_get "$ZIVPN_LIMIT_TSV" "$1"; }
 zivpn_limit_set() { proto_limit_set "$ZIVPN_LIMIT_TSV" "$1" "$2"; }
 zivpn_limit_del() { proto_limit_del "$ZIVPN_LIMIT_TSV" "$1"; }
-WG_LIMIT_TSV="/etc/hextunnel/wireguard-limits.tsv"
-OVPN_LIMIT_TSV="/etc/hextunnel/openvpn-limits.tsv"
-IKEV2_LIMIT_TSV="/etc/hextunnel/ikev2-limits.tsv"
-OCSERV_LIMIT_TSV="/etc/hextunnel/openconnect-limits.tsv"
+WG_LIMIT_TSV="/etc/nexora-tunnel/wireguard-limits.tsv"
+OVPN_LIMIT_TSV="/etc/nexora-tunnel/openvpn-limits.tsv"
+IKEV2_LIMIT_TSV="/etc/nexora-tunnel/ikev2-limits.tsv"
+OCSERV_LIMIT_TSV="/etc/nexora-tunnel/openconnect-limits.tsv"
 wireguard_limit_get() { proto_limit_get "$WG_LIMIT_TSV" "$1"; }
 wireguard_limit_set() { proto_limit_set "$WG_LIMIT_TSV" "$1" "$2"; }
 wireguard_limit_del() { proto_limit_del "$WG_LIMIT_TSV" "$1"; }
@@ -235,25 +235,25 @@ tuic_limit_set() { proto_limit_set "$TUIC_LIMIT_TSV" "$1" "$2"; }
 tuic_limit_del() { proto_limit_del "$TUIC_LIMIT_TSV" "$1"; }
 
 # --- Bloqueo por archivo de configuración (ACC-H2) ---
-# El bloqueo se toma con hextunnel_lock_acquire y se libera SIEMPRE al
+# El bloqueo se toma con nexora_tunnel_lock_acquire y se libera SIEMPRE al
 # salir de la función que lo tomó, mediante una trampa RETURN puesta por
 # esa función justo después de adquirirlo. Nunca se anida un bloqueo del
 # mismo archivo; el bloqueo de límites es un archivo distinto.
-hextunnel_lock_acquire() {
+nexora_tunnel_lock_acquire() {
   local lock="$1"
-  [[ -z "${HEXTUNNEL_LOCK_FD:-}" ]] || return 1
-  exec {HEXTUNNEL_LOCK_FD}>"$lock" 2>/dev/null || return 1
-  flock -w 30 "$HEXTUNNEL_LOCK_FD" 2>/dev/null || {
-    exec {HEXTUNNEL_LOCK_FD}>&- 2>/dev/null || true
-    unset HEXTUNNEL_LOCK_FD
+  [[ -z "${NEXORA_TUNNEL_LOCK_FD:-}" ]] || return 1
+  exec {NEXORA_TUNNEL_LOCK_FD}>"$lock" 2>/dev/null || return 1
+  flock -w 30 "$NEXORA_TUNNEL_LOCK_FD" 2>/dev/null || {
+    exec {NEXORA_TUNNEL_LOCK_FD}>&- 2>/dev/null || true
+    unset NEXORA_TUNNEL_LOCK_FD
     return 1
   }
   return 0
 }
-hextunnel_lock_release() {
-  [[ -n "${HEXTUNNEL_LOCK_FD:-}" ]] || return 0
-  exec {HEXTUNNEL_LOCK_FD}>&- 2>/dev/null || true
-  unset HEXTUNNEL_LOCK_FD
+nexora_tunnel_lock_release() {
+  [[ -n "${NEXORA_TUNNEL_LOCK_FD:-}" ]] || return 0
+  exec {NEXORA_TUNNEL_LOCK_FD}>&- 2>/dev/null || true
+  unset NEXORA_TUNNEL_LOCK_FD
   return 0
 }
 
@@ -369,15 +369,15 @@ tuic_atomic_update_db_line_expiry() {
 # backup_snapshot_quiet: el mismo respaldo tar.gz verificado que
 # backup_snapshot(), pero sin mensajes ni pausa, para usarlo antes de
 # cada alta/baja/extensión. Imprime la ruta del respaldo en stdout.
-# HEXTUNNEL_BACKUP_DIR permite redirigir el destino (pruebas); por
+# NEXORA_TUNNEL_BACKUP_DIR permite redirigir el destino (pruebas); por
 # defecto /root. Restaurar con:
-#   tar -xzf /root/hextunnel_backup_<fecha>.tar.gz -C /
+#   tar -xzf /root/nexora-tunnel_backup_<fecha>.tar.gz -C /
 # y luego reiniciar los servicios (ver restore_snapshot).
 backup_snapshot_quiet() {
-  local out="${HEXTUNNEL_BACKUP_DIR:-/root}/hextunnel_backup_$(date +%Y%m%d%H%M%S).tar.gz"
+  local out="${NEXORA_TUNNEL_BACKUP_DIR:-/root}/nexora-tunnel_backup_$(date +%Y%m%d%H%M%S).tar.gz"
   local -a dirs=()
   local d
-  for d in /etc/ssh /etc/stunnel /etc/squid /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /etc/wireguard /etc/openvpn /etc/ipsec.d /etc/ocserv /etc/hextunnel /etc/zivpn /etc/slowdns /etc/deekayvpn /etc/systemd/system/ws-proxy@.service /etc/xray; do
+  for d in /etc/ssh /etc/stunnel /etc/squid /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /etc/wireguard /etc/openvpn /etc/ipsec.d /etc/ocserv /etc/nexora-tunnel /etc/zivpn /etc/slowdns /etc/nexora-tunnel/deekayvpn /etc/systemd/system/ws-proxy@.service /etc/xray; do
     [[ -e "$d" ]] && dirs+=("$d")
   done
   if tar -czf "$out" "${dirs[@]}" 2>/dev/null && tar -tzf "$out" >/dev/null 2>&1; then
@@ -462,7 +462,7 @@ confirm_secret() {
 }
 
 migrate_legacy_dbs() {
-  local marker="/etc/deekayvpn/.db3_migrated" db tmp malformed
+  local marker="/etc/nexora-tunnel/deekayvpn/.db3_migrated" db tmp malformed
   [[ -f "$marker" ]] && return 0
   for db in "$HYST_USER_DB" "$ZIVPN_USER_DB"; do
     [[ -f "$db" ]] || continue
@@ -524,8 +524,8 @@ add_zivpn() {
   if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
   _limit="$PROMPT_CONN_LIMIT"
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/zivpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de ZiVPN (otro proceso la está usando).${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/zivpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de ZiVPN (otro proceso la está usando).${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _ztmp=$(mktemp "${ZIVPN_CONFIG}.XXXXXX.json") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
@@ -554,8 +554,8 @@ del_zivpn() {
   total=$(wc -l < "$ZIVPN_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_pass=$(awk -v id="$del_id" 'NR==id{print $1}' "$ZIVPN_USER_DB")
-  hextunnel_lock_acquire /run/lock/zivpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de ZiVPN.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/zivpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de ZiVPN.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _ztmp=$(mktemp "${ZIVPN_CONFIG}.XXXXXX.json") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
@@ -590,8 +590,8 @@ extend_zivpn() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/zivpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de ZiVPN.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/zivpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de ZiVPN.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$ZIVPN_USER_DB" "$ext_id" "$new_exp"; then
@@ -635,8 +635,8 @@ add_wireguard() {
   _last=$(awk '{split($2,a,"."); if (a[4]+0 > m) m=a[4]+0} END {print m+0}' "$WG_USER_DB" 2>/dev/null || echo 0)
   _ip="10.8.0.$((_last + 2))"
   if (( _last + 2 > 254 )); then echo -e "${RED}Error: pool de WireGuard agotado (10.8.0.0/24).${NC}"; pause_return; return; fi
-  hextunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _priv=$(wg genkey) || { echo -e "${RED}Error: no se pudo generar la clave del peer.${NC}"; pause_return; return; }
@@ -681,8 +681,8 @@ del_wireguard() {
   total=$(wc -l < "$WG_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$WG_USER_DB")
-  hextunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$WG_USER_DB" "$del_id"; then
@@ -710,8 +710,8 @@ extend_wireguard() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$WG_USER_DB" "$ext_id" "$new_exp"; then
@@ -767,8 +767,8 @@ add_openvpn() {
   _limit="$PROMPT_CONN_LIMIT"
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
   [[ -x /usr/local/bin/ovpn-make-client ]] || { echo -e "${RED}Error: OpenVPN no está instalado (falta ovpn-make-client).${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if /usr/local/bin/ovpn-make-client "$new_user" 2>/dev/null; then
@@ -796,8 +796,8 @@ del_openvpn() {
   total=$(wc -l < "$OVPN_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$OVPN_USER_DB")
-  hextunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$OVPN_USER_DB" "$del_id"; then
@@ -824,8 +824,8 @@ extend_openvpn() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$OVPN_USER_DB" "$ext_id" "$new_exp"; then
@@ -889,8 +889,8 @@ add_ikev2() {
   if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
   _limit="$PROMPT_CONN_LIMIT"
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$IKEV2_USER_DB" "$new_user $new_pass $exp_date"; then
@@ -914,8 +914,8 @@ del_ikev2() {
   total=$(wc -l < "$IKEV2_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$IKEV2_USER_DB")
-  hextunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$IKEV2_USER_DB" "$del_id"; then
@@ -942,8 +942,8 @@ extend_ikev2() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$IKEV2_USER_DB" "$ext_id" "$new_exp"; then
@@ -1002,8 +1002,8 @@ add_openconnect() {
   if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
   _limit="$PROMPT_CONN_LIMIT"
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$OCSERV_USER_DB" "$new_user $new_pass $exp_date"; then
@@ -1027,8 +1027,8 @@ del_openconnect() {
   total=$(wc -l < "$OCSERV_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$OCSERV_USER_DB")
-  hextunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$OCSERV_USER_DB" "$del_id"; then
@@ -1055,8 +1055,8 @@ extend_openconnect() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$OCSERV_USER_DB" "$ext_id" "$new_exp"; then
@@ -1112,8 +1112,8 @@ add_hysteria() {
   if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
   _limit="$PROMPT_CONN_LIMIT"
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _ztmp=$(mktemp "${HYST_CONFIG}.XXXXXX.json") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
@@ -1142,8 +1142,8 @@ del_hysteria() {
   total=$(wc -l < "$HYST_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_pass=$(awk -v id="$del_id" 'NR==id{print $1}' "$HYST_USER_DB")
-  hextunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _ztmp=$(mktemp "${HYST_CONFIG}.XXXXXX.json") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
@@ -1178,8 +1178,8 @@ extend_hysteria() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$HYST_USER_DB" "$ext_id" "$new_exp"; then
@@ -1217,8 +1217,8 @@ speed_hysteria() {
         if [[ "$new_up" == "$current_up" && "$new_down" == "$current_down" ]]; then
             echo -e "\n${YELLOW}Sin cambios: las velocidades ya son esas.${NC}"
         else
-            hextunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
-            trap 'hextunnel_lock_release' RETURN
+            nexora_tunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
+            trap 'nexora_tunnel_lock_release' RETURN
             _htmp=$(mktemp "${HYST_CONFIG}.XXXXXX.json") || { echo -e "\n${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
             if jq ".inbounds[0].up_mbps = $new_up | .inbounds[0].down_mbps = $new_down" "$HYST_CONFIG" > "$_htmp" 2>/dev/null && atomic_install_json "$_htmp" "$HYST_CONFIG"; then
                 systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria.${NC}"
@@ -1237,15 +1237,15 @@ change_obfs_hysteria() {
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}CAMBIAR OBFS DE HYSTERIA${NC}"
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    current_obfs=$(jq -r '.inbounds[0].obfs' "$HYST_CONFIG" 2>/dev/null || echo "HexTunnel")
+    current_obfs=$(jq -r '.inbounds[0].obfs' "$HYST_CONFIG" 2>/dev/null || echo "NexoraTunnel")
     echo -e " Obfs Actual: ${YELLOW}${current_obfs}${NC}\n"
     read -rp " Ingresa Nuevo Obfs: " new_obfs
     if [ -n "$new_obfs" ]; then
         if [[ "$new_obfs" == "$current_obfs" ]]; then
             echo -e "\n${YELLOW}Sin cambios: el obfs ya es ese.${NC}"
         else
-            hextunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
-            trap 'hextunnel_lock_release' RETURN
+            nexora_tunnel_lock_acquire /run/lock/hysteria-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la configuración de Hysteria.${NC}"; pause_return; return; }
+            trap 'nexora_tunnel_lock_release' RETURN
             _htmp=$(mktemp "${HYST_CONFIG}.XXXXXX.json") || { echo -e "\n${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
             if jq --arg o "$new_obfs" '.inbounds[0].obfs = $o' "$HYST_CONFIG" > "$_htmp" 2>/dev/null && atomic_install_json "$_htmp" "$HYST_CONFIG"; then
                 systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria.${NC}"
@@ -1298,8 +1298,8 @@ add_hysteria2() {
     fi
 
     exp=$(date -d "+${days} days" +%Y-%m-%d)
-    hextunnel_lock_acquire /run/lock/hysteria2-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de Hysteria 2.${NC}"; pause_return; return; }
-    trap 'hextunnel_lock_release' RETURN
+    nexora_tunnel_lock_acquire /run/lock/hysteria2-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de Hysteria 2.${NC}"; pause_return; return; }
+    trap 'nexora_tunnel_lock_release' RETURN
     _h2_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
     echo -e "Respaldo previo: ${_h2_snap} (restaurar: tar -xzf ${_h2_snap} -C /)"
     if ! atomic_append_db "$HYST2_USER_DB" "$user $token $exp"; then
@@ -1322,8 +1322,8 @@ del_hysteria2() {
     [[ "$id" =~ ^[0-9]+$ ]] || { echo -e "\n${RED}ID inválido.${NC}"; pause_return; return; }
     user=$(sed -n "${id}p" "$HYST2_USER_DB" | awk '{print $1}')
     [ -n "$user" ] || { echo -e "\n${RED}ID no encontrado.${NC}"; pause_return; return; }
-    hextunnel_lock_acquire /run/lock/hysteria2-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de Hysteria 2.${NC}"; pause_return; return; }
-    trap 'hextunnel_lock_release' RETURN
+    nexora_tunnel_lock_acquire /run/lock/hysteria2-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de Hysteria 2.${NC}"; pause_return; return; }
+    trap 'nexora_tunnel_lock_release' RETURN
     _h2_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
     echo -e "Respaldo previo: ${_h2_snap} (restaurar: tar -xzf ${_h2_snap} -C /)"
     if ! atomic_remove_db_line "$HYST2_USER_DB" "$id"; then
@@ -1350,8 +1350,8 @@ extend_hysteria2() {
     [[ "$days" =~ ^[0-9]+$ ]] && [ "$days" -gt 0 ] || { echo -e "\n${RED}Validez inválida.${NC}"; pause_return; return; }
     base="$old_exp"; [ "$old_exp" \< "$(date +%Y-%m-%d)" ] && base="$(date +%Y-%m-%d)"
     new_exp=$(date -d "$base +${days} days" +%Y-%m-%d)
-    hextunnel_lock_acquire /run/lock/hysteria2-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de Hysteria 2.${NC}"; pause_return; return; }
-    trap 'hextunnel_lock_release' RETURN
+    nexora_tunnel_lock_acquire /run/lock/hysteria2-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de Hysteria 2.${NC}"; pause_return; return; }
+    trap 'nexora_tunnel_lock_release' RETURN
     _h2_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
     echo -e "Respaldo previo: ${_h2_snap} (restaurar: tar -xzf ${_h2_snap} -C /)"
     if ! atomic_update_db_line_expiry "$HYST2_USER_DB" "$id" "$new_exp"; then
@@ -1438,8 +1438,8 @@ add_tuic() {
         password=$(openssl rand -hex 16 2>/dev/null || head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')
     fi
     exp=$(date -d "+${days} days" +%Y-%m-%d)
-    hextunnel_lock_acquire /run/lock/tuic-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de TUIC.${NC}"; pause_return; return; }
-    trap 'hextunnel_lock_release' RETURN
+    nexora_tunnel_lock_acquire /run/lock/tuic-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de TUIC.${NC}"; pause_return; return; }
+    trap 'nexora_tunnel_lock_release' RETURN
     _tuic_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
     echo -e "Respaldo previo: ${_tuic_snap} (restaurar: tar -xzf ${_tuic_snap} -C /)"
     if ! tuic_atomic_append_db "$TUIC_USER_DB" "$user $uuid $password $exp"; then
@@ -1469,8 +1469,8 @@ del_tuic() {
     user=$(sed -n "${id}p" "$TUIC_USER_DB" | awk '{print $1}')
     [ -n "$user" ] || { echo -e "\n${RED}ID no encontrado.${NC}"; pause_return; return; }
     del_line=$(sed -n "${id}p" "$TUIC_USER_DB")
-    hextunnel_lock_acquire /run/lock/tuic-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de TUIC.${NC}"; pause_return; return; }
-    trap 'hextunnel_lock_release' RETURN
+    nexora_tunnel_lock_acquire /run/lock/tuic-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de TUIC.${NC}"; pause_return; return; }
+    trap 'nexora_tunnel_lock_release' RETURN
     _tuic_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
     echo -e "Respaldo previo: ${_tuic_snap} (restaurar: tar -xzf ${_tuic_snap} -C /)"
     if ! tuic_atomic_remove_db_line "$TUIC_USER_DB" "$id"; then
@@ -1502,8 +1502,8 @@ extend_tuic() {
     [[ "$days" =~ ^[0-9]+$ ]] && [ "$days" -gt 0 ] || { echo -e "\n${RED}Validez inválida.${NC}"; pause_return; return; }
     base="$old_exp"; [ "$old_exp" \< "$(date +%Y-%m-%d)" ] && base="$(date +%Y-%m-%d)"
     new_exp=$(date -d "$base +${days} days" +%Y-%m-%d)
-    hextunnel_lock_acquire /run/lock/tuic-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de TUIC.${NC}"; pause_return; return; }
-    trap 'hextunnel_lock_release' RETURN
+    nexora_tunnel_lock_acquire /run/lock/tuic-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de TUIC.${NC}"; pause_return; return; }
+    trap 'nexora_tunnel_lock_release' RETURN
     _tuic_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
     echo -e "Respaldo previo: ${_tuic_snap} (restaurar: tar -xzf ${_tuic_snap} -C /)"
     if ! tuic_atomic_update_db_line_expiry "$TUIC_USER_DB" "$id" "$new_exp"; then
@@ -1575,8 +1575,8 @@ regenerate_mtproto() {
   command -v mtg >/dev/null 2>&1 || { echo -e "${RED}El binario mtg no está instalado.${NC}"; pause_return; return; }
   new_secret="$(mtg generate-secret --hex "$DOMAIN" 2>/dev/null)" || { echo -e "${RED}Error: no se pudo generar el secreto.${NC}"; pause_return; return; }
   [[ -n "$new_secret" ]] || { echo -e "${RED}Error: mtg devolvió un secreto vacío.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/mtproto-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de MTProto.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/mtproto-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de MTProto.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   printf '%s\n' "$new_secret" > "$MTPROTO_SECRET_FILE" || { echo -e "${RED}Error: no se pudo guardar el secreto.${NC}"; pause_return; return; }
@@ -1652,8 +1652,8 @@ add_naiveproxy() {
   read -rp " Validez (Días): " days
   if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$NAIVE_USER_DB" "$new_user $new_pass $exp_date" && rebuild_naiveproxy_caddyfile; then
@@ -1682,8 +1682,8 @@ del_naiveproxy() {
   [[ "$del_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$NAIVE_USER_DB")
-  hextunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$NAIVE_USER_DB" "$del_id" && rebuild_naiveproxy_caddyfile; then
@@ -1710,8 +1710,8 @@ extend_naiveproxy() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/naiveproxy-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de NaïveProxy.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$NAIVE_USER_DB" "$ext_id" "$new_exp"; then
@@ -1799,8 +1799,8 @@ regenerate_snell() {
   else
     new_psk="sn-$RANDOM$RANDOM$RANDOM$RANDOM"
   fi
-  hextunnel_lock_acquire /run/lock/snell-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Snell.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/snell-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Snell.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _stmp=$(mktemp "${SNELL_CONFIG}.XXXXXX") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
@@ -1855,8 +1855,8 @@ add_brook() {
   read -rp " Validez (Días): " days
   if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$BROOK_USER_DB" "$new_user $new_pass $exp_date"; then
@@ -1880,8 +1880,8 @@ del_brook() {
   [[ "$del_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$BROOK_USER_DB")
   [[ -n "$del_user" ]] || { echo -e "${RED}ID no encontrado.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$BROOK_USER_DB" "$del_id"; then
@@ -1913,8 +1913,8 @@ extend_brook() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$BROOK_USER_DB" "$ext_id" "$new_exp"; then
@@ -1970,8 +1970,8 @@ regenerate_brook() {
   else
     new_pass="bk-$RANDOM$RANDOM$RANDOM"
   fi
-  hextunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/brook-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Brook.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _btmp=$(mktemp "${BROOK_USER_DB}.XXXXXX") || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
@@ -2081,8 +2081,8 @@ add_xray() {
   exp=$(date -d "+${masa} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return 1; }
   if ! prompt_conn_limit "Límite de conexiones vistas en 15 min" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return 1; fi
   _xray_limit="$PROMPT_CONN_LIMIT"
-  hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray (otro proceso la está usando).${NC}"; pause_return; return 1; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray (otro proceso la está usando).${NC}"; pause_return; return 1; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _xray_snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return 1; }
   echo -e "Respaldo previo: ${_xray_snap} (restaurar: tar -xzf ${_xray_snap} -C /)"
   _xray_tmp="$(mktemp /etc/xray/.xray-add.XXXXXX.json)" || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return 1; }
@@ -2301,8 +2301,8 @@ del_xray() {
   done
   if [[ -f /etc/xray/config.json ]] && grep -qF "\"email\": \"$user\"" /etc/xray/config.json 2>/dev/null; then found=1; fi
   if (( found == 0 )); then echo -e "${RED}Usuario no encontrado.${NC}"; pause_return; return; fi
-  hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _xtmp=$(mktemp /etc/xray/.xray-del.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
@@ -2340,8 +2340,8 @@ renew_xray() {
   if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
-  hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   found=0
   for proto in vless vmess trojan reality shadowsocks shadowsocks-legacy; do
     f="/etc/xray/${proto}.txt"
@@ -2484,8 +2484,8 @@ add_xray_reality() {
   exp=$(date -d "+${masa} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return 1; }
   if ! prompt_conn_limit "Límite de conexiones vistas en 15 min" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return 1; fi
   _xray_limit="$PROMPT_CONN_LIMIT"
-  hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray (otro proceso la está usando).${NC}"; pause_return; return 1; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray (otro proceso la está usando).${NC}"; pause_return; return 1; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _xray_snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return 1; }
   echo -e "Respaldo previo: ${_xray_snap} (restaurar: tar -xzf ${_xray_snap} -C /)"
   _xray_tmp="$(mktemp /etc/xray/.xray-add.XXXXXX.json)" || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return 1; }
@@ -2556,8 +2556,8 @@ add_xray_shadowsocks() {
   exp=$(date -d "+${masa} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return 1; }
   if ! prompt_conn_limit "Límite de conexiones vistas en 15 min" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return 1; fi
   _xray_limit="$PROMPT_CONN_LIMIT"
-  hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray (otro proceso la está usando).${NC}"; pause_return; return 1; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray (otro proceso la está usando).${NC}"; pause_return; return 1; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _xray_snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return 1; }
   echo -e "Respaldo previo: ${_xray_snap} (restaurar: tar -xzf ${_xray_snap} -C /)"
   _xray_tmp="$(mktemp /etc/xray/.xray-add.XXXXXX.json)" || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return 1; }
@@ -3016,7 +3016,7 @@ restore_snapshot() {
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   _nullglob_was_set=0; shopt -q nullglob && _nullglob_was_set=1
   shopt -s nullglob
-  backups=(/root/hextunnel_backup_*.tar.gz)
+  backups=(/root/nexora-tunnel_backup_*.tar.gz)
   (( _nullglob_was_set == 0 )) && shopt -u nullglob
   if [ ${#backups[@]} -eq 0 ]; then echo -e "${RED}  No se encontraron archivos de respaldo en /root/.${NC}"; pause_return; return; fi
   echo -e "  Respaldos Disponibles:\n"
@@ -3067,7 +3067,7 @@ utilities_menu() {
       2) 
          clear
          echo -e "${YELLOW}Ejecutando Verificación de Restricción Regional (Inglés)...${NC}\n"
-         hextunnel doctor 2>/dev/null || echo -e "${YELLOW}hextunnel doctor no disponible en esta instalación.${NC}"
+         nexora-tunnel doctor 2>/dev/null || echo -e "${YELLOW}nexora-tunnel doctor no disponible en esta instalación.${NC}"
          echo ""
          pause_return 
          ;;
@@ -3083,7 +3083,7 @@ change_domain() {
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}CAMBIAR DOMINIO DEL SERVIDOR${NC}"
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    current_dom=$(cat /etc/deekayvpn/domain.txt 2>/dev/null || echo "No configurado")
+    current_dom=$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || echo "No configurado")
     current_cert=$(cat /etc/xray/cert_type 2>/dev/null || echo "desconocido")
     echo -e " Dominio/IP Actual: ${YELLOW}$current_dom${NC}  (certificado: ${YELLOW}$current_cert${NC})\n"
     read -rp " Ingresa Nuevo Dominio o IP: " new_dom
@@ -3143,7 +3143,7 @@ change_domain() {
             NEW_CERT_TYPE="letsencrypt"
 
             mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-            cat <<'EOF_RENEW' > /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
+            cat <<'EOF_RENEW' > /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh
 #!/bin/bash
 set -e
 for domain in $RENEWED_DOMAINS; do
@@ -3156,8 +3156,8 @@ for domain in $RENEWED_DOMAINS; do
     break
 done
 EOF_RENEW
-            chmod +x /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
-            echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh" > /etc/cron.d/certbot-renew
+            chmod +x /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh
+            echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh" > /etc/cron.d/certbot-renew
         fi
     fi
 
@@ -3167,7 +3167,7 @@ EOF_RENEW
     chmod 600 /etc/stunnel/stunnel.pem
     chown root:root /etc/stunnel/stunnel.pem
 
-    echo "$new_dom" > /etc/deekayvpn/domain.txt
+    echo "$new_dom" > /etc/nexora-tunnel/deekayvpn/domain.txt
     DOMAIN="$new_dom"
 
     systemctl start xray 2>/dev/null || true
@@ -3195,16 +3195,16 @@ change_slowdns() {
     echo -e " Nameserver Actual: ${YELLOW}$current_ns${NC}\n"
     read -rp " Ingresa Nuevo Nameserver (ej. ns1.dominio.com): " new_ns
   if ! valid_domain "$new_ns"; then echo -e "${RED}Error: nameserver inválido.${NC}"; pause_return; return; fi
-    ss_dom=$(cat /etc/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "")
+    ss_dom=$(cat /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "")
     if [ -n "$new_ns" ] && [ "$new_ns" = "$ss_dom" ]; then
         echo -e "\n${RED}✘ Ese dominio ya lo usa Slipstream. dnsdist enruta por dominio, no pueden ser iguales.${NC}"
         pause_return; return
     fi
     if [ -n "$new_ns" ] && [ "$new_ns" != "$current_ns" ]; then
         sed -i "s/$current_ns/$new_ns/g" "$svc_file"
-  mkdir -p /etc/deekayvpn 2>/dev/null || true
-  printf '%s\n' "$new_ns" > /etc/deekayvpn/slowdns_ns.txt 2>/dev/null || true
-  chmod 600 /etc/deekayvpn/slowdns_ns.txt 2>/dev/null || true
+  mkdir -p /etc/nexora-tunnel/deekayvpn 2>/dev/null || true
+  printf '%s\n' "$new_ns" > /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt 2>/dev/null || true
+  chmod 600 /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt 2>/dev/null || true
         systemctl daemon-reload; systemctl restart server-sldns
         echo -e "\n${BLUE}✔ Nameserver de SlowDNS actualizado a: $new_ns${NC}"
     else echo -e "\n${RED}Acción cancelada o se ingresó el mismo NS.${NC}"; fi
@@ -3228,7 +3228,7 @@ change_slipstream() {
         return
     fi
 
-    current_dom=$(cat /etc/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "No configurado")
+    current_dom=$(cat /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "No configurado")
     echo -e " Dominio Actual: ${YELLOW}$current_dom${NC}\n"
     read -rp " Ingresa Nuevo Dominio (enter para dejarlo igual): " new_dom
   if ! valid_domain "$new_dom"; then echo -e "${RED}Error: dominio inválido.${NC}"; pause_return; return; fi
@@ -3241,7 +3241,7 @@ change_slipstream() {
     if [ "$new_dom" != "$current_dom" ]; then
         sed -i "s/--domain ${current_dom} /--domain ${new_dom} /" "$svc_file"
         [ -f "$dnsdist_conf" ] && sed -i "s/${current_dom}\./${new_dom}./g" "$dnsdist_conf"
-        echo "$new_dom" > /etc/deekayvpn/slipstream_domain.txt
+        echo "$new_dom" > /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt
         systemctl daemon-reload; systemctl restart slipstream dnsdist
         echo -e "\n${BLUE}✔ Dominio de Slipstream actualizado a: $new_dom${NC}"
     else echo -e "\n${RED}Se ingresó el mismo dominio, sin cambios.${NC}"; fi
@@ -3337,7 +3337,7 @@ _proto_expiry_plus365() { date -d '+365 days' +%Y-%m-%d 2>/dev/null || date +%Y-
 # _proto_tunnel_check <etiqueta> — aviso canónico del túnel (misma
 # lógica que update_warn_tunnel_session() en lib/update-run.sh: IP
 # remota de SSH_CONNECTION comparada con la IP pública de
-# HEXTUNNEL_UPDATE_PUBLIC_IP o https://api.ipify.org). Solo se usa
+# NEXORA_TUNNEL_UPDATE_PUBLIC_IP o https://api.ipify.org). Solo se usa
 # antes de reiniciar Xray (Reality y Shadowsocks). Devuelve 0 para
 # seguir, 1 para abortar sin cambiar nada. Si la sesión NO pasa por
 # el túnel (o no hay SSH_CONNECTION), no pregunta nada y sigue.
@@ -3348,8 +3348,8 @@ _proto_tunnel_check() {
   [[ -n "${SSH_CONNECTION:-}" ]] || return 0
   remote="${SSH_CONNECTION%% *}"
   [[ -n "$remote" ]] || return 0
-  if [[ -n "${HEXTUNNEL_UPDATE_PUBLIC_IP:-}" ]]; then
-    public="$HEXTUNNEL_UPDATE_PUBLIC_IP"
+  if [[ -n "${NEXORA_TUNNEL_UPDATE_PUBLIC_IP:-}" ]]; then
+    public="$NEXORA_TUNNEL_UPDATE_PUBLIC_IP"
   elif command -v curl >/dev/null 2>&1; then
     public="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
   fi
@@ -3370,19 +3370,19 @@ _proto_tunnel_check() {
 }
 
 # _proto_install_sing_box — instala sing-box con el componente
-# bloqueado (bin/hextunnel-install-locked-component, caso `sing-box`:
+# bloqueado (bin/nexora-tunnel-install-locked-component, caso `sing-box`:
 # descarga el .deb con URL y SHA-256 bloqueados, dpkg -i y hold).
 # No incrusta ninguna URL en menu.sh. Devuelve 1 si el helper no
 # existe o falla (entonces install_tuic() falla cerrado indicando
 # instalar Hysteria v1 primero).
 _proto_install_sing_box() {
   local helper=""
-  if [[ -n "${HEXTUNNEL_PACKAGE_ROOT:-}" && -x "$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component" ]]; then
-    helper="$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component"
-  elif [[ -x /opt/hextunnel/bin/hextunnel-install-locked-component ]]; then
-    helper="/opt/hextunnel/bin/hextunnel-install-locked-component"
-  elif command -v hextunnel-install-locked-component >/dev/null 2>&1; then
-    helper="$(command -v hextunnel-install-locked-component)"
+  if [[ -n "${NEXORA_TUNNEL_PACKAGE_ROOT:-}" && -x "$NEXORA_TUNNEL_PACKAGE_ROOT/bin/nexora-tunnel-install-locked-component" ]]; then
+    helper="$NEXORA_TUNNEL_PACKAGE_ROOT/bin/nexora-tunnel-install-locked-component"
+  elif [[ -x /opt/nexora-tunnel/bin/nexora-tunnel-install-locked-component ]]; then
+    helper="/opt/nexora-tunnel/bin/nexora-tunnel-install-locked-component"
+  elif command -v nexora-tunnel-install-locked-component >/dev/null 2>&1; then
+    helper="$(command -v nexora-tunnel-install-locked-component)"
   else
     return 1
   fi
@@ -3477,7 +3477,7 @@ proto_is_installed() {
     slipstream)
       [[ -x "${SLIPSTREAM_BIN:-/opt/slipstream-rust/target/release/slipstream-server}" ]] \
         && _proto_unit_exists slipstream.service \
-        && [[ -s "${SLIPSTREAM_DOMAIN_FILE:-/etc/deekayvpn/slipstream_domain.txt}" ]]
+        && [[ -s "${SLIPSTREAM_DOMAIN_FILE:-/etc/nexora-tunnel/deekayvpn/slipstream_domain.txt}" ]]
       ;;
     ssh)
       _proto_bin sshd && _proto_unit_exists ssh.service \
@@ -3659,7 +3659,7 @@ umask 077
 TUIC_SYNC_USER_DB="/etc/tuic/users.txt"
 TUIC_SYNC_CONFIG="/etc/tuic/config.json"
 TUIC_SYNC_PORT="${TUIC_PORT:-443}"
-TUIC_SYNC_DOMAIN="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || true)"
+TUIC_SYNC_DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || true)"
 [ -f "$TUIC_SYNC_USER_DB" ] || { echo "tuic-sync-config: no existe $TUIC_SYNC_USER_DB" >&2; exit 1; }
 TUIC_SYNC_TMP="$(mktemp "${TUIC_SYNC_CONFIG}.XXXXXX.json")" || exit 1
 jq -Rn --argjson port "$TUIC_SYNC_PORT" --arg domain "$TUIC_SYNC_DOMAIN" '
@@ -4004,7 +4004,7 @@ CLIENTS_DIR="/etc/openvpn/clients"
 [ -r /etc/openvpn/ports.env ] && . /etc/openvpn/ports.env
 OVPN_TCP_PORT="${OVPN_TCP_PORT:-1194}"
 OVPN_UDP_PORT="${OVPN_UDP_PORT:-1194}"
-DOMAIN="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
 [ -d "$EASYRSA_DIR/pki" ] || { echo "ovpn-make-client: no existe la PKI." >&2; exit 1; }
 cd "$EASYRSA_DIR" || exit 1
 export EASYRSA_BATCH=1
@@ -4114,7 +4114,7 @@ install_ikev2() {
   chmod 700 /etc/ipsec.d/private
   touch /etc/ipsec.d/users.txt
   chmod 600 /etc/ipsec.d/users.txt
-  _domain_cert="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+  _domain_cert="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
   if [[ ! -s /etc/ipsec.d/cacerts/ca-cert.pem ]]; then
     (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/ca-key.pem) || { echo -e "${RED}Error: no se pudo generar la clave de la CA IKEv2.${NC}"; return 1; }
     chmod 600 /etc/ipsec.d/private/ca-key.pem
@@ -4993,8 +4993,8 @@ SLIPSTREAM_EOF
     systemctl daemon-reload
     systemctl enable slipstream >/dev/null 2>&1 || echo "ADVERTENCIA: no se pudo habilitar SlipStream." >&2
     systemctl restart slipstream || { echo "ERROR: no se pudo reiniciar SlipStream." >&2; pause_return; return 1; }
-    echo "$SlipstreamDomain" > /etc/deekayvpn/slipstream_domain.txt
-    chmod 600 /etc/deekayvpn/slipstream_domain.txt
+    echo "$SlipstreamDomain" > /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt
+    chmod 600 /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt
 
     echo -e "${BLUE}Configurando dnsdist como multiplexor en el puerto 53...${NC}"
     mkdir -p "$(dirname "$DnsdistConf")"
@@ -5128,27 +5128,27 @@ remove_script() {
   read -rp "Escribe DESINSTALAR para confirmar: " ans2
   [[ "$ans2" == "DESINSTALAR" ]] || { echo "Desinstalación cancelada."; pause_return; return; }
   v_all=0; v_default=0
-  if [[ -f /etc/deekayvpn/ipv6-state.env ]]; then
-    v_all=$(grep -E '^all=' /etc/deekayvpn/ipv6-state.env 2>/dev/null | cut -d= -f2 | tr -dc '01' || echo 0)
-    v_default=$(grep -E '^default=' /etc/deekayvpn/ipv6-state.env 2>/dev/null | cut -d= -f2 | tr -dc '01' || echo 0)
+  if [[ -f /etc/nexora-tunnel/deekayvpn/ipv6-state.env ]]; then
+    v_all=$(grep -E '^all=' /etc/nexora-tunnel/deekayvpn/ipv6-state.env 2>/dev/null | cut -d= -f2 | tr -dc '01' || echo 0)
+    v_default=$(grep -E '^default=' /etc/nexora-tunnel/deekayvpn/ipv6-state.env 2>/dev/null | cut -d= -f2 | tr -dc '01' || echo 0)
     [[ -z "$v_all" ]] && v_all=0
     [[ -z "$v_default" ]] && v_default=0
   fi
-  systemctl disable --now hextunnel-license-renew.timer hextunnel-license-renew.service 2>/dev/null || true
-  systemctl disable --now hextunnel-ssh-limit.timer hextunnel-ssh-limit.service 2>/dev/null || true
+  systemctl disable --now nexora-tunnel-license-renew.timer nexora-tunnel-license-renew.service 2>/dev/null || true
+  systemctl disable --now nexora-tunnel-ssh-limit.timer nexora-tunnel-ssh-limit.service 2>/dev/null || true
   systemctl stop "ws-proxy@*" server-sldns badvpn hysteria-server hysteria2-server tuic-server sslh stunnel4 squid nginx xray slipstream danted dnsdist zivpn.service slowdns mtproto naiveproxy snell-server brook-server 2>/dev/null || true
   systemctl disable "ws-proxy@*" ws-proxy@.service server-sldns badvpn hysteria-server hysteria2-server tuic-server xray slipstream danted dnsdist zivpn.service slowdns mtproto naiveproxy snell-server brook-server 2>/dev/null || true
   systemctl daemon-reload 2>/dev/null || true
-  rm -rf /etc/deekayvpn /etc/slowdns /etc/socksproxy /etc/xray /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /usr/local/bin/hysteria2 /usr/local/bin/tuic-exp /usr/local/libexec/hysteria2-auth /usr/local/libexec/tuic-sync-config /etc/cron.d/tuic-expiry /etc/dnsdist /etc/danted.conf /opt/slipstream-rust /etc/mtproto /etc/naiveproxy /etc/snell /etc/brook /usr/local/bin/mtg /usr/local/bin/caddy-naive /usr/local/bin/snell-server /usr/local/bin/brook /usr/local/libexec/mtproto-start /usr/local/libexec/brook-start /var/lib/caddy-naive /var/www/naiveproxy /usr/local/bin/menu /usr/bin/menu /usr/bin/Menu
-  rm -rf /opt/hextunnel /etc/hextunnel /var/lib/hextunnel /var/backups/hextunnel
-  rm -f /usr/local/bin/hextunnel* 2>/dev/null || true
+  rm -rf /etc/nexora-tunnel/deekayvpn /etc/slowdns /etc/socksproxy /etc/xray /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /usr/local/bin/hysteria2 /usr/local/bin/tuic-exp /usr/local/libexec/hysteria2-auth /usr/local/libexec/tuic-sync-config /etc/cron.d/tuic-expiry /etc/dnsdist /etc/danted.conf /opt/slipstream-rust /etc/mtproto /etc/naiveproxy /etc/snell /etc/brook /usr/local/bin/mtg /usr/local/bin/caddy-naive /usr/local/bin/snell-server /usr/local/bin/brook /usr/local/libexec/mtproto-start /usr/local/libexec/brook-start /var/lib/caddy-naive /var/www/naiveproxy /usr/local/bin/menu /usr/bin/menu /usr/bin/Menu
+  rm -rf /opt/nexora-tunnel /etc/nexora-tunnel /var/lib/nexora-tunnel /var/backups/nexora-tunnel
+  rm -f /usr/local/bin/nexora-tunnel* 2>/dev/null || true
   echo "$v_all" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true
   echo "$v_default" > /proc/sys/net/ipv6/conf/default/disable_ipv6 2>/dev/null || true
   sysctl -w net.ipv6.conf.all.disable_ipv6="$v_all" net.ipv6.conf.default.disable_ipv6="$v_default" 2>/dev/null || true
-  sed -i '/disable_ipv6/d' /etc/deekaystartup 2>/dev/null || true
+  sed -i '/disable_ipv6/d' /etc/nexora-tunnel-startup 2>/dev/null || true
   rm -f /etc/sysctl.d/99-disable-ipv6.conf 2>/dev/null || true
   echo -e "${BLUE}Eliminación completa.${NC}"
-  echo "Se eliminaron: servicios heredados, framework modular (/opt/hextunnel, /etc/hextunnel), temporizadores de licencia/límite SSH y el menú."
+  echo "Se eliminaron: servicios heredados, framework modular (/opt/nexora-tunnel, /etc/nexora-tunnel), temporizadores de licencia/límite SSH y el menú."
   echo "IPv6 restaurado a su estado previo a la instalación (all=$v_all, default=$v_default)."
   pause_return
 }
@@ -5208,7 +5208,7 @@ update_xray_core() {
     # fuente que escriben el instalador y el actualizador; sin este
     # registro seguiría diciendo la versión anterior. Mejor esfuerzo
     # con aviso: el binario ya quedó instalado y en marcha.
-    reg_dir="/etc/hextunnel/versions"
+    reg_dir="/etc/nexora-tunnel/versions"
     reg_sha="$(sha256sum /usr/local/bin/xray 2>/dev/null | awk '{print $1}')"
     reg_tmp=""
     if install -d -m 700 "$reg_dir" 2>/dev/null \
@@ -5217,9 +5217,9 @@ update_xray_core() {
         "$ver" "$reg_sha" "$(date -Is)" "menu" > "$reg_tmp" \
       && chmod 600 "$reg_tmp" 2>/dev/null \
       && mv -f "$reg_tmp" "$reg_dir/xray" 2>/dev/null; then
-      echo -e "${BLUE}✔ Versión registrada: ${ver} (registro /etc/hextunnel/versions/xray).${NC}"
+      echo -e "${BLUE}✔ Versión registrada: ${ver} (registro /etc/nexora-tunnel/versions/xray).${NC}"
     else
-      echo -e "${YELLOW}Advertencia: no se pudo registrar la versión en /etc/hextunnel/versions/xray; el binario sí quedó en ${ver}.${NC}"
+      echo -e "${YELLOW}Advertencia: no se pudo registrar la versión en /etc/nexora-tunnel/versions/xray; el binario sí quedó en ${ver}.${NC}"
       [[ -n "$reg_tmp" ]] && rm -f "$reg_tmp" 2>/dev/null || true
     fi
   else

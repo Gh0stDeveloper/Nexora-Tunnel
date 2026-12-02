@@ -2,14 +2,22 @@
 set -Eeuo pipefail
 umask 077
 
-STATE_DIR="${HEXTUNNEL_LICENSE_STATE_DIR:-/etc/hextunnel}"
+STATE_DIR="${NEXORA_TUNNEL_LICENSE_STATE_DIR:-/etc/nexora-tunnel}"
 STATE_FILE="$STATE_DIR/license-state.env"
 TOKEN_FILE="$STATE_DIR/activation.token"
-PUBLIC_KEY_FILE="${HEXTUNNEL_LICENSE_PUBLIC_KEY_FILE:-$STATE_DIR/license-public.pem}"
-LOCK_FILE="${HEXTUNNEL_LICENSE_LOCK_FILE:-/run/lock/hextunnel-license.lock}"
-LEASE_ENDPOINT="${HEXTUNNEL_LEASE_ENDPOINT:-https://ghostdeveloperkeys.duckdns.org/api/v1/licenses/lease}"
-PUBLIC_KEY_URL="${HEXTUNNEL_LICENSE_PUBLIC_KEY_URL:-https://ghostdeveloperkeys.duckdns.org/.well-known/hextunnel-license-public.pem}"
-PUBLIC_KEY_SHA256="${HEXTUNNEL_LICENSE_PUBLIC_KEY_SHA256:-804f9b029d39dd9c9ba4246bcecf3cd9963a5555491f7da8dfc3cc6d24f6ec3e}"
+PUBLIC_KEY_FILE="${NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_FILE:-$STATE_DIR/license-public.pem}"
+LOCK_FILE="${NEXORA_TUNNEL_LICENSE_LOCK_FILE:-/run/lock/nexora-tunnel-license.lock}"
+LEASE_ENDPOINT="${NEXORA_TUNNEL_LEASE_ENDPOINT:-https://ghostdeveloperkeys.duckdns.org/api/v1/licenses/lease}"
+PUBLIC_KEY_URL="${NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_URL:-https://ghostdeveloperkeys.duckdns.org/.well-known/hextunnel-license-public.pem}"
+# LICENSE_PRODUCT_PROTOCOL — valor de `product` del protocolo de licencias.
+# El servidor de licencias es externo al repo y no está confirmado que
+# acepte `nexora-tunnel`: el valor que viaja al servidor y el que se exige
+# en su respuesta SE QUEDA en `hextunnel` (Fase 10). Todo el código
+# alrededor usa el nombre nuevo; solo este literal conserva el valor viejo,
+# en esta única constante. Igual que el nombre del archivo de la clave
+# pública en PUBLIC_KEY_URL (ruta del servidor, tampoco renombrada).
+LICENSE_PRODUCT_PROTOCOL="hextunnel"
+PUBLIC_KEY_SHA256="${NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_SHA256:-804f9b029d39dd9c9ba4246bcecf3cd9963a5555491f7da8dfc3cc6d24f6ec3e}"
 DEFAULT_RESELLER="Nexora Tunnel Bot Gen"
 
 fail(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -28,28 +36,28 @@ load_state(){
   [[ -r "$STATE_FILE" ]] || fail "No existe una activación local."
   # shellcheck disable=SC1090
   source "$STATE_FILE"
-  HEXTUNNEL_KEY_EXPIRES_AT="${HEXTUNNEL_KEY_EXPIRES_AT:-${HEXTUNNEL_LICENSE_EXPIRES_AT:-desconocido}}"
-  HEXTUNNEL_INSTALLATION_PERMANENT="${HEXTUNNEL_INSTALLATION_PERMANENT:-0}"
-  HEXTUNNEL_RESELLER="${HEXTUNNEL_RESELLER:-$DEFAULT_RESELLER}"
+  NEXORA_TUNNEL_KEY_EXPIRES_AT="${NEXORA_TUNNEL_KEY_EXPIRES_AT:-${NEXORA_TUNNEL_LICENSE_EXPIRES_AT:-desconocido}}"
+  NEXORA_TUNNEL_INSTALLATION_PERMANENT="${NEXORA_TUNNEL_INSTALLATION_PERMANENT:-0}"
+  NEXORA_TUNNEL_RESELLER="${NEXORA_TUNNEL_RESELLER:-$DEFAULT_RESELLER}"
 }
 
 show_status(){
   load_state
   printf 'Nexora Tunnel — Activación\n'
-  printf 'Estado: %s\n' "$([[ "$HEXTUNNEL_INSTALLATION_PERMANENT" == 1 ]] && printf 'permanente' || printf 'heredado')"
-  printf 'Versión instalada: %s\n' "${HEXTUNNEL_INSTALLED_VERSION:-desconocida}"
-  printf 'IP vinculada: %s\n' "${HEXTUNNEL_LICENSE_SUBJECT:-desconocida}"
-  printf 'Activada: %s\n' "${HEXTUNNEL_ACTIVATED_AT:-desconocido}"
-  printf 'Reseller: %s\n' "$HEXTUNNEL_RESELLER"
-  printf 'La key vencía sin usar: %s\n' "$HEXTUNNEL_KEY_EXPIRES_AT"
-  printf 'Lease vigente hasta: %s\n' "${HEXTUNNEL_LEASE_EXPIRES_AT:-desconocido}"
-  printf 'Última operación: %s\n' "${HEXTUNNEL_LAST_OPERATION:-desconocida}"
+  printf 'Estado: %s\n' "$([[ "$NEXORA_TUNNEL_INSTALLATION_PERMANENT" == 1 ]] && printf 'permanente' || printf 'heredado')"
+  printf 'Versión instalada: %s\n' "${NEXORA_TUNNEL_INSTALLED_VERSION:-desconocida}"
+  printf 'IP vinculada: %s\n' "${NEXORA_TUNNEL_LICENSE_SUBJECT:-desconocida}"
+  printf 'Activada: %s\n' "${NEXORA_TUNNEL_ACTIVATED_AT:-desconocido}"
+  printf 'Reseller: %s\n' "$NEXORA_TUNNEL_RESELLER"
+  printf 'La key vencía sin usar: %s\n' "$NEXORA_TUNNEL_KEY_EXPIRES_AT"
+  printf 'Lease vigente hasta: %s\n' "${NEXORA_TUNNEL_LEASE_EXPIRES_AT:-desconocido}"
+  printf 'Última operación: %s\n' "${NEXORA_TUNNEL_LAST_OPERATION:-desconocida}"
   printf 'La fecha de la key es informativa después de activarse; la instalación solo termina por revocación.\n'
 }
 
 show_reseller(){
   load_state
-  printf '%s\n' "$HEXTUNNEL_RESELLER"
+  printf '%s\n' "$NEXORA_TUNNEL_RESELLER"
 }
 
 show_remaining(){
@@ -58,15 +66,15 @@ show_remaining(){
   # sobre la key (que es informativa tras activarse). Sin lease registrado,
   # la instalación es permanente. remaining_time ya devuelve "vencida" o
   # "desconocido" cuando corresponde.
-  if [[ -n "${HEXTUNNEL_LEASE_EXPIRES_AT:-}" ]]; then
-    printf '%s\n' "$(remaining_time "$HEXTUNNEL_LEASE_EXPIRES_AT")"
+  if [[ -n "${NEXORA_TUNNEL_LEASE_EXPIRES_AT:-}" ]]; then
+    printf '%s\n' "$(remaining_time "$NEXORA_TUNNEL_LEASE_EXPIRES_AT")"
   else
     printf 'permanente\n'
   fi
 }
 
 usage(){
-  printf 'Uso: hextunnel-license {status|renew [--quiet]|remaining|reseller}\n' >&2
+  printf 'Uso: nexora-tunnel-license {status|renew [--quiet]|remaining|reseller}\n' >&2
 }
 
 verify_public_key(){
@@ -83,7 +91,7 @@ prepare_public_key(){
     printf '%s' "$PUBLIC_KEY_FILE"
     return 0
   fi
-  work="$(mktemp -d /tmp/hextunnel-license-key.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-license-key.XXXXXX)"
   downloaded="$work/license-public.pem"
   if ! curl -fsSL --retry 2 --connect-timeout 8 --max-time 20 "$PUBLIC_KEY_URL" -o "$downloaded"; then
     rm -rf "$work"
@@ -103,8 +111,8 @@ prepare_public_key(){
 atomic_update_lease(){
   local lease="$1" work
   work="$(mktemp "$STATE_DIR/.license-state.XXXXXX")"
-  awk '!/^HEXTUNNEL_LEASE_EXPIRES_AT=/' "$STATE_FILE" > "$work"
-  printf 'HEXTUNNEL_LEASE_EXPIRES_AT=%q\n' "$lease" >> "$work"
+  awk '!/^NEXORA_TUNNEL_LEASE_EXPIRES_AT=/' "$STATE_FILE" > "$work"
+  printf 'NEXORA_TUNNEL_LEASE_EXPIRES_AT=%q\n' "$lease" >> "$work"
   chmod 600 "$work"
   chown root:root "$work" 2>/dev/null || true
   mv -f "$work" "$STATE_FILE"
@@ -120,7 +128,7 @@ renew_lease(){
   exec 9>"$LOCK_FILE"
   flock -w 30 9 || fail "Otra renovación o actualización está en curso."
   load_state
-  [[ "$HEXTUNNEL_INSTALLATION_PERMANENT" == 1 ]] || fail "La activación local no está marcada como permanente."
+  [[ "$NEXORA_TUNNEL_INSTALLATION_PERMANENT" == 1 ]] || fail "La activación local no está marcada como permanente."
 
   local token ip response status lease subject product activation_id signature
   local tmp public_key payload signature_file epoch request_file response_file http_status api_detail
@@ -128,13 +136,13 @@ renew_lease(){
   ip="$(curl -4fsS --retry 2 --connect-timeout 8 --max-time 15 https://api.ipify.org)" \
     || fail "No se pudo detectar la IP pública."
 
-  tmp="$(mktemp -d /tmp/hextunnel-lease.XXXXXX)"
+  tmp="$(mktemp -d /tmp/nexora-tunnel-lease.XXXXXX)"
   trap 'rm -rf "${tmp:-}"' EXIT
   request_file="$tmp/request.json"
   response_file="$tmp/response.json"
   chmod 700 "$tmp"
   jq -n --arg token "$token" --arg ip "$ip" \
-    '{activation_token:$token,ip:$ip,product:"hextunnel"}' > "$request_file"
+    '{activation_token:$token,ip:$ip,product:"'"$LICENSE_PRODUCT_PROTOCOL"'"}' > "$request_file"
   : > "$response_file"
   chmod 600 "$request_file" "$response_file"
 
@@ -158,7 +166,7 @@ renew_lease(){
   product="$(jq -r '.product // empty' <<< "$response")"
   activation_id="$(jq -r '.activation_id // empty' <<< "$response")"
   signature="$(jq -r '.signature // empty' <<< "$response")"
-  [[ "$status" == active && "$subject" == "$ip" && "$product" == hextunnel ]] || fail "La renovación no corresponde a esta máquina."
+  [[ "$status" == active && "$subject" == "$ip" && "$product" == "$LICENSE_PRODUCT_PROTOCOL" ]] || fail "La renovación no corresponde a esta máquina."
   [[ "$activation_id" =~ ^[0-9a-fA-F-]{36}$ ]] || fail "La respuesta contiene un identificador inválido."
   epoch="$(date -d "$lease" +%s 2>/dev/null)" || fail "La respuesta contiene una fecha inválida."
   ((epoch > $(date -u +%s))) || fail "La renovación recibida ya expiró."

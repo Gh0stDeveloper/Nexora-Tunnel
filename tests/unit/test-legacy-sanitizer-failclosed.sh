@@ -35,7 +35,7 @@
 set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-WORK="$(mktemp -d /tmp/hextunnel-sanitizer-failclosed-test.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-sanitizer-failclosed-test.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 
 SAN="$ROOT/scripts/prepare-legacy-runtime.sh"

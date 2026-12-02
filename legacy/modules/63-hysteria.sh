@@ -14,7 +14,7 @@ if [[ -d /etc/hysteria && ! -e /etc/hysteria1/.migrated-from-legacy ]]; then
     fi
   done
   unset _hyst_file
-  mv /etc/hysteria /etc/hysteria.hextunnel-legacy 2>/dev/null || true
+  mv /etc/hysteria /etc/hysteria.nexora-tunnel-legacy 2>/dev/null || true
   touch /etc/hysteria1/.migrated-from-legacy
 fi
 HYST_PORT="${UDP_PORT##*:}"

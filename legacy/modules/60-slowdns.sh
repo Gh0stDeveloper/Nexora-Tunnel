@@ -4,8 +4,8 @@
 install -d -m 700 /etc/slowdns
 wget -q -O /etc/slowdns/sldns-server "https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/sldns-server"
 chmod 755 /etc/slowdns/sldns-server
-if [[ -n "${HEXTUNNEL_SLOWDNS_SHA256:-}" ]]; then
-  printf "%s  %s\n" "$HEXTUNNEL_SLOWDNS_SHA256" /etc/slowdns/sldns-server | sha256sum -c - || exit 1
+if [[ -n "${NEXORA_TUNNEL_SLOWDNS_SHA256:-}" ]]; then
+  printf "%s  %s\n" "$NEXORA_TUNNEL_SLOWDNS_SHA256" /etc/slowdns/sldns-server | sha256sum -c - || exit 1
 else
   echo "ADVERTENCIA: SlowDNS heredado se descargó sin checksum configurado."
 fi

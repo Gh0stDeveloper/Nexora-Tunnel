@@ -66,7 +66,7 @@ umask 077
 TUIC_SYNC_USER_DB="/etc/tuic/users.txt"
 TUIC_SYNC_CONFIG="/etc/tuic/config.json"
 TUIC_SYNC_PORT="${TUIC_PORT:-443}"
-TUIC_SYNC_DOMAIN="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || true)"
+TUIC_SYNC_DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || true)"
 [ -f "$TUIC_SYNC_USER_DB" ] || { echo "tuic-sync-config: no existe $TUIC_SYNC_USER_DB" >&2; exit 1; }
 TUIC_SYNC_TMP="$(mktemp "${TUIC_SYNC_CONFIG}.XXXXXX.json")" || exit 1
 jq -Rn --argjson port "$TUIC_SYNC_PORT" --arg domain "$TUIC_SYNC_DOMAIN" '
@@ -120,7 +120,7 @@ ss -ulnH 2>/dev/null | awk '$4 ~ /:443$/ {found=1} END {exit !found}' \
   || echo "ADVERTENCIA: no se ve escucha en UDP 443 tras iniciar TUIC; revisa 'systemctl status tuic-server'." >&2
 
 # Firewall: UDP 443 idempotente (mismo patrón que 64-hysteria2.sh). La
-# lista de 40-base.sh (_hextunnel_fw_udp_ports) también debe llevar
+# lista de 40-base.sh (_nexora_tunnel_fw_udp_ports) también debe llevar
 # "$TUIC_PORT" para que el DROP por defecto no lo tire en instalaciones
 # limpias; esta regla cubre además las cajas ya instaladas.
 iptables -C INPUT -p udp --dport "$TUIC_PORT" -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport "$TUIC_PORT" -j ACCEPT

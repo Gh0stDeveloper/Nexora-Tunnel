@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-[[ -n "${HEXTUNNEL_INSTALL_RUNTIME_GUARDS_LOADED:-}" ]] && return 0
-HEXTUNNEL_INSTALL_RUNTIME_GUARDS_LOADED=1
+[[ -n "${NEXORA_TUNNEL_INSTALL_RUNTIME_GUARDS_LOADED:-}" ]] && return 0
+NEXORA_TUNNEL_INSTALL_RUNTIME_GUARDS_LOADED=1
 
 package_manager_lock_paths() {
-  if [[ -n "${HEXTUNNEL_APT_LOCK_FILES:-}" ]]; then
+  if [[ -n "${NEXORA_TUNNEL_APT_LOCK_FILES:-}" ]]; then
     # Paths administratively overridden for tests or unusual distributions.
-    printf '%s\n' ${HEXTUNNEL_APT_LOCK_FILES}
+    printf '%s\n' ${NEXORA_TUNNEL_APT_LOCK_FILES}
     return 0
   fi
   printf '%s\n' \
@@ -17,9 +17,9 @@ package_manager_lock_paths() {
 }
 
 package_manager_prepare_tmp() {
-  local tmp_dir="${HEXTUNNEL_TMP_DIR:-/tmp}" mode owner group repaired=0
+  local tmp_dir="${NEXORA_TUNNEL_TMP_DIR:-/tmp}" mode owner group repaired=0
 
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     return 0
   fi
 
@@ -111,7 +111,7 @@ package_manager_process_snapshot() {
 # install -d -m 700 to its parent would incorrectly change /tmp from 1777 to 700.
 artifact_prefetch_materialize_url() {
   local url="$1" destination="$2" key path parent
-  key="${HEXTUNNEL_PREFETCH_URL_KEYS[$url]:-}"
+  key="${NEXORA_TUNNEL_PREFETCH_URL_KEYS[$url]:-}"
   [[ -n "$key" ]] || return 1
   artifact_prefetch_wait_key "$key" || return 1
   artifact_cache_validate "$key" || return 1
@@ -137,13 +137,13 @@ ipv6_ssh_session_active() {
 # network. Real installations retain the verified parallel prefetch behavior.
 artifact_prefetch_selected_modules() {
   local module
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     log_dry "omitir descargas anticipadas en modo dry-run"
     return 0
   fi
-  [[ "${HEXTUNNEL_PREFETCH_ENABLED:-1}" == 1 ]] || return 0
-  [[ "${HEXTUNNEL_PREFETCH_STARTED:-0}" != 1 ]] || return 0
-  HEXTUNNEL_PREFETCH_STARTED=1
+  [[ "${NEXORA_TUNNEL_PREFETCH_ENABLED:-1}" == 1 ]] || return 0
+  [[ "${NEXORA_TUNNEL_PREFETCH_STARTED:-0}" != 1 ]] || return 0
+  NEXORA_TUNNEL_PREFETCH_STARTED=1
   artifact_cache_prune
   for module in "$@"; do
     case "$module" in

@@ -3,11 +3,11 @@ set -Eeuo pipefail
 umask 077
 
 ACTION="${1:-stop}"
-FINAL_MARKER="${HEXTUNNEL_LEGACY_FINAL_MARKER:-/var/lib/hextunnel/modules/legacy-all}"
-INSTALL_MODE_FILE="${HEXTUNNEL_INSTALL_MODE_FILE:-/etc/hextunnel/install-mode.env}"
-RECOVERY_DIR="${HEXTUNNEL_LEGACY_RECOVERY_DIR:-/var/lib/hextunnel/recovery}"
-SYSTEMCTL_BIN="${HEXTUNNEL_SYSTEMCTL_BIN:-systemctl}"
-MIN_EVIDENCE="${HEXTUNNEL_PARTIAL_MIN_EVIDENCE:-3}"
+FINAL_MARKER="${NEXORA_TUNNEL_LEGACY_FINAL_MARKER:-/var/lib/nexora-tunnel/modules/legacy-all}"
+INSTALL_MODE_FILE="${NEXORA_TUNNEL_INSTALL_MODE_FILE:-/etc/nexora-tunnel/install-mode.env}"
+RECOVERY_DIR="${NEXORA_TUNNEL_LEGACY_RECOVERY_DIR:-/var/lib/nexora-tunnel/recovery}"
+SYSTEMCTL_BIN="${NEXORA_TUNNEL_SYSTEMCTL_BIN:-systemctl}"
+MIN_EVIDENCE="${NEXORA_TUNNEL_PARTIAL_MIN_EVIDENCE:-3}"
 
 legacy_recovery_log() {
   if declare -F _hex_runtime_step >/dev/null 2>&1; then
@@ -41,18 +41,18 @@ require_root() {
 legacy_install_is_finalized() {
   [[ -s "$FINAL_MARKER" ]] && return 0
   [[ -s "$INSTALL_MODE_FILE" ]] \
-    && grep -Fq 'HEXTUNNEL_INSTALL_MODE=complete-sanitized-panel' "$INSTALL_MODE_FILE"
+    && grep -Fq 'NEXORA_TUNNEL_INSTALL_MODE=complete-sanitized-panel' "$INSTALL_MODE_FILE"
 }
 
 legacy_evidence_paths() {
-  if [[ -n "${HEXTUNNEL_PARTIAL_EVIDENCE_PATHS:-}" ]]; then
-    tr ':' '\n' <<< "$HEXTUNNEL_PARTIAL_EVIDENCE_PATHS"
+  if [[ -n "${NEXORA_TUNNEL_PARTIAL_EVIDENCE_PATHS:-}" ]]; then
+    tr ':' '\n' <<< "$NEXORA_TUNNEL_PARTIAL_EVIDENCE_PATHS"
     return 0
   fi
 
   cat <<'EOF'
 /etc/nexora-tunnel-banner
-/etc/deekayvpn
+/etc/nexora-tunnel/deekayvpn
 /etc/systemd/system/ws-proxy@.service
 /etc/systemd/system/server-sldns.service
 /etc/systemd/system/hysteria2-server.service
@@ -94,7 +94,7 @@ xray.service
 hysteria-server.service
 hysteria-nat.service
 hysteria2-server.service
-deekaystartup.service
+nexora-tunnel-startup.service
 badvpn.service
 udp-custom.service
 zivpn.service
@@ -160,6 +160,6 @@ case "$ACTION" in
     fi
     ;;
   *)
-    legacy_recovery_die 'Uso: hextunnel-recover-legacy-partial {detect|stop}'
+    legacy_recovery_die 'Uso: nexora-tunnel-recover-legacy-partial {detect|stop}'
     ;;
 esac

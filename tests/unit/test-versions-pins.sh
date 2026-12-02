@@ -55,8 +55,8 @@ pin_files_only() {
 }
 
 stage xray
-pin_default modules/xray.sh HEXTUNNEL_XRAY_VERSION "$XRAY_VERSION"
-pin_default lib/install-runtime.sh HEXTUNNEL_XRAY_VERSION "$XRAY_VERSION"
+pin_default modules/xray.sh NEXORA_TUNNEL_XRAY_VERSION "$XRAY_VERSION"
+pin_default lib/install-runtime.sh NEXORA_TUNNEL_XRAY_VERSION "$XRAY_VERSION"
 # lib/versions.sh menciona v26.3.27 solo en el comentario de ejemplo de
 # versions_normalize y lib/account-runtime-guards.sh solo en el comentario
 # ACC-L4 (ninguno es un pin); se listan para que el control siga siendo
@@ -64,38 +64,38 @@ pin_default lib/install-runtime.sh HEXTUNNEL_XRAY_VERSION "$XRAY_VERSION"
 pin_files_only "$XRAY_VERSION" "lib/account-runtime-guards.sh lib/install-runtime.sh lib/versions.sh modules/xray.sh"
 
 stage hysteria2
-pin_default modules/hysteria2.sh HEXTUNNEL_HYSTERIA2_VERSION "$HYSTERIA2_VERSION"
-pin_default lib/install-runtime.sh HEXTUNNEL_HYSTERIA2_VERSION "$HYSTERIA2_VERSION"
+pin_default modules/hysteria2.sh NEXORA_TUNNEL_HYSTERIA2_VERSION "$HYSTERIA2_VERSION"
+pin_default lib/install-runtime.sh NEXORA_TUNNEL_HYSTERIA2_VERSION "$HYSTERIA2_VERSION"
 # Igual que xray: lib/versions.sh solo lo menciona en el comentario de
 # ejemplo de versions_normalize.
 pin_files_only "$HYSTERIA2_VERSION" "lib/install-runtime.sh lib/versions.sh modules/hysteria2.sh"
 
 stage sing-box
-pin_default modules/hysteria.sh HEXTUNNEL_SINGBOX_VERSION "$SINGBOX_VERSION"
-pin_default lib/install-runtime.sh HEXTUNNEL_SINGBOX_VERSION "$SINGBOX_VERSION"
+pin_default modules/hysteria.sh NEXORA_TUNNEL_SINGBOX_VERSION "$SINGBOX_VERSION"
+pin_default lib/install-runtime.sh NEXORA_TUNNEL_SINGBOX_VERSION "$SINGBOX_VERSION"
 pin_files_only "$SINGBOX_VERSION" "lib/install-runtime.sh modules/hysteria.sh"
 
 stage zivpn
 # El pin de versions.env es la versión (1.4.9); el código usa el tag
 # del release (udp-zivpn_1.4.9) como valor predeterminado.
-pin_default modules/zivpn.sh HEXTUNNEL_ZIVPN_VERSION "udp-zivpn_${ZIVPN_VERSION}"
-pin_default lib/install-runtime.sh HEXTUNNEL_ZIVPN_VERSION "udp-zivpn_${ZIVPN_VERSION}"
+pin_default modules/zivpn.sh NEXORA_TUNNEL_ZIVPN_VERSION "udp-zivpn_${ZIVPN_VERSION}"
+pin_default lib/install-runtime.sh NEXORA_TUNNEL_ZIVPN_VERSION "udp-zivpn_${ZIVPN_VERSION}"
 pin_files_only "udp-zivpn_${ZIVPN_VERSION}" "lib/install-runtime.sh modules/zivpn.sh"
 
 stage slowdns
-pin_default modules/slowdns.sh HEXTUNNEL_SLOWDNS_REF "$SLOWDNS_REF"
+pin_default modules/slowdns.sh NEXORA_TUNNEL_SLOWDNS_REF "$SLOWDNS_REF"
 pin_files_only "$SLOWDNS_REF" "modules/slowdns.sh"
 
 stage udp-custom
-pin_default modules/udp-custom.sh HEXTUNNEL_UDP_CUSTOM_REF "$UDPCUSTOM_REF"
+pin_default modules/udp-custom.sh NEXORA_TUNNEL_UDP_CUSTOM_REF "$UDPCUSTOM_REF"
 pin_files_only "$UDPCUSTOM_REF" "modules/udp-custom.sh"
 
 stage badvpn
-pin_default modules/udp-custom.sh HEXTUNNEL_BADVPN_REF "$BADVPN_TAG"
+pin_default modules/udp-custom.sh NEXORA_TUNNEL_BADVPN_REF "$BADVPN_TAG"
 pin_files_only "$BADVPN_TAG" "modules/udp-custom.sh"
 
 stage slipstream
-pin_default modules/slipstream.sh HEXTUNNEL_SLIPSTREAM_COMMIT "$SLIPSTREAM_REF"
+pin_default modules/slipstream.sh NEXORA_TUNNEL_SLIPSTREAM_COMMIT "$SLIPSTREAM_REF"
 pin_files_only "$SLIPSTREAM_REF" "modules/slipstream.sh"
 
 stage legacy-runtime

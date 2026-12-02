@@ -3,44 +3,44 @@
 # y registra su URL + SHA-256 en config/component-lock.env.
 #
 # Fuente de los pins: config/versions.env cuando existe (única fuente de
-# verdad); las variables HEXTUNNEL_LOCK_* lo anulan. Sin versions.env el
+# verdad); las variables NEXORA_TUNNEL_LOCK_* lo anulan. Sin versions.env el
 # script falla cerrado (los pins no se inventan ni se duplican aquí).
 #
 # Lo consume scripts/build-update-manifest.sh, que lee de este lock:
-#   HEXTUNNEL_XRAY_AMD64/ARM64_BINARY_URL|SHA256,
-#   HEXTUNNEL_HYSTERIA2_AMD64/ARM64_BINARY_URL|SHA256,
-#   HEXTUNNEL_SINGBOX_BINARY_URL|SHA256 (amd64) y
-#   HEXTUNNEL_SINGBOX_ARM64_BINARY_URL|SHA256,
-#   HEXTUNNEL_ZIVPN_AMD64/ARM64_BINARY_URL|SHA256,
-#   HEXTUNNEL_SLOWDNS_BINARY_URL|SHA256,
-#   HEXTUNNEL_UDP_CUSTOM_BINARY_URL|SHA256,
-#   HEXTUNNEL_BADVPN_SOURCE_URL|SHA256 (tarball del tag; el binario se
+#   NEXORA_TUNNEL_XRAY_AMD64/ARM64_BINARY_URL|SHA256,
+#   NEXORA_TUNNEL_HYSTERIA2_AMD64/ARM64_BINARY_URL|SHA256,
+#   NEXORA_TUNNEL_SINGBOX_BINARY_URL|SHA256 (amd64) y
+#   NEXORA_TUNNEL_SINGBOX_ARM64_BINARY_URL|SHA256,
+#   NEXORA_TUNNEL_ZIVPN_AMD64/ARM64_BINARY_URL|SHA256,
+#   NEXORA_TUNNEL_SLOWDNS_BINARY_URL|SHA256,
+#   NEXORA_TUNNEL_UDP_CUSTOM_BINARY_URL|SHA256,
+#   NEXORA_TUNNEL_BADVPN_SOURCE_URL|SHA256 (tarball del tag; el binario se
 #   compila en la caja, así que este SHA es del fuente, no del binario).
 # El lock se carga como valores predeterminados; el entorno o
-# /etc/hextunnel/hextunnel.env pueden anularlos.
+# /etc/nexora-tunnel/nexora-tunnel.env pueden anularlos.
 set -Eeuo pipefail
 umask 077
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 OUTPUT="${1:-$ROOT/config/component-lock.env}"
-WORK="$(mktemp -d /tmp/hextunnel-component-lock.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-component-lock.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 mkdir -p "$(dirname "$OUTPUT")"
 
-# Pins desde versions.env (sin duplicarlos aquí). Cada HEXTUNNEL_LOCK_*
+# Pins desde versions.env (sin duplicarlos aquí). Cada NEXORA_TUNNEL_LOCK_*
 # sigue pudiendo anular el pin para un caso puntual. Sin versions.env
 # (o sin override) el script falla cerrado: los pins no se inventan.
 if [[ -r "$ROOT/config/versions.env" ]]; then
   # shellcheck disable=SC1091
   source "$ROOT/config/versions.env"
 fi
-UDP_REF="${HEXTUNNEL_LOCK_UDP_REF:-${UDPCUSTOM_REF:-}}"
-SLOWDNS_REF="${HEXTUNNEL_LOCK_SLOWDNS_REF:-${SLOWDNS_REF:-}}"
-BADVPN_REF="${HEXTUNNEL_LOCK_BADVPN_REF:-${BADVPN_TAG:-}}"
-SINGBOX_VERSION="${HEXTUNNEL_LOCK_SINGBOX_VERSION:-${SINGBOX_VERSION:-}}"
-ZIVPN_VERSION="${HEXTUNNEL_LOCK_ZIVPN_VERSION:-udp-zivpn_${ZIVPN_VERSION:-}}"
-XRAY_VERSION="${HEXTUNNEL_LOCK_XRAY_VERSION:-${XRAY_VERSION:-}}"
-HYSTERIA2_VERSION="${HEXTUNNEL_LOCK_HYSTERIA2_VERSION:-${HYSTERIA2_VERSION:-}}"
+UDP_REF="${NEXORA_TUNNEL_LOCK_UDP_REF:-${UDPCUSTOM_REF:-}}"
+SLOWDNS_REF="${NEXORA_TUNNEL_LOCK_SLOWDNS_REF:-${SLOWDNS_REF:-}}"
+BADVPN_REF="${NEXORA_TUNNEL_LOCK_BADVPN_REF:-${BADVPN_TAG:-}}"
+SINGBOX_VERSION="${NEXORA_TUNNEL_LOCK_SINGBOX_VERSION:-${SINGBOX_VERSION:-}}"
+ZIVPN_VERSION="${NEXORA_TUNNEL_LOCK_ZIVPN_VERSION:-udp-zivpn_${ZIVPN_VERSION:-}}"
+XRAY_VERSION="${NEXORA_TUNNEL_LOCK_XRAY_VERSION:-${XRAY_VERSION:-}}"
+HYSTERIA2_VERSION="${NEXORA_TUNNEL_LOCK_HYSTERIA2_VERSION:-${HYSTERIA2_VERSION:-}}"
 # ZiVPN: el pin de versions.env es la versión (1.4.9); el tag del release
 # es udp-zivpn_<versión>. Si el override ya trae el prefijo, se respeta.
 case "$ZIVPN_VERSION" in
@@ -51,7 +51,7 @@ esac
 for pin in "$UDP_REF" "$SLOWDNS_REF" "$BADVPN_REF" "$SINGBOX_VERSION" \
   "$ZIVPN_VERSION" "$XRAY_VERSION" "$HYSTERIA2_VERSION"; do
   [[ -n "$pin" ]] || {
-    printf 'ERROR: falta un pin: config/versions.env no fija todas las versiones (o usa HEXTUNNEL_LOCK_* para anularlo).\n' >&2
+    printf 'ERROR: falta un pin: config/versions.env no fija todas las versiones (o usa NEXORA_TUNNEL_LOCK_* para anularlo).\n' >&2
     exit 1
   }
 done
@@ -66,15 +66,15 @@ unset pin
 # dos de ZiVPN, cuyo release NO publica digest en la API de GitHub
 # (verificado en vivo 2026-12-01: los 3 assets del release de ZiVPN no
 # tienen `digest`); sin estos dos, el lock de ZiVPN no se puede verificar.
-UDP_SHA_EXPECTED="${HEXTUNNEL_LOCK_UDP_SHA256:-}"
-SLOWDNS_SHA_EXPECTED="${HEXTUNNEL_LOCK_SLOWDNS_SHA256:-}"
-BADVPN_SHA_EXPECTED="${HEXTUNNEL_LOCK_BADVPN_SHA256:-}"
-ZIVPN_AMD64_SHA_EXPECTED="${HEXTUNNEL_LOCK_ZIVPN_AMD64_SHA256:-}"
-ZIVPN_ARM64_SHA_EXPECTED="${HEXTUNNEL_LOCK_ZIVPN_ARM64_SHA256:-}"
+UDP_SHA_EXPECTED="${NEXORA_TUNNEL_LOCK_UDP_SHA256:-}"
+SLOWDNS_SHA_EXPECTED="${NEXORA_TUNNEL_LOCK_SLOWDNS_SHA256:-}"
+BADVPN_SHA_EXPECTED="${NEXORA_TUNNEL_LOCK_BADVPN_SHA256:-}"
+ZIVPN_AMD64_SHA_EXPECTED="${NEXORA_TUNNEL_LOCK_ZIVPN_AMD64_SHA256:-}"
+ZIVPN_ARM64_SHA_EXPECTED="${NEXORA_TUNNEL_LOCK_ZIVPN_ARM64_SHA256:-}"
 for expected_hash in "$UDP_SHA_EXPECTED" "$SLOWDNS_SHA_EXPECTED" "$BADVPN_SHA_EXPECTED" \
   "$ZIVPN_AMD64_SHA_EXPECTED" "$ZIVPN_ARM64_SHA_EXPECTED"; do
   [[ -n "$expected_hash" && "$expected_hash" =~ ^[0-9a-fA-F]{64}$ ]] || {
-    printf 'ERROR: HEXTUNNEL_LOCK_UDP_SHA256, HEXTUNNEL_LOCK_SLOWDNS_SHA256, HEXTUNNEL_LOCK_BADVPN_SHA256, HEXTUNNEL_LOCK_ZIVPN_AMD64_SHA256 y HEXTUNNEL_LOCK_ZIVPN_ARM64_SHA256 son obligatorios (SHA-256 hex de 64 caracteres).\n' >&2
+    printf 'ERROR: NEXORA_TUNNEL_LOCK_UDP_SHA256, NEXORA_TUNNEL_LOCK_SLOWDNS_SHA256, NEXORA_TUNNEL_LOCK_BADVPN_SHA256, NEXORA_TUNNEL_LOCK_ZIVPN_AMD64_SHA256 y NEXORA_TUNNEL_LOCK_ZIVPN_ARM64_SHA256 son obligatorios (SHA-256 hex de 64 caracteres).\n' >&2
     exit 1
   }
 done
@@ -147,13 +147,13 @@ emit_default() {
 
 fetch "$UDP_URL" "$WORK/udp-custom"
 UDP_SHA="$(sha256sum "$WORK/udp-custom" | awk '{print tolower($1)}')"
-[[ "$UDP_SHA" == "${UDP_SHA_EXPECTED,,}" ]] || { printf 'ERROR: SHA-256 de udp-custom no coincide con HEXTUNNEL_LOCK_UDP_SHA256\n' >&2; exit 1; }
+[[ "$UDP_SHA" == "${UDP_SHA_EXPECTED,,}" ]] || { printf 'ERROR: SHA-256 de udp-custom no coincide con NEXORA_TUNNEL_LOCK_UDP_SHA256\n' >&2; exit 1; }
 fetch "$SLOWDNS_URL" "$WORK/sldns-server"
 SLOWDNS_SHA="$(sha256sum "$WORK/sldns-server" | awk '{print tolower($1)}')"
-[[ "$SLOWDNS_SHA" == "${SLOWDNS_SHA_EXPECTED,,}" ]] || { printf 'ERROR: SHA-256 de slowdns no coincide con HEXTUNNEL_LOCK_SLOWDNS_SHA256\n' >&2; exit 1; }
+[[ "$SLOWDNS_SHA" == "${SLOWDNS_SHA_EXPECTED,,}" ]] || { printf 'ERROR: SHA-256 de slowdns no coincide con NEXORA_TUNNEL_LOCK_SLOWDNS_SHA256\n' >&2; exit 1; }
 fetch "$BADVPN_URL" "$WORK/badvpn.tar.gz"
 BADVPN_SHA="$(sha256sum "$WORK/badvpn.tar.gz" | awk '{print tolower($1)}')"
-[[ "$BADVPN_SHA" == "${BADVPN_SHA_EXPECTED,,}" ]] || { printf 'ERROR: SHA-256 de badvpn no coincide con HEXTUNNEL_LOCK_BADVPN_SHA256\n' >&2; exit 1; }
+[[ "$BADVPN_SHA" == "${BADVPN_SHA_EXPECTED,,}" ]] || { printf 'ERROR: SHA-256 de badvpn no coincide con NEXORA_TUNNEL_LOCK_BADVPN_SHA256\n' >&2; exit 1; }
 
 IFS=$'\t' read -r SINGBOX_URL SINGBOX_SHA < <(
   release_asset SagerNet/sing-box "v${SINGBOX_VERSION}" \
@@ -190,50 +190,50 @@ IFS=$'\t' read -r HYSTERIA2_ARM64_URL HYSTERIA2_ARM64_SHA < <(
 
 {
   printf '%s\n' '# Generado por scripts/resolve-component-lock.sh. No editar manualmente.'
-  printf '%s\n' '# Se carga como valores predeterminados; el entorno o /etc/hextunnel/hextunnel.env pueden anularlos.'
+  printf '%s\n' '# Se carga como valores predeterminados; el entorno o /etc/nexora-tunnel/nexora-tunnel.env pueden anularlos.'
   printf '%s\n' '# Lo consume scripts/build-update-manifest.sh (Fase 2): URL+SHA de cada binario de terceros.'
-  printf '%s\n' 'HEXTUNNEL_COMPONENT_LOCK_VERSION=1'
-  emit_default HEXTUNNEL_UDP_CUSTOM_REF "$UDP_REF"
-  emit_default HEXTUNNEL_UDP_CUSTOM_BINARY_URL "$UDP_URL"
-  emit_default HEXTUNNEL_UDP_CUSTOM_SHA256 "$UDP_SHA"
-  emit_default HEXTUNNEL_SLOWDNS_REF "$SLOWDNS_REF"
-  emit_default HEXTUNNEL_SLOWDNS_BINARY_URL "$SLOWDNS_URL"
-  emit_default HEXTUNNEL_SLOWDNS_SHA256 "$SLOWDNS_SHA"
-  emit_default HEXTUNNEL_BADVPN_REF "$BADVPN_REF"
-  emit_default HEXTUNNEL_BADVPN_SOURCE_URL "$BADVPN_URL"
-  emit_default HEXTUNNEL_BADVPN_SHA256 "$BADVPN_SHA"
-  emit_default HEXTUNNEL_SINGBOX_VERSION "$SINGBOX_VERSION"
-  emit_default HEXTUNNEL_SINGBOX_BINARY_URL "$SINGBOX_URL"
-  emit_default HEXTUNNEL_SINGBOX_SHA256 "$SINGBOX_SHA"
-  emit_default HEXTUNNEL_SINGBOX_ARM64_BINARY_URL "$SINGBOX_ARM64_URL"
-  emit_default HEXTUNNEL_SINGBOX_ARM64_SHA256 "$SINGBOX_ARM64_SHA"
-  emit_default HEXTUNNEL_ZIVPN_VERSION "$ZIVPN_VERSION"
-  emit_default HEXTUNNEL_ZIVPN_AMD64_BINARY_URL "$ZIVPN_AMD64_URL"
-  emit_default HEXTUNNEL_ZIVPN_AMD64_SHA256 "$ZIVPN_AMD64_SHA"
-  emit_default HEXTUNNEL_ZIVPN_ARM64_BINARY_URL "$ZIVPN_ARM64_URL"
-  emit_default HEXTUNNEL_ZIVPN_ARM64_SHA256 "$ZIVPN_ARM64_SHA"
-  emit_default HEXTUNNEL_XRAY_VERSION "$XRAY_VERSION"
-  emit_default HEXTUNNEL_XRAY_AMD64_BINARY_URL "$XRAY_AMD64_URL"
-  emit_default HEXTUNNEL_XRAY_AMD64_SHA256 "$XRAY_AMD64_SHA"
-  emit_default HEXTUNNEL_XRAY_ARM64_BINARY_URL "$XRAY_ARM64_URL"
-  emit_default HEXTUNNEL_XRAY_ARM64_SHA256 "$XRAY_ARM64_SHA"
-  emit_default HEXTUNNEL_HYSTERIA2_VERSION "$HYSTERIA2_VERSION"
-  emit_default HEXTUNNEL_HYSTERIA2_AMD64_BINARY_URL "$HYSTERIA2_AMD64_URL"
-  emit_default HEXTUNNEL_HYSTERIA2_AMD64_SHA256 "$HYSTERIA2_AMD64_SHA"
-  emit_default HEXTUNNEL_HYSTERIA2_ARM64_BINARY_URL "$HYSTERIA2_ARM64_URL"
-  emit_default HEXTUNNEL_HYSTERIA2_ARM64_SHA256 "$HYSTERIA2_ARM64_SHA"
+  printf '%s\n' 'NEXORA_TUNNEL_COMPONENT_LOCK_VERSION=1'
+  emit_default NEXORA_TUNNEL_UDP_CUSTOM_REF "$UDP_REF"
+  emit_default NEXORA_TUNNEL_UDP_CUSTOM_BINARY_URL "$UDP_URL"
+  emit_default NEXORA_TUNNEL_UDP_CUSTOM_SHA256 "$UDP_SHA"
+  emit_default NEXORA_TUNNEL_SLOWDNS_REF "$SLOWDNS_REF"
+  emit_default NEXORA_TUNNEL_SLOWDNS_BINARY_URL "$SLOWDNS_URL"
+  emit_default NEXORA_TUNNEL_SLOWDNS_SHA256 "$SLOWDNS_SHA"
+  emit_default NEXORA_TUNNEL_BADVPN_REF "$BADVPN_REF"
+  emit_default NEXORA_TUNNEL_BADVPN_SOURCE_URL "$BADVPN_URL"
+  emit_default NEXORA_TUNNEL_BADVPN_SHA256 "$BADVPN_SHA"
+  emit_default NEXORA_TUNNEL_SINGBOX_VERSION "$SINGBOX_VERSION"
+  emit_default NEXORA_TUNNEL_SINGBOX_BINARY_URL "$SINGBOX_URL"
+  emit_default NEXORA_TUNNEL_SINGBOX_SHA256 "$SINGBOX_SHA"
+  emit_default NEXORA_TUNNEL_SINGBOX_ARM64_BINARY_URL "$SINGBOX_ARM64_URL"
+  emit_default NEXORA_TUNNEL_SINGBOX_ARM64_SHA256 "$SINGBOX_ARM64_SHA"
+  emit_default NEXORA_TUNNEL_ZIVPN_VERSION "$ZIVPN_VERSION"
+  emit_default NEXORA_TUNNEL_ZIVPN_AMD64_BINARY_URL "$ZIVPN_AMD64_URL"
+  emit_default NEXORA_TUNNEL_ZIVPN_AMD64_SHA256 "$ZIVPN_AMD64_SHA"
+  emit_default NEXORA_TUNNEL_ZIVPN_ARM64_BINARY_URL "$ZIVPN_ARM64_URL"
+  emit_default NEXORA_TUNNEL_ZIVPN_ARM64_SHA256 "$ZIVPN_ARM64_SHA"
+  emit_default NEXORA_TUNNEL_XRAY_VERSION "$XRAY_VERSION"
+  emit_default NEXORA_TUNNEL_XRAY_AMD64_BINARY_URL "$XRAY_AMD64_URL"
+  emit_default NEXORA_TUNNEL_XRAY_AMD64_SHA256 "$XRAY_AMD64_SHA"
+  emit_default NEXORA_TUNNEL_XRAY_ARM64_BINARY_URL "$XRAY_ARM64_URL"
+  emit_default NEXORA_TUNNEL_XRAY_ARM64_SHA256 "$XRAY_ARM64_SHA"
+  emit_default NEXORA_TUNNEL_HYSTERIA2_VERSION "$HYSTERIA2_VERSION"
+  emit_default NEXORA_TUNNEL_HYSTERIA2_AMD64_BINARY_URL "$HYSTERIA2_AMD64_URL"
+  emit_default NEXORA_TUNNEL_HYSTERIA2_AMD64_SHA256 "$HYSTERIA2_AMD64_SHA"
+  emit_default NEXORA_TUNNEL_HYSTERIA2_ARM64_BINARY_URL "$HYSTERIA2_ARM64_URL"
+  emit_default NEXORA_TUNNEL_HYSTERIA2_ARM64_SHA256 "$HYSTERIA2_ARM64_SHA"
   # Compatibilidad con instalaciones y herramientas que todavía leen las variables genéricas.
-  emit_default HEXTUNNEL_ZIVPN_BINARY_URL "$ZIVPN_AMD64_URL"
-  emit_default HEXTUNNEL_ZIVPN_SHA256 "$ZIVPN_AMD64_SHA"
-  emit_default HEXTUNNEL_XRAY_BINARY_URL "$XRAY_AMD64_URL"
-  emit_default HEXTUNNEL_XRAY_SHA256 "$XRAY_AMD64_SHA"
-  emit_default HEXTUNNEL_HYSTERIA2_BINARY_URL "$HYSTERIA2_AMD64_URL"
-  emit_default HEXTUNNEL_HYSTERIA2_SHA256 "$HYSTERIA2_AMD64_SHA"
+  emit_default NEXORA_TUNNEL_ZIVPN_BINARY_URL "$ZIVPN_AMD64_URL"
+  emit_default NEXORA_TUNNEL_ZIVPN_SHA256 "$ZIVPN_AMD64_SHA"
+  emit_default NEXORA_TUNNEL_XRAY_BINARY_URL "$XRAY_AMD64_URL"
+  emit_default NEXORA_TUNNEL_XRAY_SHA256 "$XRAY_AMD64_SHA"
+  emit_default NEXORA_TUNNEL_HYSTERIA2_BINARY_URL "$HYSTERIA2_AMD64_URL"
+  emit_default NEXORA_TUNNEL_HYSTERIA2_SHA256 "$HYSTERIA2_AMD64_SHA"
 } > "$OUTPUT"
 chmod 600 "$OUTPUT"
 
 bash -n "$OUTPUT"
-grep -Eq '^HEXTUNNEL_COMPONENT_LOCK_VERSION=1$' "$OUTPUT"
+grep -Eq '^NEXORA_TUNNEL_COMPONENT_LOCK_VERSION=1$' "$OUTPUT"
 for sha in \
   "$UDP_SHA" "$SLOWDNS_SHA" "$BADVPN_SHA" "$SINGBOX_SHA" "$SINGBOX_ARM64_SHA" \
   "$ZIVPN_AMD64_SHA" "$ZIVPN_ARM64_SHA" "$XRAY_AMD64_SHA" "$XRAY_ARM64_SHA" \

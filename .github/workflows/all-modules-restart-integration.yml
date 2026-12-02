@@ -7,7 +7,7 @@ on:
       - bin/**
       - lib/**
       - modules/**
-      - config/hextunnel.env.example
+      - config/nexora-tunnel.env.example
       - .github/workflows/all-modules-restart-integration.yml
   pull_request:
     paths:
@@ -15,7 +15,7 @@ on:
       - bin/**
       - lib/**
       - modules/**
-      - config/hextunnel.env.example
+      - config/nexora-tunnel.env.example
       - .github/workflows/all-modules-restart-integration.yml
   workflow_dispatch:
 permissions:
@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          cat > /tmp/Dockerfile.hextunnel-all <<'EOF'
+          cat > /tmp/Dockerfile.nexora-tunnel-all <<'EOF'
           FROM debian:12
           ENV container=docker
           ENV DEBIAN_FRONTEND=noninteractive
@@ -45,7 +45,7 @@ jobs:
           STOPSIGNAL SIGRTMIN+3
           CMD ["/sbin/init"]
           EOF
-          docker build -t hextunnel-all -f /tmp/Dockerfile.hextunnel-all .
+          docker build -t nexora-tunnel-all -f /tmp/Dockerfile.nexora-tunnel-all .
 
       - name: Prepare verified component configuration
         shell: bash
@@ -92,42 +92,42 @@ jobs:
           zivpn_asset=udp-zivpn-linux-amd64
           zivpn_sha="$(release_asset_sha "https://api.github.com/repos/zahidbd2/udp-zivpn/releases/tags/${zivpn_tag}" "$zivpn_asset" /tmp/zivpn)"
 
-          cat > /tmp/hextunnel-all.env <<EOF
-          HEXTUNNEL_DOMAIN=all-ci.example.test
-          HEXTUNNEL_ADMIN_IP=127.0.0.1/32
-          HEXTUNNEL_ALLOW_ROOT_PASSWORD=0
-          HEXTUNNEL_ALLOW_UNVERIFIED_DOWNLOADS=0
-          HEXTUNNEL_WEBMIN_PUBLIC=0
-          HEXTUNNEL_WEBMIN_PORT=10000
-          HEXTUNNEL_SINGBOX_VERSION=$singbox_version
-          HEXTUNNEL_SINGBOX_SHA256=$singbox_sha
-          HEXTUNNEL_UDP_CUSTOM_BINARY_URL=$udp_url
-          HEXTUNNEL_UDP_CUSTOM_SHA256=$udp_sha
-          HEXTUNNEL_BADVPN_REF=$badvpn_ref
-          HEXTUNNEL_BADVPN_SOURCE_URL=$badvpn_url
-          HEXTUNNEL_BADVPN_SHA256=$badvpn_sha
-          HEXTUNNEL_SLOWDNS_NS=ns-all-ci.example.test
-          HEXTUNNEL_SLOWDNS_LISTEN_ADDRESS=127.0.0.1
-          HEXTUNNEL_SLOWDNS_LISTEN_PORT=5353
-          HEXTUNNEL_SLOWDNS_BINARY_URL=$slowdns_url
-          HEXTUNNEL_SLOWDNS_SHA256=$slowdns_sha
-          HEXTUNNEL_SLIPSTREAM_DOMAIN=slip-all-ci.example.test
-          HEXTUNNEL_SLIPSTREAM_DNS_ADDRESS=127.0.0.1
-          HEXTUNNEL_SLIPSTREAM_DNS_PORT=5354
-          HEXTUNNEL_SLIPSTREAM_COMMIT=bc772dd07d9a136dbd7553b0da575526de207847
-          HEXTUNNEL_RUST_ROOT=/opt/hextunnel-rust
-          HEXTUNNEL_RUST_TOOLCHAIN=1.97.0
-          HEXTUNNEL_ZIVPN_VERSION=$zivpn_tag
-          HEXTUNNEL_ZIVPN_SHA256=$zivpn_sha
-          HEXTUNNEL_HYSTERIA1_NAT_START=36710
-          HEXTUNNEL_HYSTERIA1_NAT_END=36720
-          HEXTUNNEL_HYSTERIA1_NAT_EXEMPT=36713,36717
-          HEXTUNNEL_ZIVPN_NAT_START=6100
-          HEXTUNNEL_ZIVPN_NAT_END=6110
+          cat > /tmp/nexora-tunnel-all.env <<EOF
+          NEXORA_TUNNEL_DOMAIN=all-ci.example.test
+          NEXORA_TUNNEL_ADMIN_IP=127.0.0.1/32
+          NEXORA_TUNNEL_ALLOW_ROOT_PASSWORD=0
+          NEXORA_TUNNEL_ALLOW_UNVERIFIED_DOWNLOADS=0
+          NEXORA_TUNNEL_WEBMIN_PUBLIC=0
+          NEXORA_TUNNEL_WEBMIN_PORT=10000
+          NEXORA_TUNNEL_SINGBOX_VERSION=$singbox_version
+          NEXORA_TUNNEL_SINGBOX_SHA256=$singbox_sha
+          NEXORA_TUNNEL_UDP_CUSTOM_BINARY_URL=$udp_url
+          NEXORA_TUNNEL_UDP_CUSTOM_SHA256=$udp_sha
+          NEXORA_TUNNEL_BADVPN_REF=$badvpn_ref
+          NEXORA_TUNNEL_BADVPN_SOURCE_URL=$badvpn_url
+          NEXORA_TUNNEL_BADVPN_SHA256=$badvpn_sha
+          NEXORA_TUNNEL_SLOWDNS_NS=ns-all-ci.example.test
+          NEXORA_TUNNEL_SLOWDNS_LISTEN_ADDRESS=127.0.0.1
+          NEXORA_TUNNEL_SLOWDNS_LISTEN_PORT=5353
+          NEXORA_TUNNEL_SLOWDNS_BINARY_URL=$slowdns_url
+          NEXORA_TUNNEL_SLOWDNS_SHA256=$slowdns_sha
+          NEXORA_TUNNEL_SLIPSTREAM_DOMAIN=slip-all-ci.example.test
+          NEXORA_TUNNEL_SLIPSTREAM_DNS_ADDRESS=127.0.0.1
+          NEXORA_TUNNEL_SLIPSTREAM_DNS_PORT=5354
+          NEXORA_TUNNEL_SLIPSTREAM_COMMIT=bc772dd07d9a136dbd7553b0da575526de207847
+          NEXORA_TUNNEL_RUST_ROOT=/opt/nexora-tunnel-rust
+          NEXORA_TUNNEL_RUST_TOOLCHAIN=1.97.0
+          NEXORA_TUNNEL_ZIVPN_VERSION=$zivpn_tag
+          NEXORA_TUNNEL_ZIVPN_SHA256=$zivpn_sha
+          NEXORA_TUNNEL_HYSTERIA1_NAT_START=36710
+          NEXORA_TUNNEL_HYSTERIA1_NAT_END=36720
+          NEXORA_TUNNEL_HYSTERIA1_NAT_EXEMPT=36713,36717
+          NEXORA_TUNNEL_ZIVPN_NAT_START=6100
+          NEXORA_TUNNEL_ZIVPN_NAT_END=6110
           EOF
-          cat > /tmp/hextunnel-all-secrets.env <<'EOF'
-          HEXTUNNEL_TELEGRAM_CHAT_ID=""
-          HEXTUNNEL_TELEGRAM_BOT_TOKEN=""
+          cat > /tmp/nexora-tunnel-all-secrets.env <<'EOF'
+          NEXORA_TUNNEL_TELEGRAM_CHAT_ID=""
+          NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN=""
           EOF
 
       - name: Start isolated systemd environment
@@ -135,31 +135,31 @@ jobs:
         run: |
           set -Eeuo pipefail
           docker run -d \
-            --name hextunnel-all \
-            --hostname hextunnel-all \
+            --name nexora-tunnel-all \
+            --hostname nexora-tunnel-all \
             --privileged \
             --cgroupns=host \
             --tmpfs /run \
             --tmpfs /run/lock \
             -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
             -v "$PWD:/workspace:ro" \
-            hextunnel-all
+            nexora-tunnel-all
           for _ in $(seq 1 60); do
-            state="$(docker exec hextunnel-all systemctl is-system-running 2>/dev/null || true)"
+            state="$(docker exec nexora-tunnel-all systemctl is-system-running 2>/dev/null || true)"
             [[ "$state" == running || "$state" == degraded ]] && break
             sleep 1
           done
-          docker exec hextunnel-all install -d -m 700 /etc/hextunnel
-          docker cp /tmp/hextunnel-all.env hextunnel-all:/etc/hextunnel/hextunnel.env
-          docker cp /tmp/hextunnel-all-secrets.env hextunnel-all:/etc/hextunnel/secrets.env
-          docker exec hextunnel-all chown root:root /etc/hextunnel/hextunnel.env /etc/hextunnel/secrets.env
-          docker exec hextunnel-all chmod 600 /etc/hextunnel/hextunnel.env /etc/hextunnel/secrets.env
+          docker exec nexora-tunnel-all install -d -m 700 /etc/nexora-tunnel
+          docker cp /tmp/nexora-tunnel-all.env nexora-tunnel-all:/etc/nexora-tunnel/nexora-tunnel.env
+          docker cp /tmp/nexora-tunnel-all-secrets.env nexora-tunnel-all:/etc/nexora-tunnel/secrets.env
+          docker exec nexora-tunnel-all chown root:root /etc/nexora-tunnel/nexora-tunnel.env /etc/nexora-tunnel/secrets.env
+          docker exec nexora-tunnel-all chmod 600 /etc/nexora-tunnel/nexora-tunnel.env /etc/nexora-tunnel/secrets.env
 
       - name: Install all maintained modules
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker exec hextunnel-all bash -lc '
+          docker exec nexora-tunnel-all bash -lc '
             set -Eeuo pipefail
             cd /workspace
             bash ./install.sh install \
@@ -172,20 +172,20 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          inside() { docker exec hextunnel-all bash -lc "$1"; }
+          inside() { docker exec nexora-tunnel-all bash -lc "$1"; }
           services=(
-            ssh stunnel4 hextunnel-sslh fail2ban xray hextunnel-haproxy
-            hextunnel-hysteria hextunnel-hysteria-nat hysteria2
-            udp-custom hextunnel-badvpn server-sldns slipstream dnsdist
-            zivpn hextunnel-zivpn-nat webmin
+            ssh stunnel4 nexora-tunnel-sslh fail2ban xray nexora-tunnel-haproxy
+            nexora-tunnel-hysteria nexora-tunnel-hysteria-nat hysteria2
+            udp-custom nexora-tunnel-badvpn server-sldns slipstream dnsdist
+            zivpn nexora-tunnel-zivpn-nat webmin
           )
           for service in "${services[@]}"; do
-            docker exec hextunnel-all systemctl is-active --quiet "$service"
+            docker exec nexora-tunnel-all systemctl is-active --quiet "$service"
           done
-          docker exec hextunnel-all hextunnel-nat status hysteria1
-          docker exec hextunnel-all hextunnel-nat status zivpn
-          inside "nft -a list chain inet hextunnel_nat prerouting | grep -Fq 'hextunnel-nat:hysteria1:exempt:36713'"
-          inside "nft -a list chain inet hextunnel_nat prerouting | grep -Fq 'hextunnel-nat:hysteria1:exempt:36717'"
+          docker exec nexora-tunnel-all nexora-tunnel-nat status hysteria1
+          docker exec nexora-tunnel-all nexora-tunnel-nat status zivpn
+          inside "nft -a list chain inet nexora_tunnel_nat prerouting | grep -Fq 'nexora-tunnel-nat:hysteria1:exempt:36713'"
+          inside "nft -a list chain inet nexora_tunnel_nat prerouting | grep -Fq 'nexora-tunnel-nat:hysteria1:exempt:36717'"
           inside "ss -lntup | grep -q ':22 '"
           inside "ss -lntup | grep -q ':299 '"
           inside "ss -lunp | grep -q ':36712 '"
@@ -196,78 +196,78 @@ jobs:
           inside "ss -lunp | grep -q '127.0.0.1:5301'"
           inside "ss -lunp | grep -q '127.0.0.1:5354'"
           inside "ss -lntp | grep -q '127.0.0.1:10000'"
-          docker exec hextunnel-all test -x /usr/local/libexec/hextunnel/slipstream-server
-          docker exec hextunnel-all hextunnel doctor --report /tmp/all-modules-doctor-before.txt
+          docker exec nexora-tunnel-all test -x /usr/local/libexec/nexora-tunnel/slipstream-server
+          docker exec nexora-tunnel-all nexora-tunnel doctor --report /tmp/all-modules-doctor-before.txt
 
       - name: Restart systemd environment
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker restart --time 20 hextunnel-all
+          docker restart --time 20 nexora-tunnel-all
           for _ in $(seq 1 90); do
-            state="$(docker exec hextunnel-all systemctl is-system-running 2>/dev/null || true)"
+            state="$(docker exec nexora-tunnel-all systemctl is-system-running 2>/dev/null || true)"
             [[ "$state" == running || "$state" == degraded ]] && break
             sleep 1
           done
-          state="$(docker exec hextunnel-all systemctl is-system-running 2>/dev/null || true)"
+          state="$(docker exec nexora-tunnel-all systemctl is-system-running 2>/dev/null || true)"
           [[ "$state" == running || "$state" == degraded ]]
 
       - name: Validate persistence after restart
         shell: bash
         run: |
           set -Eeuo pipefail
-          inside() { docker exec hextunnel-all bash -lc "$1"; }
+          inside() { docker exec nexora-tunnel-all bash -lc "$1"; }
           services=(
-            ssh stunnel4 hextunnel-sslh fail2ban xray hextunnel-haproxy
-            hextunnel-hysteria hextunnel-hysteria-nat hysteria2
-            udp-custom hextunnel-badvpn server-sldns slipstream dnsdist
-            zivpn hextunnel-zivpn-nat webmin
+            ssh stunnel4 nexora-tunnel-sslh fail2ban xray nexora-tunnel-haproxy
+            nexora-tunnel-hysteria nexora-tunnel-hysteria-nat hysteria2
+            udp-custom nexora-tunnel-badvpn server-sldns slipstream dnsdist
+            zivpn nexora-tunnel-zivpn-nat webmin
           )
           for service in "${services[@]}"; do
-            docker exec hextunnel-all systemctl is-active --quiet "$service"
+            docker exec nexora-tunnel-all systemctl is-active --quiet "$service"
           done
-          docker exec hextunnel-all hextunnel-nat status hysteria1
-          docker exec hextunnel-all hextunnel-nat status zivpn
-          inside "nft -a list chain inet hextunnel_nat prerouting | grep -Fq 'udp dport 36710-36720'"
-          inside "nft -a list chain inet hextunnel_nat prerouting | grep -Fq 'hextunnel-nat:hysteria1:exempt:36713'"
-          inside "nft -a list chain inet hextunnel_nat prerouting | grep -Fq 'hextunnel-nat:hysteria1:exempt:36717'"
-          inside "nft -a list chain inet hextunnel_nat prerouting | grep -Fq 'udp dport 6100-6110'"
+          docker exec nexora-tunnel-all nexora-tunnel-nat status hysteria1
+          docker exec nexora-tunnel-all nexora-tunnel-nat status zivpn
+          inside "nft -a list chain inet nexora_tunnel_nat prerouting | grep -Fq 'udp dport 36710-36720'"
+          inside "nft -a list chain inet nexora_tunnel_nat prerouting | grep -Fq 'nexora-tunnel-nat:hysteria1:exempt:36713'"
+          inside "nft -a list chain inet nexora_tunnel_nat prerouting | grep -Fq 'nexora-tunnel-nat:hysteria1:exempt:36717'"
+          inside "nft -a list chain inet nexora_tunnel_nat prerouting | grep -Fq 'udp dport 6100-6110'"
           inside "ss -lunp | grep -q ':36713 '"
           inside "ss -lunp | grep -q ':36717 '"
           inside "ss -lunp | grep -q '127.0.0.1:5300'"
           inside "ss -lunp | grep -q '127.0.0.1:5301'"
           inside "ss -lunp | grep -q '127.0.0.1:5354'"
-          docker exec hextunnel-all hextunnel doctor --report /tmp/all-modules-doctor-after.txt
+          docker exec nexora-tunnel-all nexora-tunnel doctor --report /tmp/all-modules-doctor-after.txt
 
       - name: Uninstall all maintained modules
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker exec hextunnel-all bash -lc '
+          docker exec nexora-tunnel-all bash -lc '
             set -Eeuo pipefail
-            hextunnel uninstall --all 2>&1 | tee /tmp/all-modules-uninstall.log
+            nexora-tunnel uninstall --all 2>&1 | tee /tmp/all-modules-uninstall.log
           '
           paths=(
-            /etc/systemd/system/hextunnel-hysteria.service
-            /etc/systemd/system/hextunnel-hysteria-nat.service
+            /etc/systemd/system/nexora-tunnel-hysteria.service
+            /etc/systemd/system/nexora-tunnel-hysteria-nat.service
             /etc/systemd/system/hysteria2.service
             /etc/systemd/system/udp-custom.service
             /etc/systemd/system/server-sldns.service
             /etc/systemd/system/slipstream.service
             /etc/systemd/system/zivpn.service
-            /etc/systemd/system/hextunnel-zivpn-nat.service
+            /etc/systemd/system/nexora-tunnel-zivpn-nat.service
             /etc/systemd/system/xray.service
-            /etc/systemd/system/hextunnel-sslh.service
-            /etc/ssh/sshd_config.d/90-hextunnel.conf
-            /usr/local/libexec/hextunnel/slipstream-server
+            /etc/systemd/system/nexora-tunnel-sslh.service
+            /etc/ssh/sshd_config.d/90-nexora-tunnel.conf
+            /usr/local/libexec/nexora-tunnel/slipstream-server
             /etc/hysteria1 /etc/hysteria2 /etc/udp-custom /etc/slowdns /etc/slipstream /etc/zivpn /etc/webmin
           )
           for path in "${paths[@]}"; do
-            ! docker exec hextunnel-all test -e "$path"
+            ! docker exec nexora-tunnel-all test -e "$path"
           done
-          ! docker exec hextunnel-all hextunnel-nat status hysteria1
-          ! docker exec hextunnel-all hextunnel-nat status zivpn
-          docker exec hextunnel-all bash -lc "ss -lntp | grep -q ':22 '"
+          ! docker exec nexora-tunnel-all nexora-tunnel-nat status hysteria1
+          ! docker exec nexora-tunnel-all nexora-tunnel-nat status zivpn
+          docker exec nexora-tunnel-all bash -lc "ss -lntp | grep -q ':22 '"
 
       - name: Collect full-cycle diagnostics
         if: always()
@@ -275,9 +275,9 @@ jobs:
         run: |
           set +e
           for file in all-modules-install.log all-modules-uninstall.log all-modules-doctor-before.txt all-modules-doctor-after.txt; do
-            docker cp "hextunnel-all:/tmp/$file" "/tmp/$file" 2>/dev/null || true
+            docker cp "nexora-tunnel-all:/tmp/$file" "/tmp/$file" 2>/dev/null || true
           done
-          docker exec hextunnel-all bash -lc '
+          docker exec nexora-tunnel-all bash -lc '
             set +e
             {
               echo "=== os ==="
@@ -287,7 +287,7 @@ jobs:
               systemctl --failed --no-pager
               echo
               echo "=== enabled Nexora Tunnel units ==="
-              systemctl list-unit-files --no-pager | grep -E "hextunnel|hysteria|xray|zivpn|slipstream|server-sldns|udp-custom" || true
+              systemctl list-unit-files --no-pager | grep -E "nexora-tunnel|hysteria|xray|zivpn|slipstream|server-sldns|udp-custom" || true
               echo
               echo "=== listeners ==="
               ss -lntup
@@ -296,9 +296,9 @@ jobs:
               nft list ruleset
             } > /tmp/all-modules-system.log 2>&1
           '
-          docker cp hextunnel-all:/tmp/all-modules-system.log /tmp/all-modules-system.log 2>/dev/null || true
+          docker cp nexora-tunnel-all:/tmp/all-modules-system.log /tmp/all-modules-system.log 2>/dev/null || true
           chmod 644 /tmp/all-modules-* 2>/dev/null || true
-          docker rm -f hextunnel-all >/dev/null 2>&1 || true
+          docker rm -f nexora-tunnel-all >/dev/null 2>&1 || true
 
       - name: Upload full-cycle diagnostics
         if: always()

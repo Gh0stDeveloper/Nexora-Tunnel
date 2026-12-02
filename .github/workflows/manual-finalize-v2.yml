@@ -25,7 +25,7 @@ jobs:
           set -Eeuo pipefail
 
           sed -i 's/run_cmd apt-get install -y curl ca-certificates$/run_cmd apt-get install -y curl ca-certificates util-linux/' modules/slowdns.sh
-          sed -i 's/sudo -u hextunnel-slowdns/runuser -u hextunnel-slowdns --/' modules/slowdns.sh
+          sed -i 's/sudo -u nexora-tunnel-slowdns/runuser -u nexora-tunnel-slowdns --/' modules/slowdns.sh
 
           awk '
             /^account_hysteria2_add\(\)/ {
@@ -33,10 +33,10 @@ jobs:
               print "  local username=\"$1\" token=\"$2\" expires=\"$3\""
               print "  [[ -s /etc/hysteria2/users.txt ]] || die \"Hysteria 2 no está instalado.\""
               print "  backup_path /etc/hysteria2/users.txt"
-              print "  [[ \"${HEXTUNNEL_DRY_RUN:-0}\" == 1 ]] || {"
+              print "  [[ \"${NEXORA_TUNNEL_DRY_RUN:-0}\" == 1 ]] || {"
               print "    sed -i -E \"/^${username//./\\\\.} /d\" /etc/hysteria2/users.txt"
               print "    printf \"%s %s %s\\n\" \"$username\" \"$token\" \"$expires\" >> /etc/hysteria2/users.txt"
-              print "    chown root:hextunnel-hysteria2 /etc/hysteria2/users.txt"
+              print "    chown root:nexora-tunnel-hysteria2 /etc/hysteria2/users.txt"
               print "    chmod 640 /etc/hysteria2/users.txt"
               print "  }"
               print "}"
@@ -49,10 +49,10 @@ jobs:
               print "  local username=\"$1\" tmp"
               print "  [[ -f /etc/hysteria2/users.txt ]] || return 0"
               print "  backup_path /etc/hysteria2/users.txt"
-              print "  [[ \"${HEXTUNNEL_DRY_RUN:-0}\" == 1 ]] && return 0"
-              print "  tmp=\"$(mktemp /tmp/hextunnel-hysteria2-account.XXXXXX)\""
+              print "  [[ \"${NEXORA_TUNNEL_DRY_RUN:-0}\" == 1 ]] && return 0"
+              print "  tmp=\"$(mktemp /tmp/nexora-tunnel-hysteria2-account.XXXXXX)\""
               print "  awk -v user=\"$username\" '\''$1 != user'\'' /etc/hysteria2/users.txt > \"$tmp\""
-              print "  install -m 640 -o root -g hextunnel-hysteria2 \"$tmp\" /etc/hysteria2/users.txt"
+              print "  install -m 640 -o root -g nexora-tunnel-hysteria2 \"$tmp\" /etc/hysteria2/users.txt"
               print "  rm -f \"$tmp\""
               print "}"
               replacing=2
@@ -70,13 +70,13 @@ jobs:
               print "webmin_doctor() {"
               print "  local failed=0 bind scope=any"
               print "  bind=\"$(awk -F= '\''$1==\"bind\"{print $2}'\'' /etc/webmin/miniserv.conf 2>/dev/null | tail -n1)\""
-              print "  [[ \"${HEXTUNNEL_WEBMIN_PUBLIC:-0}\" == 1 ]] && scope=public"
+              print "  [[ \"${NEXORA_TUNNEL_WEBMIN_PUBLIC:-0}\" == 1 ]] && scope=public"
               print "  printf '\''service=%s tls='\'' \"$(systemctl is-active webmin 2>/dev/null || true)\""
               print "  systemctl is-active --quiet webmin || failed=1"
               print "  if grep -q '\''^ssl=1$'\'' /etc/webmin/miniserv.conf 2>/dev/null; then printf enabled; else printf disabled; failed=1; fi"
               print "  printf '\'' bind=%s port='\'' \"${bind:-all}\""
               print "  if port_is_listening tcp 10000 \"$scope\"; then printf open; else printf closed; failed=1; fi"
-              print "  if [[ \"${HEXTUNNEL_WEBMIN_PUBLIC:-0}\" != 1 && \"$bind\" != 127.0.0.1 ]]; then failed=1; fi"
+              print "  if [[ \"${NEXORA_TUNNEL_WEBMIN_PUBLIC:-0}\" != 1 && \"$bind\" != 127.0.0.1 ]]; then failed=1; fi"
               print "  printf '\''\\n'\''"
               print "  return \"$failed\""
               print "}"
@@ -88,7 +88,7 @@ jobs:
           ' modules/webmin.sh > modules/webmin.sh.new
           mv modules/webmin.sh.new modules/webmin.sh
 
-          sed -i 's/framework|xray|hysteria2|zivpn/framework|xray|hysteria|hysteria2|zivpn|udp-custom/' bin/hextunnel-update
+          sed -i 's/framework|xray|hysteria2|zivpn/framework|xray|hysteria|hysteria2|zivpn|udp-custom/' bin/nexora-tunnel-update
 
           awk '
             /^    hysteria2\)/ {
@@ -113,10 +113,10 @@ jobs:
           #!/usr/bin/env bash
           set -Eeuo pipefail
           ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-          export HEXTUNNEL_ROOT="$ROOT"
-          export HEXTUNNEL_DRY_RUN=1
-          export HEXTUNNEL_STATE="$(mktemp -d /tmp/hextunnel-test-state.XXXXXX)"
-          trap 'rm -rf "$HEXTUNNEL_STATE"' EXIT
+          export NEXORA_TUNNEL_ROOT="$ROOT"
+          export NEXORA_TUNNEL_DRY_RUN=1
+          export NEXORA_TUNNEL_STATE="$(mktemp -d /tmp/nexora-tunnel-test-state.XXXXXX)"
+          trap 'rm -rf "$NEXORA_TUNNEL_STATE"' EXIT
           stage() { printf 'TEST: %s\n' "$1"; }
           index_of() {
             local needle="$1" index
@@ -234,16 +234,16 @@ jobs:
           La clave privada permanece fuera del repositorio y de los VPS. Instala solo la pública:
 
           ```bash
-          install -d -m 700 /etc/hextunnel
-          install -m 644 update-public.pem /etc/hextunnel/update-public.pem
+          install -d -m 700 /etc/nexora-tunnel
+          install -m 644 update-public.pem /etc/nexora-tunnel/update-public.pem
           ```
 
-          Configura las URLs HTTPS en `/etc/hextunnel/hextunnel.env` y usa:
+          Configura las URLs HTTPS en `/etc/nexora-tunnel/nexora-tunnel.env` y usa:
 
           ```bash
-          hextunnel-update check --channel stable
-          hextunnel-update apply framework --channel stable
-          hextunnel-update apply xray --channel testing
+          nexora-tunnel-update check --channel stable
+          nexora-tunnel-update apply framework --channel stable
+          nexora-tunnel-update apply xray --channel testing
           ```
 
           El binario instalado es exactamente el artefacto validado; no se realiza otra descarga fuera del manifiesto.

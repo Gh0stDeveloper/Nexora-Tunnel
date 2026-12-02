@@ -8,7 +8,7 @@ locked_error() {
 }
 
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || locked_error "La instalación de componentes debe ejecutarse como root."
-ROOT="${HEXTUNNEL_PACKAGE_ROOT:-${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}}"
+ROOT="${NEXORA_TUNNEL_PACKAGE_ROOT:-${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}}"
 [[ -f "$ROOT/lib/common.sh" ]] || ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 # shellcheck disable=SC1090
 source "$ROOT/lib/common.sh"
@@ -17,8 +17,8 @@ source "$ROOT/lib/logging.sh"
 init_logging
 load_runtime_config
 
-PACKAGE_MANAGER="${HEXTUNNEL_PACKAGE_MANAGER:-$ROOT/bin/hextunnel-package-manager}"
-TMP_DIR="${HEXTUNNEL_TMP_DIR:-/tmp}"
+PACKAGE_MANAGER="${NEXORA_TUNNEL_PACKAGE_MANAGER:-$ROOT/bin/nexora-tunnel-package-manager}"
+TMP_DIR="${NEXORA_TUNNEL_TMP_DIR:-/tmp}"
 
 [[ -r "$PACKAGE_MANAGER" ]] || locked_error "No se encontró el gestor de paquetes seguro: $PACKAGE_MANAGER"
 
@@ -73,9 +73,9 @@ locked_download() {
 install_slowdns() {
   local tmp
   prepare_shared_tmp
-  tmp="$(mktemp "$TMP_DIR/hextunnel-slowdns.XXXXXX")"
+  tmp="$(mktemp "$TMP_DIR/nexora-tunnel-slowdns.XXXXXX")"
   trap 'rm -f "${tmp:-}"' RETURN
-  locked_download "${HEXTUNNEL_SLOWDNS_BINARY_URL:-}" "${HEXTUNNEL_SLOWDNS_SHA256:-}" "$tmp"
+  locked_download "${NEXORA_TUNNEL_SLOWDNS_BINARY_URL:-}" "${NEXORA_TUNNEL_SLOWDNS_SHA256:-}" "$tmp"
   install -d -m 700 /etc/slowdns
   install -m 755 "$tmp" /etc/slowdns/sldns-server
 }
@@ -83,9 +83,9 @@ install_slowdns() {
 install_sing_box() {
   local tmp
   prepare_shared_tmp
-  tmp="$(mktemp "$TMP_DIR/hextunnel-sing-box.XXXXXX.deb")"
+  tmp="$(mktemp "$TMP_DIR/nexora-tunnel-sing-box.XXXXXX.deb")"
   trap 'rm -f "${tmp:-}"' RETURN
-  locked_download "${HEXTUNNEL_SINGBOX_BINARY_URL:-}" "${HEXTUNNEL_SINGBOX_SHA256:-}" "$tmp"
+  locked_download "${NEXORA_TUNNEL_SINGBOX_BINARY_URL:-}" "${NEXORA_TUNNEL_SINGBOX_SHA256:-}" "$tmp"
   run_package_manager dpkg -i "$tmp" || run_package_manager apt-get install -f -y
   command -v sing-box >/dev/null 2>&1 || locked_error "sing-box no quedó instalado."
   run_package_manager apt-mark hold sing-box >/dev/null 2>&1 || true
@@ -96,10 +96,10 @@ install_badvpn() {
   run_package_manager apt-get update -y
   run_package_manager apt-get install -y --no-install-recommends cmake make gcc libc6-dev tar ca-certificates
   prepare_shared_tmp
-  work="$(mktemp -d "$TMP_DIR/hextunnel-badvpn.XXXXXX")"
+  work="$(mktemp -d "$TMP_DIR/nexora-tunnel-badvpn.XXXXXX")"
   trap 'rm -rf "${work:-}"' RETURN
   archive="$work/source.tar.gz"
-  locked_download "${HEXTUNNEL_BADVPN_SOURCE_URL:-}" "${HEXTUNNEL_BADVPN_SHA256:-}" "$archive"
+  locked_download "${NEXORA_TUNNEL_BADVPN_SOURCE_URL:-}" "${NEXORA_TUNNEL_BADVPN_SHA256:-}" "$archive"
   tar -xzf "$archive" -C "$work"
   source="$(find "$work" -mindepth 1 -maxdepth 1 -type d | head -n1)"
   [[ -f "$source/CMakeLists.txt" ]] || locked_error "El código fuente de BadVPN es inválido."
@@ -116,9 +116,9 @@ install_badvpn() {
 install_udp_custom() {
   local tmp
   prepare_shared_tmp
-  tmp="$(mktemp "$TMP_DIR/hextunnel-udp-custom.XXXXXX")"
+  tmp="$(mktemp "$TMP_DIR/nexora-tunnel-udp-custom.XXXXXX")"
   trap 'rm -f "${tmp:-}"' RETURN
-  locked_download "${HEXTUNNEL_UDP_CUSTOM_BINARY_URL:-}" "${HEXTUNNEL_UDP_CUSTOM_SHA256:-}" "$tmp"
+  locked_download "${NEXORA_TUNNEL_UDP_CUSTOM_BINARY_URL:-}" "${NEXORA_TUNNEL_UDP_CUSTOM_SHA256:-}" "$tmp"
   install -d -m 700 /root/udp
   install -m 755 "$tmp" /root/udp/udp-custom
   jq -n '{listen:":36717",stream_buffer:33554432,receive_buffer:83886080,auth:{mode:"passwords"}}' \
@@ -129,9 +129,9 @@ install_udp_custom() {
 install_zivpn() {
   local tmp
   prepare_shared_tmp
-  tmp="$(mktemp "$TMP_DIR/hextunnel-zivpn.XXXXXX")"
+  tmp="$(mktemp "$TMP_DIR/nexora-tunnel-zivpn.XXXXXX")"
   trap 'rm -f "${tmp:-}"' RETURN
-  locked_download "${HEXTUNNEL_ZIVPN_BINARY_URL:-}" "${HEXTUNNEL_ZIVPN_SHA256:-}" "$tmp"
+  locked_download "${NEXORA_TUNNEL_ZIVPN_BINARY_URL:-}" "${NEXORA_TUNNEL_ZIVPN_SHA256:-}" "$tmp"
   install -m 755 "$tmp" /usr/local/bin/zivpn
 }
 

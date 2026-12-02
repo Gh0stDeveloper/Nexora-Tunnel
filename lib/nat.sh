@@ -9,17 +9,17 @@ nat_profile_values() {
   case "$profile" in
     zivpn)
       printf '%s %s %s %s\n' \
-        "${HEXTUNNEL_ZIVPN_NAT_START:-6000}" \
-        "${HEXTUNNEL_ZIVPN_NAT_END:-19999}" \
-        "${HEXTUNNEL_ZIVPN_PORT:-5667}" \
-        "${HEXTUNNEL_ZIVPN_NAT_EXEMPT:-}"
+        "${NEXORA_TUNNEL_ZIVPN_NAT_START:-6000}" \
+        "${NEXORA_TUNNEL_ZIVPN_NAT_END:-19999}" \
+        "${NEXORA_TUNNEL_ZIVPN_PORT:-5667}" \
+        "${NEXORA_TUNNEL_ZIVPN_NAT_EXEMPT:-}"
       ;;
     hysteria1)
       printf '%s %s %s %s\n' \
-        "${HEXTUNNEL_HYSTERIA1_NAT_START:-20000}" \
-        "${HEXTUNNEL_HYSTERIA1_NAT_END:-50000}" \
-        "${HEXTUNNEL_HYSTERIA1_PORT:-36712}" \
-        "${HEXTUNNEL_HYSTERIA1_NAT_EXEMPT:-36713,36717}"
+        "${NEXORA_TUNNEL_HYSTERIA1_NAT_START:-20000}" \
+        "${NEXORA_TUNNEL_HYSTERIA1_NAT_END:-50000}" \
+        "${NEXORA_TUNNEL_HYSTERIA1_PORT:-36712}" \
+        "${NEXORA_TUNNEL_HYSTERIA1_NAT_EXEMPT:-36713,36717}"
       ;;
     *) die "Perfil NAT desconocido: $profile" ;;
   esac
@@ -46,15 +46,15 @@ nat_validate_values() {
 }
 
 nat_rule_tag() {
-  printf 'hextunnel-nat:%s' "$1"
+  printf 'nexora-tunnel-nat:%s' "$1"
 }
 
 # INF-L6: la interfaz usada al instalar se guarda en el archivo de estado del
-# módulo (/var/lib/hextunnel/nat/<perfil>.interface). nat_remove ya no depende
+# módulo (/var/lib/nexora-tunnel/nat/<perfil>.interface). nat_remove ya no depende
 # de la ruta por defecto actual: borra por etiqueta de comentario (iptables)
 # o por handle (nft), sin importar la interfaz con la que se creó la regla.
 nat_state_dir() {
-  printf '%s' "${HEXTUNNEL_NAT_STATE_DIR:-$HEXTUNNEL_STATE/nat}"
+  printf '%s' "${NEXORA_TUNNEL_NAT_STATE_DIR:-$NEXORA_TUNNEL_STATE/nat}"
 }
 
 nat_state_file() {
@@ -63,7 +63,7 @@ nat_state_file() {
 
 nat_record_interface() {
   local profile="$1" interface="$2"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   install -d -m 700 "$(nat_state_dir)"
   printf '%s\n' "$interface" > "$(nat_state_file "$profile")"
   chmod 600 "$(nat_state_file "$profile")"
@@ -96,12 +96,12 @@ nat_delete_tagged_nft_rules() {
   local tag="$1" handle
   while read -r handle; do
     [[ "$handle" =~ ^[0-9]+$ ]] || continue
-    nft delete rule inet hextunnel_nat prerouting handle "$handle" >/dev/null 2>&1 || true
+    nft delete rule inet nexora_tunnel_nat prerouting handle "$handle" >/dev/null 2>&1 || true
   done < <({ nat_nft_chain | grep -F "$tag" | sed -n 's/.* handle \([0-9][0-9]*\)$/\1/p'; } || true)
 }
 
 nat_nft_chain() {
-  nft -a list chain inet hextunnel_nat prerouting 2>/dev/null || true
+  nft -a list chain inet nexora_tunnel_nat prerouting 2>/dev/null || true
 }
 
 nat_apply() {
@@ -114,28 +114,28 @@ nat_apply() {
   tag="$(nat_rule_tag "$profile")"
   quoted_tag="\"$tag\""
   log_info "NAT $profile: UDP $start-$end -> $target mediante $backend"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   # Antes de añadir, borrar cualquier regla con la etiqueta (p. ej. de una
   # instalación anterior con otra interfaz): así no quedan duplicados que
   # hagan sombra a la regla nueva ni reglas huérfanas apuntando a la interfaz
   # vieja.
   case "$backend" in
     nft)
-      nft list table inet hextunnel_nat >/dev/null 2>&1 || nft add table inet hextunnel_nat
-      nft list chain inet hextunnel_nat prerouting >/dev/null 2>&1 \
-        || nft 'add chain inet hextunnel_nat prerouting { type nat hook prerouting priority dstnat; policy accept; }'
+      nft list table inet nexora_tunnel_nat >/dev/null 2>&1 || nft add table inet nexora_tunnel_nat
+      nft list chain inet nexora_tunnel_nat prerouting >/dev/null 2>&1 \
+        || nft 'add chain inet nexora_tunnel_nat prerouting { type nat hook prerouting priority dstnat; policy accept; }'
       nat_delete_tagged_nft_rules "$tag"
       output="$(nat_nft_chain)"
       while read -r exempt; do
         exempt_tag="${tag}:exempt:${exempt}"
         quoted_exempt="\"$exempt_tag\""
         if ! grep -Fq "comment \"$exempt_tag\"" <<< "$output"; then
-          nft add rule inet hextunnel_nat prerouting iifname "$interface" udp dport "$exempt" return comment "$quoted_exempt"
+          nft add rule inet nexora_tunnel_nat prerouting iifname "$interface" udp dport "$exempt" return comment "$quoted_exempt"
           output="$(nat_nft_chain)"
         fi
       done < <(nat_exemption_ports "$exemptions")
       if ! grep -Fq "comment \"$tag\"" <<< "$output"; then
-        nft add rule inet hextunnel_nat prerouting iifname "$interface" udp dport "$start-$end" dnat to ":$target" comment "$quoted_tag"
+        nft add rule inet nexora_tunnel_nat prerouting iifname "$interface" udp dport "$start-$end" dnat to ":$target" comment "$quoted_tag"
       fi
       ;;
     ufw|iptables)
@@ -164,7 +164,7 @@ nat_remove() {
   stored_interface="$(nat_stored_interface "$profile" 2>/dev/null || true)"
   backend="$(firewall_backend)" || return 0
   tag="$(nat_rule_tag "$profile")"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && { log_dry "eliminar NAT $profile"; return 0; }
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && { log_dry "eliminar NAT $profile"; return 0; }
   log_info "NAT $profile: eliminando reglas etiquetadas $tag (interfaz registrada: ${stored_interface:-desconocida})"
   case "$backend" in
     nft)

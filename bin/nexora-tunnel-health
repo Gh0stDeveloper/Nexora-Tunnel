@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
+ROOT="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}"
 for file in common logging backup rollback systemd firewall secrets validation modules; do
   # shellcheck disable=SC1090
   source "$ROOT/lib/$file.sh"
 done
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
 
 usage() {
-  printf 'Uso: hextunnel-health\n' >&2
+  printf 'Uso: nexora-tunnel-health\n' >&2
   printf 'No acepta argumentos: comprueba todos los módulos instalados.\n' >&2
 }
 
@@ -20,7 +20,7 @@ usage() {
 
 failures=()
 checked=0
-for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do
+for module in "${NEXORA_TUNNEL_AVAILABLE_MODULES[@]}"; do
   [[ "$module" == legacy-all ]] && continue
   module_is_installed "$module" || continue
   checked=$((checked + 1))

@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 
-HEXTUNNEL_ACCOUNTS_DB="${HEXTUNNEL_ACCOUNTS_DB:-/etc/hextunnel/accounts.tsv}"
-HEXTUNNEL_ACCOUNTS_AUDIT="${HEXTUNNEL_ACCOUNTS_AUDIT:-/var/log/hextunnel/accounts-audit.log}"
-HEXTUNNEL_CREDENTIALS_DIR="${HEXTUNNEL_CREDENTIALS_DIR:-/etc/hextunnel/credentials}"
+NEXORA_TUNNEL_ACCOUNTS_DB="${NEXORA_TUNNEL_ACCOUNTS_DB:-/etc/nexora-tunnel/accounts.tsv}"
+NEXORA_TUNNEL_ACCOUNTS_AUDIT="${NEXORA_TUNNEL_ACCOUNTS_AUDIT:-/var/log/nexora-tunnel/accounts-audit.log}"
+NEXORA_TUNNEL_CREDENTIALS_DIR="${NEXORA_TUNNEL_CREDENTIALS_DIR:-/etc/nexora-tunnel/credentials}"
 
 accounts_init() {
-  ensure_dir 700 /etc/hextunnel
-  ensure_dir 700 "$HEXTUNNEL_CREDENTIALS_DIR"
-  ensure_dir 750 /var/log/hextunnel
-  if [[ ! -f "$HEXTUNNEL_ACCOUNTS_DB" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
-    printf '#protocol\tusername\texpires\tstatus\tmax_sessions\tquota_mb\tspeed_kbps\n' > "$HEXTUNNEL_ACCOUNTS_DB"
-    chmod 600 "$HEXTUNNEL_ACCOUNTS_DB"
+  ensure_dir 700 /etc/nexora-tunnel
+  ensure_dir 700 "$NEXORA_TUNNEL_CREDENTIALS_DIR"
+  ensure_dir 750 /var/log/nexora-tunnel
+  if [[ ! -f "$NEXORA_TUNNEL_ACCOUNTS_DB" && "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]]; then
+    printf '#protocol\tusername\texpires\tstatus\tmax_sessions\tquota_mb\tspeed_kbps\n' > "$NEXORA_TUNNEL_ACCOUNTS_DB"
+    chmod 600 "$NEXORA_TUNNEL_ACCOUNTS_DB"
   fi
-  if [[ ! -f "$HEXTUNNEL_ACCOUNTS_AUDIT" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
-    touch "$HEXTUNNEL_ACCOUNTS_AUDIT"
-    chmod 600 "$HEXTUNNEL_ACCOUNTS_AUDIT"
+  if [[ ! -f "$NEXORA_TUNNEL_ACCOUNTS_AUDIT" && "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]]; then
+    touch "$NEXORA_TUNNEL_ACCOUNTS_AUDIT"
+    chmod 600 "$NEXORA_TUNNEL_ACCOUNTS_AUDIT"
   fi
 }
 
@@ -36,7 +36,7 @@ account_validate_date() {
 # significa "sin límite / no aplicado": es el valor que se guarda para todos
 # los protocolos no SSH, para no prometer un límite que ningún componente
 # aplica en esa columna. El límite por protocolo vive en su propio TSV
-# (/etc/hextunnel/<protocolo>-limits.tsv; xray para vless/vmess/trojan),
+# (/etc/nexora-tunnel/<protocolo>-limits.tsv; xray para vless/vmess/trojan),
 # con predeterminado 1. El limitador SSH trata 0 como ilimitado (no mata
 # sesiones); en los TSV de protocolo, 0 también significa ilimitado.
 account_validate_limits() {
@@ -50,14 +50,14 @@ account_validate_limits() {
 
 account_audit() {
   local action="$1" protocol="$2" username="$3"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   printf '%s\taction=%s\tprotocol=%s\tuser=%s\tactor=%s\n' \
-    "$(date -Is)" "$action" "$protocol" "$username" "${SUDO_USER:-root}" >> "$HEXTUNNEL_ACCOUNTS_AUDIT"
+    "$(date -Is)" "$action" "$protocol" "$username" "${SUDO_USER:-root}" >> "$NEXORA_TUNNEL_ACCOUNTS_AUDIT"
 }
 
 account_get_row() {
   local protocol="$1" username="$2"
-  awk -F '\t' -v p="$protocol" -v u="$username" '$1==p && $2==u {print; exit}' "$HEXTUNNEL_ACCOUNTS_DB" 2>/dev/null
+  awk -F '\t' -v p="$protocol" -v u="$username" '$1==p && $2==u {print; exit}' "$NEXORA_TUNNEL_ACCOUNTS_DB" 2>/dev/null
 }
 
 account_exists() {
@@ -67,29 +67,29 @@ account_exists() {
 account_db_upsert() {
   local protocol="$1" username="$2" expires="$3" status="$4" max_sessions="$5" quota_mb="$6" speed_kbps="$7" tmp
   accounts_init
-  backup_path "$HEXTUNNEL_ACCOUNTS_DB"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
-  tmp="$(mktemp "$(dirname "$HEXTUNNEL_ACCOUNTS_DB")/.hextunnel-accounts.XXXXXX")"
-  awk -F '\t' -v p="$protocol" -v u="$username" 'BEGIN{OFS="\t"} /^#/ || !($1==p && $2==u) {print}' "$HEXTUNNEL_ACCOUNTS_DB" > "$tmp"
+  backup_path "$NEXORA_TUNNEL_ACCOUNTS_DB"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  tmp="$(mktemp "$(dirname "$NEXORA_TUNNEL_ACCOUNTS_DB")/.nexora-tunnel-accounts.XXXXXX")"
+  awk -F '\t' -v p="$protocol" -v u="$username" 'BEGIN{OFS="\t"} /^#/ || !($1==p && $2==u) {print}' "$NEXORA_TUNNEL_ACCOUNTS_DB" > "$tmp"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$protocol" "$username" "$expires" "$status" "$max_sessions" "$quota_mb" "$speed_kbps" >> "$tmp"
   chmod 600 "$tmp"
-  account_atomic_install "$HEXTUNNEL_ACCOUNTS_DB" "$tmp" account_validate_accounts_tsv
+  account_atomic_install "$NEXORA_TUNNEL_ACCOUNTS_DB" "$tmp" account_validate_accounts_tsv
 }
 
 account_db_delete() {
   local protocol="$1" username="$2" tmp
   accounts_init
-  backup_path "$HEXTUNNEL_ACCOUNTS_DB"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
-  tmp="$(mktemp "$(dirname "$HEXTUNNEL_ACCOUNTS_DB")/.hextunnel-accounts.XXXXXX")"
-  awk -F '\t' -v p="$protocol" -v u="$username" 'BEGIN{OFS="\t"} /^#/ || !($1==p && $2==u) {print}' "$HEXTUNNEL_ACCOUNTS_DB" > "$tmp"
+  backup_path "$NEXORA_TUNNEL_ACCOUNTS_DB"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  tmp="$(mktemp "$(dirname "$NEXORA_TUNNEL_ACCOUNTS_DB")/.nexora-tunnel-accounts.XXXXXX")"
+  awk -F '\t' -v p="$protocol" -v u="$username" 'BEGIN{OFS="\t"} /^#/ || !($1==p && $2==u) {print}' "$NEXORA_TUNNEL_ACCOUNTS_DB" > "$tmp"
   chmod 600 "$tmp"
-  account_atomic_install "$HEXTUNNEL_ACCOUNTS_DB" "$tmp" account_validate_accounts_tsv
+  account_atomic_install "$NEXORA_TUNNEL_ACCOUNTS_DB" "$tmp" account_validate_accounts_tsv
 }
 
 account_lock() {
   ensure_dir 755 /run/lock
-  exec 8>/run/lock/hextunnel-accounts.lock
+  exec 8>/run/lock/nexora-tunnel-accounts.lock
   flock -w 30 8 || die "No se pudo obtener el bloqueo de cuentas."
 }
 
@@ -106,15 +106,15 @@ account_lock() {
 account_atomic_install() {
   local target="$1" candidate="$2"
   shift 2
-  local lock_dir="${HEXTUNNEL_ACCOUNT_CONFIG_LOCK_DIR:-/run/lock}"
+  local lock_dir="${NEXORA_TUNNEL_ACCOUNT_CONFIG_LOCK_DIR:-/run/lock}"
   local lock_file
   [[ -f "$candidate" ]] || die "Candidato inexistente para $target."
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     log_dry "instalar $candidate en $target"
     rm -f "$candidate"
     return 0
   fi
-  lock_file="$lock_dir/hextunnel-$(printf '%s' "$target" | tr -c 'A-Za-z0-9' '_').lock"
+  lock_file="$lock_dir/nexora-tunnel-$(printf '%s' "$target" | tr -c 'A-Za-z0-9' '_').lock"
   ensure_dir 755 "$lock_dir"
   exec 9>"$lock_file" || die "No se pudo abrir el bloqueo de $target."
   flock -w 30 9 || { exec 9>&-; die "No se pudo bloquear $target."; }
@@ -153,7 +153,7 @@ account_validate_userdb() {
 }
 
 # ACC-H7: almacenes canónicos de límites por protocolo, uno por archivo TSV
-# en /etc/hextunnel, modo 600, formato usuario<TAB>max. Xray cubre
+# en /etc/nexora-tunnel, modo 600, formato usuario<TAB>max. Xray cubre
 # vless/vmess/trojan juntos: Trojan vive en la configuración Xray (inbounds
 # con tag trojan-ws, secreto en el campo password, DB /etc/xray/trojan.txt),
 # así que comparte xray-limits.tsv y el conteo del log de acceso suma sus
@@ -161,7 +161,7 @@ account_validate_userdb() {
 # Máximo predeterminado 1 para cuentas nuevas; create añade la fila y delete
 # la quita. El límite de accounts.tsv sigue siendo solo de SSH (0 = no
 # aplicado para el resto); el TSV del protocolo es la fuente del límite.
-HEXTUNNEL_LIMITS_DIR="${HEXTUNNEL_LIMITS_DIR:-/etc/hextunnel}"
+NEXORA_TUNNEL_LIMITS_DIR="${NEXORA_TUNNEL_LIMITS_DIR:-/etc/nexora-tunnel}"
 
 account_limits_protocol() {
   case "$1" in
@@ -184,7 +184,7 @@ account_limit_enforcement_note() {
 }
 
 account_limits_file() {
-  printf '%s/%s-limits.tsv' "$HEXTUNNEL_LIMITS_DIR" "$1"
+  printf '%s/%s-limits.tsv' "$NEXORA_TUNNEL_LIMITS_DIR" "$1"
 }
 
 account_limits_get() {
@@ -209,10 +209,10 @@ account_limits_upsert() {
   [[ "$max" =~ ^[0-9]+$ ]] || die "El límite debe ser un entero no negativo."
   file="$(account_limits_file "$protocol")"
   backup_path "$file"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   ensure_dir 700 "$(dirname "$file")"
   [[ -f "$file" ]] || install -m 600 /dev/null "$file"
-  tmp="$(mktemp "$(dirname "$file")/.hextunnel-limits.XXXXXX")"
+  tmp="$(mktemp "$(dirname "$file")/.nexora-tunnel-limits.XXXXXX")"
   awk -F '\t' -v u="$username" 'BEGIN{OFS="\t"} $1 != u {print}' "$file" > "$tmp"
   printf '%s\t%s\n' "$username" "$max" >> "$tmp"
   chmod 600 "$tmp"
@@ -231,8 +231,8 @@ account_limits_remove() {
   file="$(account_limits_file "$protocol")"
   [[ -f "$file" ]] || return 0
   backup_path "$file"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
-  tmp="$(mktemp "$(dirname "$file")/.hextunnel-limits.XXXXXX")"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  tmp="$(mktemp "$(dirname "$file")/.nexora-tunnel-limits.XXXXXX")"
   awk -F '\t' -v u="$username" 'BEGIN{OFS="\t"} $1 != u {print}' "$file" > "$tmp"
   chmod 600 "$tmp"
   account_atomic_install "$file" "$tmp" account_validate_limits_tsv
@@ -245,9 +245,9 @@ account_limits_remove() {
 account_hysteria2_kick() {
   local username="$1" secret api status
   account_validate_username "$username"
-  secret="$(awk -F= '$1 == "HEXTUNNEL_HYSTERIA2_TRAFFIC_SECRET" {gsub(/[\047\042]/, "", $2); print $2; exit}' "${HEXTUNNEL_SECRETS_FILE:-/etc/hextunnel/secrets.env}" 2>/dev/null || true)"
-  [[ -n "$secret" ]] || die "La API de tráfico de Hysteria2 no está configurada (falta HEXTUNNEL_HYSTERIA2_TRAFFIC_SECRET). Reinstala el módulo hysteria2."
-  api="${HEXTUNNEL_HYSTERIA2_TRAFFIC_API:-http://127.0.0.1:10294}"
+  secret="$(awk -F= '$1 == "NEXORA_TUNNEL_HYSTERIA2_TRAFFIC_SECRET" {gsub(/[\047\042]/, "", $2); print $2; exit}' "${NEXORA_TUNNEL_SECRETS_FILE:-/etc/nexora-tunnel/secrets.env}" 2>/dev/null || true)"
+  [[ -n "$secret" ]] || die "La API de tráfico de Hysteria2 no está configurada (falta NEXORA_TUNNEL_HYSTERIA2_TRAFFIC_SECRET). Reinstala el módulo hysteria2."
+  api="${NEXORA_TUNNEL_HYSTERIA2_TRAFFIC_API:-http://127.0.0.1:10294}"
   # INF-L2: el secreto nunca va en argv (visible con ps): se entrega a curl
   # por stdin con --config -, como en telegram_notify.
   status="$(printf 'header = "Authorization: %s"\ndata-binary = "[\"%s\"]"\n' "$secret" "$username" \
@@ -259,7 +259,7 @@ account_hysteria2_kick() {
 
 account_credential_file() {
   local protocol="$1" username="$2"
-  printf '%s/%s/%s.env' "$HEXTUNNEL_CREDENTIALS_DIR" "$protocol" "$username"
+  printf '%s/%s/%s.env' "$NEXORA_TUNNEL_CREDENTIALS_DIR" "$protocol" "$username"
 }
 
 account_store_credential() {
@@ -268,8 +268,8 @@ account_store_credential() {
   directory="$(dirname "$path")"
   ensure_dir 700 "$directory"
   backup_path "$path"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
-  tmp="$(mktemp "$directory/.hextunnel-credential.XXXXXX")"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  tmp="$(mktemp "$directory/.nexora-tunnel-credential.XXXXXX")"
   {
     printf 'ACCOUNT_PROTOCOL=%q\n' "$protocol"
     printf 'ACCOUNT_USERNAME=%q\n' "$username"
@@ -296,36 +296,36 @@ account_delete_credential() {
   local path
   path="$(account_credential_file "$1" "$2")"
   backup_path "$path"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || rm -f "$path"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || rm -f "$path"
 }
 
 # Registro del monitor heredado de conexiones activas: un usuario por línea,
 # modo 600. El monitor legado lee este archivo; el panel moderno es la única
 # fuente que lo escribe. No se crea en ningún otro sitio.
-HEXTUNNEL_PANEL_SSH_REGISTRY="${HEXTUNNEL_PANEL_SSH_REGISTRY:-/etc/deekayvpn/ssh_accounts.txt}"
+NEXORA_TUNNEL_PANEL_SSH_REGISTRY="${NEXORA_TUNNEL_PANEL_SSH_REGISTRY:-/etc/nexora-tunnel/deekayvpn/ssh_accounts.txt}"
 
 account_panel_registry_add() {
   local username="$1" tmp
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
-  ensure_dir 700 "$(dirname "$HEXTUNNEL_PANEL_SSH_REGISTRY")"
-  backup_path "$HEXTUNNEL_PANEL_SSH_REGISTRY"
-  [[ -f "$HEXTUNNEL_PANEL_SSH_REGISTRY" ]] || install -m 600 /dev/null "$HEXTUNNEL_PANEL_SSH_REGISTRY"
-  grep -Fxq "$username" "$HEXTUNNEL_PANEL_SSH_REGISTRY" 2>/dev/null && return 0
-  tmp="$(mktemp "$(dirname "$HEXTUNNEL_PANEL_SSH_REGISTRY")/.hextunnel-ssh-registry.XXXXXX")"
-  cat "$HEXTUNNEL_PANEL_SSH_REGISTRY" > "$tmp"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  ensure_dir 700 "$(dirname "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY")"
+  backup_path "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY"
+  [[ -f "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY" ]] || install -m 600 /dev/null "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY"
+  grep -Fxq "$username" "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY" 2>/dev/null && return 0
+  tmp="$(mktemp "$(dirname "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY")/.nexora-tunnel-ssh-registry.XXXXXX")"
+  cat "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY" > "$tmp"
   printf '%s\n' "$username" >> "$tmp"
   chmod 600 "$tmp"
-  account_atomic_install "$HEXTUNNEL_PANEL_SSH_REGISTRY" "$tmp"
+  account_atomic_install "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY" "$tmp"
 }
 
 account_panel_registry_remove() {
   local username="$1" tmp
-  [[ -f "$HEXTUNNEL_PANEL_SSH_REGISTRY" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
-  backup_path "$HEXTUNNEL_PANEL_SSH_REGISTRY"
-  tmp="$(mktemp "$(dirname "$HEXTUNNEL_PANEL_SSH_REGISTRY")/.hextunnel-ssh-registry.XXXXXX")"
-  grep -Fxv "$username" "$HEXTUNNEL_PANEL_SSH_REGISTRY" > "$tmp" || true
+  [[ -f "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY" && "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
+  backup_path "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY"
+  tmp="$(mktemp "$(dirname "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY")/.nexora-tunnel-ssh-registry.XXXXXX")"
+  grep -Fxv "$username" "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY" > "$tmp" || true
   chmod 600 "$tmp"
-  account_atomic_install "$HEXTUNNEL_PANEL_SSH_REGISTRY" "$tmp"
+  account_atomic_install "$NEXORA_TUNNEL_PANEL_SSH_REGISTRY" "$tmp"
 }
 
 # ACC-M6: registra un usuario del panel recién creado en created-users.manifest
@@ -333,12 +333,12 @@ account_panel_registry_remove() {
 # el rollback de la transacción lo elimine si la creación falla después.
 account_record_created_panel_user() {
   local username="$1" group_created="$2"
-  [[ -n "${HEXTUNNEL_TRANSACTION_DIR:-}" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
-  printf 'USER|%s|%s\n' "$username" "$group_created" >> "$HEXTUNNEL_TRANSACTION_DIR/created-users.manifest"
+  [[ -n "${NEXORA_TUNNEL_TRANSACTION_DIR:-}" && "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
+  printf 'USER|%s|%s\n' "$username" "$group_created" >> "$NEXORA_TUNNEL_TRANSACTION_DIR/created-users.manifest"
 }
 
 # ¿Existe el runtime de esta cuenta (usuario del SO, cliente Xray o línea en
-# el DB del protocolo)? Lo usa hextunnel-account repair para reconciliar el
+# el DB del protocolo)? Lo usa nexora-tunnel-account repair para reconciliar el
 # TSV con el estado real después de una creación interrumpida.
 account_runtime_exists() {
   local protocol="$1" username="$2"
@@ -381,71 +381,71 @@ xray_protocol_tags() {
 
 account_hysteria_add() {
   local username="$1" token="$2" expires="$3" tmp
-  local users="${HEXTUNNEL_HYSTERIA1_USERS:-/etc/hysteria1/users.txt}"
-  local config="${HEXTUNNEL_HYSTERIA1_CONFIG:-/etc/hysteria1/config.json}"
+  local users="${NEXORA_TUNNEL_HYSTERIA1_USERS:-/etc/hysteria1/users.txt}"
+  local config="${NEXORA_TUNNEL_HYSTERIA1_CONFIG:-/etc/hysteria1/config.json}"
   [[ -s "$config" ]] || die "Hysteria v1 no está instalado."
   backup_paths "$users" "$config"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || {
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || {
     touch "$users"
-    tmp="$(mktemp "$(dirname "$users")/.hextunnel-users.XXXXXX")"
+    tmp="$(mktemp "$(dirname "$users")/.nexora-tunnel-users.XXXXXX")"
     awk -v user="$username" '$1 != user' "$users" > "$tmp"
     printf '%s %s %s\n' "$username" "$token" "$expires" >> "$tmp"
     chmod 600 "$tmp"
     account_atomic_install "$users" "$tmp" account_validate_userdb
     hysteria_rebuild_users "$config" "$users"
   }
-  safe_restart_service hextunnel-hysteria "/usr/local/bin/sing-box-hextunnel check -c $config" \
-    || { log_warn "Hysteria v1 no se reinició tras añadir $username; la configuración quedó instalada y validada. Revisa 'systemctl status hextunnel-hysteria'."; return 1; }
+  safe_restart_service nexora-tunnel-hysteria "/usr/local/bin/sing-box-nexora-tunnel check -c $config" \
+    || { log_warn "Hysteria v1 no se reinició tras añadir $username; la configuración quedó instalada y validada. Revisa 'systemctl status nexora-tunnel-hysteria'."; return 1; }
 }
 
 account_hysteria_remove_runtime() {
   local username="$1" tmp
-  local users="${HEXTUNNEL_HYSTERIA1_USERS:-/etc/hysteria1/users.txt}"
-  local config="${HEXTUNNEL_HYSTERIA1_CONFIG:-/etc/hysteria1/config.json}"
+  local users="${NEXORA_TUNNEL_HYSTERIA1_USERS:-/etc/hysteria1/users.txt}"
+  local config="${NEXORA_TUNNEL_HYSTERIA1_CONFIG:-/etc/hysteria1/config.json}"
   [[ -f "$users" ]] || return 0
   backup_paths "$users" "$config"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
-  tmp="$(mktemp "$(dirname "$users")/.hextunnel-users.XXXXXX")"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  tmp="$(mktemp "$(dirname "$users")/.nexora-tunnel-users.XXXXXX")"
   awk -v user="$username" '$1 != user' "$users" > "$tmp"
   chmod 600 "$tmp"
   account_atomic_install "$users" "$tmp" account_validate_userdb
   hysteria_rebuild_users "$config" "$users"
-  safe_restart_service hextunnel-hysteria "/usr/local/bin/sing-box-hextunnel check -c $config" \
-    || { log_warn "Hysteria v1 no se reinició tras eliminar $username; la configuración quedó instalada y validada. Revisa 'systemctl status hextunnel-hysteria'."; return 1; }
+  safe_restart_service nexora-tunnel-hysteria "/usr/local/bin/sing-box-nexora-tunnel check -c $config" \
+    || { log_warn "Hysteria v1 no se reinició tras eliminar $username; la configuración quedó instalada y validada. Revisa 'systemctl status nexora-tunnel-hysteria'."; return 1; }
 }
 
 account_hysteria2_add() {
   local username="$1" token="$2" expires="$3" tmp
-  local users="${HEXTUNNEL_HYSTERIA2_USERS:-/etc/hysteria2/users.txt}"
+  local users="${NEXORA_TUNNEL_HYSTERIA2_USERS:-/etc/hysteria2/users.txt}"
   [[ -s "$users" ]] || die "Hysteria 2 no está instalado."
   backup_path "$users"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || {
-    tmp="$(mktemp "$(dirname "$users")/.hextunnel-users.XXXXXX")"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || {
+    tmp="$(mktemp "$(dirname "$users")/.nexora-tunnel-users.XXXXXX")"
     awk -v user="$username" '$1 != user' "$users" > "$tmp"
     printf '%s %s %s\n' "$username" "$token" "$expires" >> "$tmp"
     chmod 640 "$tmp"
-    chown root:hextunnel-hysteria2 "$tmp" 2>/dev/null || true
+    chown root:nexora-tunnel-hysteria2 "$tmp" 2>/dev/null || true
     account_atomic_install "$users" "$tmp" account_validate_userdb
   }
 }
 
 account_hysteria2_remove_runtime() {
   local username="$1" tmp
-  local users="${HEXTUNNEL_HYSTERIA2_USERS:-/etc/hysteria2/users.txt}"
+  local users="${NEXORA_TUNNEL_HYSTERIA2_USERS:-/etc/hysteria2/users.txt}"
   [[ -f "$users" ]] || return 0
   backup_path "$users"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
-  tmp="$(mktemp "$(dirname "$users")/.hextunnel-users.XXXXXX")"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  tmp="$(mktemp "$(dirname "$users")/.nexora-tunnel-users.XXXXXX")"
   awk -v user="$username" '$1 != user' "$users" > "$tmp"
   chmod 640 "$tmp"
-  chown root:hextunnel-hysteria2 "$tmp" 2>/dev/null || true
+  chown root:nexora-tunnel-hysteria2 "$tmp" 2>/dev/null || true
   account_atomic_install "$users" "$tmp" account_validate_userdb
 }
 
 account_zivpn_rebuild_config() {
-  local config="${HEXTUNNEL_ZIVPN_CONFIG:-/etc/zivpn/config.json}"
-  local users="${HEXTUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  local config="${NEXORA_TUNNEL_ZIVPN_CONFIG:-/etc/zivpn/config.json}"
+  local users="${NEXORA_TUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   zivpn_rebuild_config_passwords "$config" "$users"
   safe_restart_service zivpn "jq empty $config" \
     || { log_warn "ZiVPN no se reinició tras actualizar la configuración; la configuración quedó instalada y validada. Revisa 'systemctl status zivpn'."; return 1; }
@@ -453,13 +453,13 @@ account_zivpn_rebuild_config() {
 
 account_zivpn_add() {
   local username="$1" password="$2" expires="$3" tmp
-  local users="${HEXTUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}"
-  local config="${HEXTUNNEL_ZIVPN_CONFIG:-/etc/zivpn/config.json}"
+  local users="${NEXORA_TUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}"
+  local config="${NEXORA_TUNNEL_ZIVPN_CONFIG:-/etc/zivpn/config.json}"
   [[ -s "$config" ]] || die "ZiVPN no está instalado."
   backup_paths "$users" "$config"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || {
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || {
     touch "$users"
-    tmp="$(mktemp "$(dirname "$users")/.hextunnel-users.XXXXXX")"
+    tmp="$(mktemp "$(dirname "$users")/.nexora-tunnel-users.XXXXXX")"
     awk -v user="$username" '$1 != user' "$users" > "$tmp"
     printf '%s %s %s\n' "$username" "$password" "$expires" >> "$tmp"
     chmod 600 "$tmp"
@@ -470,12 +470,12 @@ account_zivpn_add() {
 
 account_zivpn_remove_runtime() {
   local username="$1" tmp
-  local users="${HEXTUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}"
-  local config="${HEXTUNNEL_ZIVPN_CONFIG:-/etc/zivpn/config.json}"
+  local users="${NEXORA_TUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}"
+  local config="${NEXORA_TUNNEL_ZIVPN_CONFIG:-/etc/zivpn/config.json}"
   [[ -f "$users" ]] || return 0
   backup_paths "$users" "$config"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
-  tmp="$(mktemp "$(dirname "$users")/.hextunnel-users.XXXXXX")"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  tmp="$(mktemp "$(dirname "$users")/.nexora-tunnel-users.XXXXXX")"
   awk -v user="$username" '$1 != user' "$users" > "$tmp"
   chmod 600 "$tmp"
   account_atomic_install "$users" "$tmp" account_validate_userdb
@@ -483,7 +483,7 @@ account_zivpn_remove_runtime() {
 }
 
 account_ssh_add() {
-  local username="$1" password="$2" expires="$3" max_sessions="$4" shell="${HEXTUNNEL_SSH_ACCOUNT_SHELL:-/bin/false}"
+  local username="$1" password="$2" expires="$3" max_sessions="$4" shell="${NEXORA_TUNNEL_SSH_ACCOUNT_SHELL:-/bin/false}"
   local group_created=0
   if id "$username" >/dev/null 2>&1; then
     # ACC-C2: un usuario del sistema que no es cuenta del panel nunca se toca:
@@ -500,7 +500,7 @@ account_ssh_add() {
     # transacción lo elimine si la creación falla después de este punto.
     account_record_created_panel_user "$username" "$group_created"
   fi
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || printf '%s:%s\n' "$username" "$password" | chpasswd
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || printf '%s:%s\n' "$username" "$password" | chpasswd
   account_limits_upsert ssh "$username" "$max_sessions"
   # Registro del monitor heredado (un usuario por línea, modo 600).
   account_panel_registry_add "$username"
@@ -528,7 +528,7 @@ account_runtime_remove() {
       # ACC-H8: matar las sesiones existentes ANTES de bloquear. usermod -L
       # solo impide nuevos inicios con contraseña: no corta las sesiones ya
       # establecidas y no afecta al inicio con clave pública.
-      if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
+      if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]]; then
         pkill -u "$username" 2>/dev/null || true
       fi
       run_cmd usermod -L "$username"
@@ -591,13 +591,13 @@ account_delete() {
     # con `|| true`: si el usuario del SO sigue existiendo, no se informa
     # éxito ni se borran credencial y fila.
     if id "$username" >/dev/null 2>&1; then
-      if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
+      if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]]; then
         pkill -u "$username" 2>/dev/null || true
       fi
       if ! run_cmd userdel -r "$username"; then
         die "No se pudo eliminar el usuario del sistema $username; la cuenta del panel se conserva."
       fi
-      if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] && id "$username" >/dev/null 2>&1; then
+      if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]] && id "$username" >/dev/null 2>&1; then
         die "El usuario del sistema $username sigue existiendo después de userdel; la cuenta del panel se conserva."
       fi
     fi
@@ -615,10 +615,10 @@ account_delete() {
 # (usuario, secreto, expiración), con respaldo + escritura atómica.
 account_userdb_upsert() {
   local file="$1" username="$2" secret="$3" expires="$4" tmp
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   backup_path "$file"
   touch "$file"
-  tmp="$(mktemp "$(dirname "$file")/.hextunnel-userdb.XXXXXX")"
+  tmp="$(mktemp "$(dirname "$file")/.nexora-tunnel-userdb.XXXXXX")"
   awk -v user="$username" '$1 != user' "$file" > "$tmp"
   printf '%s %s %s\n' "$username" "$secret" "$expires" >> "$tmp"
   chmod "$(stat -c '%a' "$file")" "$tmp"
@@ -629,9 +629,9 @@ account_userdb_upsert() {
 # Elimina la línea de un usuario de una DB de 3 campos, atómicamente.
 account_userdb_remove() {
   local file="$1" username="$2" tmp
-  [[ -f "$file" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
+  [[ -f "$file" && "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
   backup_path "$file"
-  tmp="$(mktemp "$(dirname "$file")/.hextunnel-userdb.XXXXXX")"
+  tmp="$(mktemp "$(dirname "$file")/.nexora-tunnel-userdb.XXXXXX")"
   awk -v user="$username" '$1 != user' "$file" > "$tmp"
   chmod "$(stat -c '%a' "$file")" "$tmp"
   chown "$(stat -c '%U:%G' "$file")" "$tmp" 2>/dev/null || true
@@ -642,13 +642,13 @@ account_userdb_remove() {
 # de transacción + escritura atómica (antes era sed -i sin respaldo).
 account_userdb_set_expiry() {
   local file="$1" username="$2" expires="$3" tmp
-  [[ -f "$file" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
+  [[ -f "$file" && "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
   backup_path "$file"
-  tmp="$(mktemp "$(dirname "$file")/.hextunnel-expiry.XXXXXX")"
+  tmp="$(mktemp "$(dirname "$file")/.nexora-tunnel-expiry.XXXXXX")"
   awk -v user="$username" -v expiry="$expires" '$1 == user {$3 = expiry} {print}' "$file" > "$tmp"
   chmod "$(stat -c '%a' "$file")" "$tmp"
   # El candidato hereda el propietario:grupo del archivo vivo (p. ej.
-  # hysteria2 users.txt es root:hextunnel-hysteria2 640; un root:root 640
+  # hysteria2 users.txt es root:nexora-tunnel-hysteria2 640; un root:root 640
   # dejaría al servicio sin lectura).
   chown "$(stat -c '%U:%G' "$file")" "$tmp" 2>/dev/null || true
   account_atomic_install "$file" "$tmp" account_validate_userdb
@@ -659,16 +659,16 @@ account_update_runtime_expiry() {
   case "$protocol" in
     ssh) run_cmd chage -E "$expires" "$username" ;;
     vless|vmess|trojan)
-      account_userdb_set_expiry "$(dirname "${HEXTUNNEL_XRAY_CONFIG:-/etc/xray/config.json}")/${protocol}.txt" "$username" "$expires"
+      account_userdb_set_expiry "$(dirname "${NEXORA_TUNNEL_XRAY_CONFIG:-/etc/xray/config.json}")/${protocol}.txt" "$username" "$expires"
       ;;
     hysteria)
-      account_userdb_set_expiry "${HEXTUNNEL_HYSTERIA1_USERS:-/etc/hysteria1/users.txt}" "$username" "$expires"
+      account_userdb_set_expiry "${NEXORA_TUNNEL_HYSTERIA1_USERS:-/etc/hysteria1/users.txt}" "$username" "$expires"
       ;;
     hysteria2)
-      account_userdb_set_expiry "${HEXTUNNEL_HYSTERIA2_USERS:-/etc/hysteria2/users.txt}" "$username" "$expires"
+      account_userdb_set_expiry "${NEXORA_TUNNEL_HYSTERIA2_USERS:-/etc/hysteria2/users.txt}" "$username" "$expires"
       ;;
     zivpn)
-      account_userdb_set_expiry "${HEXTUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}" "$username" "$expires"
+      account_userdb_set_expiry "${NEXORA_TUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}" "$username" "$expires"
       ;;
   esac
 }
@@ -702,15 +702,15 @@ account_renew() {
 
 # Listado: protocolo, usuario, expiración y estado. No muestra credenciales
 # porque es un resumen (no es ocultación: la credencial se consulta con
-# `hextunnel-account show`, que la muestra en claro, y al crearla se muestra
+# `nexora-tunnel-account show`, que la muestra en claro, y al crearla se muestra
 # una sola vez). ACC-L3 (ocultar contraseñas en listados) fue CANCELADO por
 # Pedro 2026-12-01: en el menú/panel nunca se oculta nada; las contraseñas se
 # escriben visibles y se muestran en los listados que las incluyen.
 account_list() {
   accounts_init
-  [[ -s "$HEXTUNNEL_ACCOUNTS_DB" ]] || return 0
+  [[ -s "$NEXORA_TUNNEL_ACCOUNTS_DB" ]] || return 0
   printf '%-10s %-32s %-12s %s\n' PROTOCOLO USUARIO EXPIRA ESTADO
-  awk -F '\t' '!/^#/ && NF >= 4 {printf "%-10s %-32s %-12s %s\n", $1, $2, $3, $4}' "$HEXTUNNEL_ACCOUNTS_DB"
+  awk -F '\t' '!/^#/ && NF >= 4 {printf "%-10s %-32s %-12s %s\n", $1, $2, $3, $4}' "$NEXORA_TUNNEL_ACCOUNTS_DB"
 }
 
 # ACC-M6: reconcilia el TSV con el runtime. Cubre los huérfanos que deja una
@@ -731,7 +731,7 @@ account_repair() {
   local row protocol username expires status max_sessions quota speed
   local rows=() cred_file cred_protocol cred_username limit_rows=() limit_user
   local repaired=0
-  mapfile -t rows < <(awk -F '\t' '!/^#/ && NF >= 7 {print}' "$HEXTUNNEL_ACCOUNTS_DB" 2>/dev/null)
+  mapfile -t rows < <(awk -F '\t' '!/^#/ && NF >= 7 {print}' "$NEXORA_TUNNEL_ACCOUNTS_DB" 2>/dev/null)
   for row in "${rows[@]}"; do
     IFS=$'\t' read -r protocol username expires status max_sessions quota speed <<< "$row"
     [[ "$status" == creating ]] || continue
@@ -772,7 +772,7 @@ account_repair() {
     account_delete_credential "$cred_protocol" "$cred_username"
     log_info "repair: credencial huérfana $cred_protocol/$cred_username eliminada."
     repaired=$((repaired + 1))
-  done < <(find "$HEXTUNNEL_CREDENTIALS_DIR" -mindepth 2 -maxdepth 2 -type f -name '*.env' -print0 2>/dev/null)
+  done < <(find "$NEXORA_TUNNEL_CREDENTIALS_DIR" -mindepth 2 -maxdepth 2 -type f -name '*.env' -print0 2>/dev/null)
   # Límites huérfanos (sin fila TSV) en cualquier protocolo -> se eliminan.
   # Filas de límite que faltan para cuentas activas (creadas antes de los
   # TSV por protocolo) -> se crean con el máximo predeterminado (1).

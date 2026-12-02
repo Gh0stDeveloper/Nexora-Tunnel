@@ -50,15 +50,15 @@ jobs:
         run: |
           set -Eeuo pipefail
           bash -n install.sh
-          bash -n bin/hextunnel-private-install
-          bash -n bin/hextunnel-arm64-menu
+          bash -n bin/nexora-tunnel-private-install
+          bash -n bin/nexora-tunnel-arm64-menu
           bash -n lib/architecture.sh
           bash -n lib/modules.sh
           bash -n lib/validation.sh
           shellcheck --severity=error -x \
             install.sh \
-            bin/hextunnel-private-install \
-            bin/hextunnel-arm64-menu \
+            bin/nexora-tunnel-private-install \
+            bin/nexora-tunnel-arm64-menu \
             lib/architecture.sh \
             lib/modules.sh \
             lib/validation.sh
@@ -76,9 +76,9 @@ jobs:
           set -Eeuo pipefail
           for module in udp-custom slowdns slipstream legacy-all; do
             if sudo -E env \
-              HEXTUNNEL_DRY_RUN=1 \
-              HEXTUNNEL_NON_INTERACTIVE=1 \
-              HEXTUNNEL_NO_REBOOT=1 \
+              NEXORA_TUNNEL_DRY_RUN=1 \
+              NEXORA_TUNNEL_NON_INTERACTIVE=1 \
+              NEXORA_TUNNEL_NO_REBOOT=1 \
               bash ./install.sh install "$module" --dry-run --non-interactive --no-reboot \
               >"/tmp/${module}.log" 2>&1; then
               echo "$module unexpectedly passed ARM64 preflight" >&2

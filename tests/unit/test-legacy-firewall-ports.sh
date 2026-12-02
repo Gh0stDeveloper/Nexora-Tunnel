@@ -20,11 +20,11 @@ CHECKS=0
 ok()   { CHECKS=$((CHECKS + 1)); printf 'ok %s\n' "$1"; }
 fail() { CHECKS=$((CHECKS + 1)); FAILURES=$((FAILURES + 1)); printf 'FAIL %s\n' "$1" >&2; }
 
-# Extrae la línea _hextunnel_fw_tcp_ports=(...) de un archivo y comprueba
+# Extrae la línea _nexora_tunnel_fw_tcp_ports=(...) de un archivo y comprueba
 # que contiene el puerto dado como token (no como subcadena: 80 no es 8080).
 port_in_tcp_list() { # port_in_tcp_list <puerto> <archivo>
   local port="$1" file="$2" line
-  line="$(grep -F '_hextunnel_fw_tcp_ports=(' "$file" | head -n 1)"
+  line="$(grep -F '_nexora_tunnel_fw_tcp_ports=(' "$file" | head -n 1)"
   [[ -n "$line" ]] || return 1
   printf '%s' "$line" | grep -Eq "(^|[[:space:]])${port}([[:space:]]|\\))"
 }
@@ -44,7 +44,7 @@ done
 
 port_in_udp_list() { # port_in_udp_list <puerto> <archivo>
   local port="$1" file="$2" line
-  line="$(grep -F '_hextunnel_fw_udp_ports=(' "$file" | head -n 1)"
+  line="$(grep -F '_nexora_tunnel_fw_udp_ports=(' "$file" | head -n 1)"
   [[ -n "$line" ]] || return 1
   printf '%s' "$line" | grep -Eq "(^|[[:space:]])${port}([[:space:]]|\))"
 }
@@ -68,11 +68,11 @@ if port_in_tcp_list 443 "$MODULE" && port_in_tcp_list 443 "$INSTALLER"; then
 else
   fail "TCP 443 sigue en la lista (módulo y ensamblado)"
 fi
-if grep -q '_hextunnel_fw_add INPUT -p tcp --dport "\$_fw_port" -j ACCEPT' "$MODULE" &&
-   grep -q '_hextunnel_fw_add INPUT -p tcp --dport "\$_fw_port" -j ACCEPT' "$INSTALLER"; then
-  ok "patrón idempotente _hextunnel_fw_add intacto (módulo y ensamblado)"
+if grep -q '_nexora_tunnel_fw_add INPUT -p tcp --dport "\$_fw_port" -j ACCEPT' "$MODULE" &&
+   grep -q '_nexora_tunnel_fw_add INPUT -p tcp --dport "\$_fw_port" -j ACCEPT' "$INSTALLER"; then
+  ok "patrón idempotente _nexora_tunnel_fw_add intacto (módulo y ensamblado)"
 else
-  fail "patrón idempotente _hextunnel_fw_add intacto (módulo y ensamblado)"
+  fail "patrón idempotente _nexora_tunnel_fw_add intacto (módulo y ensamblado)"
 fi
 if grep -q 'iptables -P INPUT DROP' "$MODULE" &&
    grep -q 'iptables -P INPUT DROP' "$INSTALLER"; then

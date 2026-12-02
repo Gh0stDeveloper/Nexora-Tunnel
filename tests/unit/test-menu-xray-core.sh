@@ -7,7 +7,7 @@
 # (legacy/menu/menu.sh) y se ejecuta con stubs — wget falso (sirve un
 # paquete Xray ficticio + su digest), systemctl falso que registra, y
 # las dos rutas absolutas que la función usa (/usr/local/bin/xray y
-# /etc/hextunnel/versions) redirigidas a temporales. Solo esas dos
+# /etc/nexora-tunnel/versions) redirigidas a temporales. Solo esas dos
 # rutas se reescriben; el resto de la función corre intacta.
 # Verifica: instala v26.3.27 (y no v26.5.9), verifica el digest,
 # respalda el binario anterior, el binario instalado ejecuta y dice
@@ -16,7 +16,7 @@
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 
-TMPDIR_TEST="$(mktemp -d /tmp/hextunnel-menu-xray-core.XXXXXX)"
+TMPDIR_TEST="$(mktemp -d /tmp/nexora-tunnel-menu-xray-core.XXXXXX)"
 FAKE_BIN="$TMPDIR_TEST/fakebin"
 FAKE_REG="$TMPDIR_TEST/fakereg"
 mkdir -p "$FAKE_BIN" "$FAKE_REG"
@@ -34,9 +34,9 @@ grep -q 'ver="v26.3.27"' "$TMPDIR_TEST/func.sh"
 if grep -q 'ver="v26.5.9"' "$TMPDIR_TEST/func.sh"; then
   printf 'update_xray_core aún fija v26.5.9\n' >&2; exit 1
 fi
-sed -i "s|/usr/local/bin/xray|$FAKE_BIN/xray|g; s|/etc/hextunnel/versions|$FAKE_REG|g" \
+sed -i "s|/usr/local/bin/xray|$FAKE_BIN/xray|g; s|/etc/nexora-tunnel/versions|$FAKE_REG|g" \
   "$TMPDIR_TEST/func.sh"
-if grep -q '/usr/local/bin/xray\|/etc/hextunnel/versions' "$TMPDIR_TEST/func.sh"; then
+if grep -q '/usr/local/bin/xray\|/etc/nexora-tunnel/versions' "$TMPDIR_TEST/func.sh"; then
   printf 'quedaron rutas absolutas sin redirigir en la función extraída\n' >&2; exit 1
 fi
 

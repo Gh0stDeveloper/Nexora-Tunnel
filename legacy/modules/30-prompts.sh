@@ -105,7 +105,7 @@ UDP_CUSTOM_PORT="36717"
 ZIVPN_PORT="5667"
 TUIC_PORT="443"
 # No published default: generate a random per-VPS obfs/password so a fresh
-# install never ships the well-known "HexTunnel" credential. The operator
+# install never ships the well-known "NexoraTunnel" credential. The operator
 # may override both at the prompts below; the chosen values are printed
 # once in the install summary.
 if command -v openssl >/dev/null 2>&1; then
@@ -138,31 +138,31 @@ MyVPS_Time='Africa/Accra'
 
 # Telegram notification credentials are loaded from environment variables or
 # a local secrets file. config/secrets.env is intentionally ignored by Git.
-HEXTUNNEL_SECRETS_FILE="${HEXTUNNEL_SECRETS_FILE:-/etc/hextunnel/secrets.env}"
-if [[ ! -f "$HEXTUNNEL_SECRETS_FILE" && -n "${BASH_SOURCE[0]:-}" ]]; then
-  _hextunnel_source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P || true)"
-  if [[ -n "$_hextunnel_source_dir" && -f "$_hextunnel_source_dir/config/secrets.env" ]]; then
-    HEXTUNNEL_SECRETS_FILE="$_hextunnel_source_dir/config/secrets.env"
+NEXORA_TUNNEL_SECRETS_FILE="${NEXORA_TUNNEL_SECRETS_FILE:-/etc/nexora-tunnel/secrets.env}"
+if [[ ! -f "$NEXORA_TUNNEL_SECRETS_FILE" && -n "${BASH_SOURCE[0]:-}" ]]; then
+  _nexora_tunnel_source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P || true)"
+  if [[ -n "$_nexora_tunnel_source_dir" && -f "$_nexora_tunnel_source_dir/config/secrets.env" ]]; then
+    NEXORA_TUNNEL_SECRETS_FILE="$_nexora_tunnel_source_dir/config/secrets.env"
   fi
 fi
-if [[ -f "$HEXTUNNEL_SECRETS_FILE" ]]; then
+if [[ -f "$NEXORA_TUNNEL_SECRETS_FILE" ]]; then
   # shellcheck disable=SC1090
-  source "$HEXTUNNEL_SECRETS_FILE"
+  source "$NEXORA_TUNNEL_SECRETS_FILE"
 fi
-My_Chat_ID="${HEXTUNNEL_TELEGRAM_CHAT_ID:-}"
-My_Bot_Key="${HEXTUNNEL_TELEGRAM_BOT_TOKEN:-}"
-unset _hextunnel_source_dir
+My_Chat_ID="${NEXORA_TUNNEL_TELEGRAM_CHAT_ID:-}"
+My_Bot_Key="${NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN:-}"
+unset _nexora_tunnel_source_dir
 
 # INF-C4: persist the Telegram credentials for the health checker in a
 # root-only secrets file (never embedded in the checker script itself).
 # Only written when the operator supplied both values and no secrets file
 # exists yet, so an existing file (e.g. managed by the modern framework)
 # is never clobbered.
-if [[ -n "$My_Chat_ID" && -n "$My_Bot_Key" && ! -f /etc/hextunnel/secrets.env ]]; then
-  install -d -m 700 /etc/hextunnel
-  install -m 600 /dev/null /etc/hextunnel/secrets.env
+if [[ -n "$My_Chat_ID" && -n "$My_Bot_Key" && ! -f /etc/nexora-tunnel/secrets.env ]]; then
+  install -d -m 700 /etc/nexora-tunnel
+  install -m 600 /dev/null /etc/nexora-tunnel/secrets.env
   {
-    printf 'HEXTUNNEL_TELEGRAM_CHAT_ID=%q\n' "$My_Chat_ID"
-    printf 'HEXTUNNEL_TELEGRAM_BOT_TOKEN=%q\n' "$My_Bot_Key"
-  } > /etc/hextunnel/secrets.env
+    printf 'NEXORA_TUNNEL_TELEGRAM_CHAT_ID=%q\n' "$My_Chat_ID"
+    printf 'NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN=%q\n' "$My_Bot_Key"
+  } > /etc/nexora-tunnel/secrets.env
 fi

@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
 
 operation_lock_acquire() {
-  local label="${1:-operation}" lock_file="$HEXTUNNEL_OPERATION_LOCK_FILE"
-  [[ "${HEXTUNNEL_OPERATION_LOCK_HELD:-0}" == 1 ]] && return 0
+  local label="${1:-operation}" lock_file="$NEXORA_TUNNEL_OPERATION_LOCK_FILE"
+  [[ "${NEXORA_TUNNEL_OPERATION_LOCK_HELD:-0}" == 1 ]] && return 0
   command_exists flock || die "flock es obligatorio para operaciones transaccionales."
   install -d -m 755 "$(dirname "$lock_file")"
   exec 8>>"$lock_file"
   flock -n 8 || die "Otra operación de Nexora Tunnel está en curso. Revisa $lock_file."
-  HEXTUNNEL_OPERATION_LOCK_HELD=1
-  export HEXTUNNEL_OPERATION_LOCK_HELD
+  NEXORA_TUNNEL_OPERATION_LOCK_HELD=1
+  export NEXORA_TUNNEL_OPERATION_LOCK_HELD
   printf 'pid=%s\noperation=%s\nstarted_at=%s\n' "$$" "$label" "$(date -Is)" > "$lock_file"
   chmod 600 "$lock_file"
 }
 
 operation_lock_release() {
-  [[ "${HEXTUNNEL_OPERATION_LOCK_HELD:-0}" == 1 ]] || return 0
-  : > "$HEXTUNNEL_OPERATION_LOCK_FILE" 2>/dev/null || true
+  [[ "${NEXORA_TUNNEL_OPERATION_LOCK_HELD:-0}" == 1 ]] || return 0
+  : > "$NEXORA_TUNNEL_OPERATION_LOCK_FILE" 2>/dev/null || true
   flock -u 8 2>/dev/null || true
   exec 8>&-
-  HEXTUNNEL_OPERATION_LOCK_HELD=0
-  export HEXTUNNEL_OPERATION_LOCK_HELD
+  NEXORA_TUNNEL_OPERATION_LOCK_HELD=0
+  export NEXORA_TUNNEL_OPERATION_LOCK_HELD
 }
 
 transaction_status() {
-  local dir="${1:-${HEXTUNNEL_TRANSACTION_DIR:-}}"
+  local dir="${1:-${NEXORA_TUNNEL_TRANSACTION_DIR:-}}"
   [[ -n "$dir" && -f "$dir/status" ]] || {
     printf UNKNOWN
     return 0
@@ -35,29 +35,29 @@ transaction_begin() {
   require_root
   local label="${1:-change}" id
   operation_lock_acquire "$label"
-  ensure_dir 700 "$HEXTUNNEL_STATE"
-  ensure_dir 700 "$HEXTUNNEL_STATE/transactions"
+  ensure_dir 700 "$NEXORA_TUNNEL_STATE"
+  ensure_dir 700 "$NEXORA_TUNNEL_STATE/transactions"
   id="$(date +%Y%m%d-%H%M%S)-$$-${label//[^A-Za-z0-9_.-]/_}"
-  HEXTUNNEL_TRANSACTION_DIR="$HEXTUNNEL_STATE/transactions/$id"
-  HEXTUNNEL_TRANSACTION_FAILING=0
-  export HEXTUNNEL_TRANSACTION_DIR HEXTUNNEL_TRANSACTION_FAILING
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
-    mkdir -p "$HEXTUNNEL_TRANSACTION_DIR/files"
-    : > "$HEXTUNNEL_TRANSACTION_DIR/files.manifest"
-    : > "$HEXTUNNEL_TRANSACTION_DIR/services.manifest"
-    : > "$HEXTUNNEL_TRANSACTION_DIR/created-users.manifest"
-    printf '%s\n' RUNNING > "$HEXTUNNEL_TRANSACTION_DIR/status"
+  NEXORA_TUNNEL_TRANSACTION_DIR="$NEXORA_TUNNEL_STATE/transactions/$id"
+  NEXORA_TUNNEL_TRANSACTION_FAILING=0
+  export NEXORA_TUNNEL_TRANSACTION_DIR NEXORA_TUNNEL_TRANSACTION_FAILING
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]]; then
+    mkdir -p "$NEXORA_TUNNEL_TRANSACTION_DIR/files"
+    : > "$NEXORA_TUNNEL_TRANSACTION_DIR/files.manifest"
+    : > "$NEXORA_TUNNEL_TRANSACTION_DIR/services.manifest"
+    : > "$NEXORA_TUNNEL_TRANSACTION_DIR/created-users.manifest"
+    printf '%s\n' RUNNING > "$NEXORA_TUNNEL_TRANSACTION_DIR/status"
   fi
   log_info "Transacción iniciada: $id"
 }
 
 record_service_state() {
   local service="$1" enabled=disabled active=inactive
-  [[ -n "${HEXTUNNEL_TRANSACTION_DIR:-}" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
-  grep -Fq "|$service|" "$HEXTUNNEL_TRANSACTION_DIR/services.manifest" 2>/dev/null && return 0
+  [[ -n "${NEXORA_TUNNEL_TRANSACTION_DIR:-}" && "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
+  grep -Fq "|$service|" "$NEXORA_TUNNEL_TRANSACTION_DIR/services.manifest" 2>/dev/null && return 0
   systemctl is-enabled --quiet "$service" 2>/dev/null && enabled=enabled
   systemctl is-active --quiet "$service" 2>/dev/null && active=active
-  printf 'SERVICE|%s|%s|%s\n' "$service" "$enabled" "$active" >> "$HEXTUNNEL_TRANSACTION_DIR/services.manifest"
+  printf 'SERVICE|%s|%s|%s\n' "$service" "$enabled" "$active" >> "$NEXORA_TUNNEL_TRANSACTION_DIR/services.manifest"
 }
 
 restore_transaction_files() {
@@ -125,7 +125,7 @@ cleanup_rolled_back_services() {
 
 cleanup_latest_rolled_back_services() {
   local dir
-  dir="$({ find "$HEXTUNNEL_STATE/transactions" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | sort | tail -n1)"
+  dir="$({ find "$NEXORA_TUNNEL_STATE/transactions" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | sort | tail -n1)"
   [[ -n "$dir" && -d "$dir" ]] || return 0
   cleanup_rolled_back_services "$dir"
 }
@@ -170,16 +170,16 @@ restore_created_users() {
 rollback_transaction() {
   require_root
   local id="${1:-}" dir status acquired_here=0
-  if [[ "${HEXTUNNEL_OPERATION_LOCK_HELD:-0}" != 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_OPERATION_LOCK_HELD:-0}" != 1 ]]; then
     operation_lock_acquire rollback
     acquired_here=1
   fi
   if [[ -z "$id" ]]; then
-    dir="$({ find "$HEXTUNNEL_STATE/transactions" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | sort | tail -n1)"
+    dir="$({ find "$NEXORA_TUNNEL_STATE/transactions" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | sort | tail -n1)"
   elif [[ "$id" == /* ]]; then
     dir="$id"
   else
-    dir="$HEXTUNNEL_STATE/transactions/$id"
+    dir="$NEXORA_TUNNEL_STATE/transactions/$id"
   fi
   [[ -n "$dir" && -d "$dir" ]] || {
     ((acquired_here == 0)) || operation_lock_release
@@ -194,7 +194,7 @@ rollback_transaction() {
     ((acquired_here == 0)) || operation_lock_release
     return 0
   fi
-  if [[ "$status" == COMMITTED && "${HEXTUNNEL_FORCE:-0}" != 1 ]]; then
+  if [[ "$status" == COMMITTED && "${NEXORA_TUNNEL_FORCE:-0}" != 1 ]]; then
     ((acquired_here == 0)) || operation_lock_release
     die "La transacción está confirmada; usa --force para restaurarla conscientemente."
   fi
@@ -220,7 +220,7 @@ transaction_fail() {
   # (p. ej. el que el orquestador reenvía al hijo con kill, que ya
   # recibió el HUP del grupo) llegaba mientras el rollback esperaba a
   # un comando externo —log_error horquilla varios sed— y re-entraba
-  # aquí; el guard HEXTUNNEL_TRANSACTION_FAILING salía entonces con el
+  # aquí; el guard NEXORA_TUNNEL_TRANSACTION_FAILING salía entonces con el
   # código del momento (a veces 0) y el rollback quedaba a medias: la
   # transacción seguía RUNNING y los archivos sin restaurar
   # (test-updater-hup.sh, hup-mid-component, ~1 de cada 2). Con las
@@ -231,38 +231,38 @@ transaction_fail() {
   trap '' HUP INT TERM
   trap - ERR
 
-  if [[ "${HEXTUNNEL_TRANSACTION_FAILING:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_TRANSACTION_FAILING:-0}" == 1 ]]; then
     operation_lock_release
     exit "$code"
   fi
-  HEXTUNNEL_TRANSACTION_FAILING=1
-  export HEXTUNNEL_TRANSACTION_FAILING
+  NEXORA_TUNNEL_TRANSACTION_FAILING=1
+  export NEXORA_TUNNEL_TRANSACTION_FAILING
 
   if declare -F artifact_prefetch_cancel_all >/dev/null 2>&1; then
     artifact_prefetch_cancel_all
   fi
   log_error "Falló la transacción en línea $line: $command (código $code)"
-  if [[ -n "${HEXTUNNEL_TRANSACTION_DIR:-}" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
-    printf '%s\n' FAILED > "$HEXTUNNEL_TRANSACTION_DIR/status"
-    printf 'line=%s command=%s code=%s\n' "$line" "$command" "$code" > "$HEXTUNNEL_TRANSACTION_DIR/error"
-    rollback_transaction "$HEXTUNNEL_TRANSACTION_DIR" || true
+  if [[ -n "${NEXORA_TUNNEL_TRANSACTION_DIR:-}" && "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]]; then
+    printf '%s\n' FAILED > "$NEXORA_TUNNEL_TRANSACTION_DIR/status"
+    printf 'line=%s command=%s code=%s\n' "$line" "$command" "$code" > "$NEXORA_TUNNEL_TRANSACTION_DIR/error"
+    rollback_transaction "$NEXORA_TUNNEL_TRANSACTION_DIR" || true
   fi
   operation_lock_release
   exit "$code"
 }
 
 transaction_commit() {
-  [[ -n "${HEXTUNNEL_TRANSACTION_DIR:-}" ]] || return 0
+  [[ -n "${NEXORA_TUNNEL_TRANSACTION_DIR:-}" ]] || return 0
   if declare -F artifact_prefetch_cancel_all >/dev/null 2>&1; then
     artifact_prefetch_cancel_all
   fi
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]]; then
     local status
-    status="$(transaction_status "$HEXTUNNEL_TRANSACTION_DIR")"
+    status="$(transaction_status "$NEXORA_TUNNEL_TRANSACTION_DIR")"
     [[ "$status" == RUNNING ]] || die "No se puede confirmar una transacción en estado $status."
-    printf '%s\n' COMMITTED > "$HEXTUNNEL_TRANSACTION_DIR/status"
-    ln -sfn "$HEXTUNNEL_TRANSACTION_DIR" "$HEXTUNNEL_STATE/last-successful"
+    printf '%s\n' COMMITTED > "$NEXORA_TUNNEL_TRANSACTION_DIR/status"
+    ln -sfn "$NEXORA_TUNNEL_TRANSACTION_DIR" "$NEXORA_TUNNEL_STATE/last-successful"
   fi
-  log_success "Transacción confirmada: $(basename "$HEXTUNNEL_TRANSACTION_DIR")"
+  log_success "Transacción confirmada: $(basename "$NEXORA_TUNNEL_TRANSACTION_DIR")"
   operation_lock_release
 }

@@ -15,9 +15,9 @@
 # sin servicios reales.
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-export HEXTUNNEL_ROOT="$ROOT"
+export NEXORA_TUNNEL_ROOT="$ROOT"
 
-TMPDIR_TEST="$(mktemp -d /tmp/hextunnel-updater-hup.XXXXXX)"
+TMPDIR_TEST="$(mktemp -d /tmp/nexora-tunnel-updater-hup.XXXXXX)"
 STUB_BIN="$TMPDIR_TEST/stubbin"
 VERSIONS_DIR="$TMPDIR_TEST/versions"
 ETC_DIR="$TMPDIR_TEST/etc"
@@ -40,32 +40,32 @@ trap cleanup EXIT
 stage() { printf 'TEST: %s\n' "$1"; }
 
 export PATH="$STUB_BIN:$PATH"
-export HEXTUNNEL_INSTALL_DIR="$ROOT"
-export HEXTUNNEL_ETC="$ETC_DIR"
-export HEXTUNNEL_STATE="$STATE_DIR"
-export HEXTUNNEL_LOG_DIR="$LOG_DIR"
-export HEXTUNNEL_VERSIONS_DIR="$VERSIONS_DIR"
-export HEXTUNNEL_UPDATE_RUNS_DIR="$STATE_DIR/update-runs"
-export HEXTUNNEL_UPDATE_LOG_DIR="$LOG_DIR"
-export HEXTUNNEL_SLIPSTREAM_REPO="$TMPDIR_TEST/slipstream"
-export HEXTUNNEL_SECRETS_FILE="$ETC_DIR/secrets.env"
-export HEXTUNNEL_OPERATION_LOCK_FILE="$TMPDIR_TEST/operation.lock"
-export HEXTUNNEL_DRY_RUN=0
-export HEXTUNNEL_UPDATE_CHANNEL=stable
-export HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
-export HEXTUNNEL_UPDATE_PUBLIC_KEY="$FIXTURE_DIR/pub.pem"
-export HEXTUNNEL_ARCH=amd64
-export HEXTUNNEL_UPDATE_NO_REEXEC=1
-export HEXTUNNEL_BACKUP_CMD="$STUB_BIN/hextunnel-backup"
+export NEXORA_TUNNEL_INSTALL_DIR="$ROOT"
+export NEXORA_TUNNEL_ETC="$ETC_DIR"
+export NEXORA_TUNNEL_STATE="$STATE_DIR"
+export NEXORA_TUNNEL_LOG_DIR="$LOG_DIR"
+export NEXORA_TUNNEL_VERSIONS_DIR="$VERSIONS_DIR"
+export NEXORA_TUNNEL_UPDATE_RUNS_DIR="$STATE_DIR/update-runs"
+export NEXORA_TUNNEL_UPDATE_LOG_DIR="$LOG_DIR"
+export NEXORA_TUNNEL_SLIPSTREAM_REPO="$TMPDIR_TEST/slipstream"
+export NEXORA_TUNNEL_SECRETS_FILE="$ETC_DIR/secrets.env"
+export NEXORA_TUNNEL_OPERATION_LOCK_FILE="$TMPDIR_TEST/operation.lock"
+export NEXORA_TUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_UPDATE_CHANNEL=stable
+export NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
+export NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="$FIXTURE_DIR/pub.pem"
+export NEXORA_TUNNEL_ARCH=amd64
+export NEXORA_TUNNEL_UPDATE_NO_REEXEC=1
+export NEXORA_TUNNEL_BACKUP_CMD="$STUB_BIN/nexora-tunnel-backup"
 export HUP_TEST_VICTIM="$VICTIM"
 
-mkdir -p "$HEXTUNNEL_SLIPSTREAM_REPO"
-git -C "$HEXTUNNEL_SLIPSTREAM_REPO" init -q
-git -C "$HEXTUNNEL_SLIPSTREAM_REPO" -c user.email=test@example.invalid -c user.name=test \
+mkdir -p "$NEXORA_TUNNEL_SLIPSTREAM_REPO"
+git -C "$NEXORA_TUNNEL_SLIPSTREAM_REPO" init -q
+git -C "$NEXORA_TUNNEL_SLIPSTREAM_REPO" -c user.email=test@example.invalid -c user.name=test \
   commit -q --allow-empty -m init
-SLIPSTREAM_HEAD="$(git -C "$HEXTUNNEL_SLIPSTREAM_REPO" rev-parse HEAD)"
+SLIPSTREAM_HEAD="$(git -C "$NEXORA_TUNNEL_SLIPSTREAM_REPO" rev-parse HEAD)"
 
-cat > "$STUB_BIN/hextunnel-backup" <<'EOF'
+cat > "$STUB_BIN/nexora-tunnel-backup" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
@@ -87,7 +87,7 @@ printf 'udp-zivpn 1.4.9\n'
 EOF
 printf 'stub-sldns-server\n' > "$STUB_BIN/sldns-server"
 printf 'stub-udp-custom\n' > "$STUB_BIN/udp-custom"
-printf 'stub-badvpn-udpgw\n' > "$STUB_BIN/hextunnel-badvpn-udpgw"
+printf 'stub-badvpn-udpgw\n' > "$STUB_BIN/nexora-tunnel-badvpn-udpgw"
 cat > "$STUB_BIN/dpkg-query" <<'EOF'
 #!/usr/bin/env bash
 pkg="${@: -1}"
@@ -159,12 +159,12 @@ for port in 18110 18111 18112 18113; do
   SERVER_PID=""
 done
 [[ -n "${PORT:-}" ]] || { printf 'no se pudo iniciar el servidor HTTP local\n' >&2; exit 1; }
-export HEXTUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$PORT/manifest.json"
+export NEXORA_TUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$PORT/manifest.json"
 ARTIFACT_BASE="http://127.0.0.1:$PORT"
 
 # Manifiesto real: xray y slowdns desactualizados; el resto, al día.
 # framework/installer siguen la VERSION del repo (la detección lee
-# $ROOT/VERSION): con el manifiesto fijo en 1.0.0, el bump a 1.1.0 los
+# $ROOT/VERSION): con el manifiesto fijo en 1.0.0, el bump a 1.2.0 los
 # marcaba "actualizar" y el orquestador aplicaba el framework antes que
 # xray, fuera de lo que este test quiere cubrir.
 REPO_VERSION="$(tr -d '\r\n' < "$ROOT/VERSION")"
@@ -210,19 +210,19 @@ openssl dgst -sha256 -sign "$FIXTURE_DIR/priv.pem" \
 cat > "$TMPDIR_TEST/driver.sh" <<'DRIVER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="$HEXTUNNEL_ROOT"
+ROOT="$NEXORA_TUNNEL_ROOT"
 for file in common logging backup rollback systemd firewall secrets validation modules versions update update-run; do
   # shellcheck disable=SC1090
   source "$ROOT/lib/$file.sh"
 done
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
 
 update_component() {
   local component="$1" version=""
-  version="$(update_manifest_version "$HEXTUNNEL_UPDATE_RUN_DIR/manifest.json" "$component")"
+  version="$(update_manifest_version "$NEXORA_TUNNEL_UPDATE_RUN_DIR/manifest.json" "$component")"
   transaction_begin "update-$component-$version"
   trap 'transaction_fail "$?" "$BASH_LINENO" "$BASH_COMMAND"' ERR INT TERM HUP
   if [[ "$component" == slowdns ]]; then
@@ -230,7 +230,7 @@ update_component() {
     printf 'MODIFIED\n' > "$HUP_TEST_VICTIM"
     sleep 30
   fi
-  update_record_component_version "$component" "$version" "$HEXTUNNEL_UPDATE_RUN_DIR/manifest.json" \
+  update_record_component_version "$component" "$version" "$NEXORA_TUNNEL_UPDATE_RUN_DIR/manifest.json" \
     || log_warn "No se pudo registrar la versión instalada de $component."
   transaction_commit
   trap - ERR INT TERM HUP

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-[[ -n "${HEXTUNNEL_ACCOUNT_RUNTIME_GUARDS_LOADED:-}" ]] && return 0
-HEXTUNNEL_ACCOUNT_RUNTIME_GUARDS_LOADED=1
+[[ -n "${NEXORA_TUNNEL_ACCOUNT_RUNTIME_GUARDS_LOADED:-}" ]] && return 0
+NEXORA_TUNNEL_ACCOUNT_RUNTIME_GUARDS_LOADED=1
 
 account_xray_temp_file() {
   # ACC-H2: el candidato vive en el MISMO directorio que el destino para
@@ -10,7 +10,7 @@ account_xray_temp_file() {
   local dir="${TMPDIR:-/tmp}"
   [[ -d "$(dirname "${1:-/etc/xray/config.json}")" ]] \
     && dir="$(dirname "${1:-/etc/xray/config.json}")"
-  mktemp "$dir/.hextunnel-xray-account.XXXXXX.json"
+  mktemp "$dir/.nexora-tunnel-xray-account.XXXXXX.json"
 }
 
 account_validate_ssh_password() {
@@ -26,7 +26,7 @@ account_validate_ssh_password() {
 }
 
 account_read_ssh_password() {
-  local password="${HEXTUNNEL_ACCOUNT_SECRET:-}" confirmation=''
+  local password="${NEXORA_TUNNEL_ACCOUNT_SECRET:-}" confirmation=''
 
   if [[ -n "$password" ]]; then
     account_validate_ssh_password "$password"
@@ -35,7 +35,7 @@ account_read_ssh_password() {
   fi
 
   [[ -r /dev/tty && -w /dev/tty ]] \
-    || die "No existe una terminal interactiva para introducir la contraseña SSH. Define HEXTUNNEL_ACCOUNT_SECRET para uso automatizado."
+    || die "No existe una terminal interactiva para introducir la contraseña SSH. Define NEXORA_TUNNEL_ACCOUNT_SECRET para uso automatizado."
 
   while true; do
     printf 'Contraseña SSH (visible): ' > /dev/tty
@@ -86,7 +86,7 @@ account_create() {
   # Para cualquier otro protocolo se guarda 0 (sin límite / no aplicado),
   # aunque el operador pase otro valor: ningún componente lo aplica y no debe
   # prometerse. El límite por protocolo vive en su propio TSV
-  # (/etc/hextunnel/<protocolo>-limits.tsv, xray para vless/vmess/trojan):
+  # (/etc/nexora-tunnel/<protocolo>-limits.tsv, xray para vless/vmess/trojan):
   # el valor pedido por el operador (predeterminado 1) se guarda ahí y es lo
   # que el monitor y los detectores consultan.
   local requested_max="$max_sessions"
@@ -111,7 +111,7 @@ account_create() {
 
   # ACC-M6: la fila TSV se escribe PRIMERO con estado "creating" y solo se
   # cambia a "active" cuando credencial y runtime ya existen. Si el proceso
-  # muere en medio, no quedan huérfanos invisibles: `hextunnel-account repair`
+  # muere en medio, no quedan huérfanos invisibles: `nexora-tunnel-account repair`
   # reconcilia las filas "creating" y las credenciales sin fila. El usuario
   # SSH del panel queda además en created-users.manifest (account_ssh_add)
   # para que el rollback de la transacción lo elimine.
@@ -134,15 +134,15 @@ account_create() {
   # ACC-L3: la credencial generada (no SSH) se muestra UNA sola vez aquí, en
   # la creación, porque el operador la necesita para entregarla. Nunca aparece
   # en el listado (account_list solo muestra protocolo, usuario, expiración y
-  # estado); para consultarla después existe `hextunnel-account show`.
+  # estado); para consultarla después existe `nexora-tunnel-account show`.
   if [[ "$protocol" != ssh ]]; then
     printf 'Credencial (se muestra una sola vez; guárdala ahora): %s\n' "$secret"
   fi
 }
 
 account_xray_add() {
-  local protocol="$1" username="$2" secret="$3" expires="$4" config="${HEXTUNNEL_XRAY_CONFIG:-/etc/xray/config.json}" tags tmp
-  local xray_bin="${HEXTUNNEL_XRAY_BIN:-/usr/local/bin/xray}"
+  local protocol="$1" username="$2" secret="$3" expires="$4" config="${NEXORA_TUNNEL_XRAY_CONFIG:-/etc/xray/config.json}" tags tmp
+  local xray_bin="${NEXORA_TUNNEL_XRAY_BIN:-/usr/local/bin/xray}"
   [[ -s "$config" && -x "$xray_bin" ]] || die "Xray no está instalado."
   tags="$(xray_protocol_tags "$protocol")" || die "Protocolo Xray inválido."
   local db_dir
@@ -180,8 +180,8 @@ account_xray_add() {
 }
 
 account_xray_remove_runtime() {
-  local protocol="$1" username="$2" config="${HEXTUNNEL_XRAY_CONFIG:-/etc/xray/config.json}" tags tmp
-  local xray_bin="${HEXTUNNEL_XRAY_BIN:-/usr/local/bin/xray}"
+  local protocol="$1" username="$2" config="${NEXORA_TUNNEL_XRAY_CONFIG:-/etc/xray/config.json}" tags tmp
+  local xray_bin="${NEXORA_TUNNEL_XRAY_BIN:-/usr/local/bin/xray}"
   [[ -s "$config" ]] || return 0
   tags="$(xray_protocol_tags "$protocol")" || die "Protocolo Xray inválido."
   local db_dir

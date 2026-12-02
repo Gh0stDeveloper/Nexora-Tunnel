@@ -22,7 +22,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 # El test corre sobre una copia (overlay) del árbol: los archivos
 # modificados por la Fase 2 se copian encima de los originales, para no
 # depender de que el checkout ya los tenga ni escribir en el repo.
-TEST_TMP="$(mktemp -d /tmp/hextunnel-build-manifest.XXXXXX)"
+TEST_TMP="$(mktemp -d /tmp/nexora-tunnel-build-manifest.XXXXXX)"
 OVERLAY="$TEST_TMP/overlay"
 STUB_BIN="$TEST_TMP/stubbin"
 OUT="$TEST_TMP/out"
@@ -33,7 +33,7 @@ trap cleanup EXIT
 stage() { printf 'TEST: %s\n' "$1"; }
 
 cp "$ROOT/config/versions.env" "$OVERLAY/config/versions.env"
-printf '1.1.0\n' > "$OVERLAY/VERSION"
+printf '1.2.0\n' > "$OVERLAY/VERSION"
 cp "$ROOT/scripts/build-update-manifest.sh" "$OVERLAY/scripts/build-update-manifest.sh"
 cp "$ROOT/lib/update.sh" "$OVERLAY/lib/update.sh"
 
@@ -66,34 +66,34 @@ UDPCUSTOM_URL="https://raw.githubusercontent.com/mahpud896/UDP-Custom/${UDPCUSTO
 
 # Component-lock de pruebas: URLs https ficticias + SHAs válidos.
 cat > "$TEST_TMP/component-lock.env" <<EOF
-HEXTUNNEL_COMPONENT_LOCK_VERSION=1
-HEXTUNNEL_XRAY_AMD64_BINARY_URL="https://example.invalid/xray/Xray-linux-64.zip"
-HEXTUNNEL_XRAY_AMD64_SHA256="$XRAY_AMD64_SHA"
-HEXTUNNEL_XRAY_ARM64_BINARY_URL="https://example.invalid/xray/Xray-linux-arm64-v8a.zip"
-HEXTUNNEL_XRAY_ARM64_SHA256="$XRAY_ARM64_SHA"
-HEXTUNNEL_HYSTERIA2_AMD64_BINARY_URL="https://example.invalid/hysteria2/hysteria-linux-amd64"
-HEXTUNNEL_HYSTERIA2_AMD64_SHA256="$HYSTERIA2_AMD64_SHA"
-HEXTUNNEL_HYSTERIA2_ARM64_BINARY_URL="https://example.invalid/hysteria2/hysteria-linux-arm64"
-HEXTUNNEL_HYSTERIA2_ARM64_SHA256="$HYSTERIA2_ARM64_SHA"
-HEXTUNNEL_SINGBOX_BINARY_URL="https://example.invalid/sing-box/sing-box_1.12.22_linux_amd64.deb"
-HEXTUNNEL_SINGBOX_SHA256="$SINGBOX_AMD64_SHA"
-HEXTUNNEL_SINGBOX_ARM64_BINARY_URL="https://example.invalid/sing-box/sing-box_1.12.22_linux_arm64.deb"
-HEXTUNNEL_SINGBOX_ARM64_SHA256="$SINGBOX_ARM64_SHA"
-HEXTUNNEL_ZIVPN_AMD64_BINARY_URL="https://example.invalid/zivpn/udp-zivpn-linux-amd64"
-HEXTUNNEL_ZIVPN_AMD64_SHA256="$ZIVPN_AMD64_SHA"
-HEXTUNNEL_ZIVPN_ARM64_BINARY_URL="https://example.invalid/zivpn/udp-zivpn-linux-arm64"
-HEXTUNNEL_ZIVPN_ARM64_SHA256="$ZIVPN_ARM64_SHA"
-HEXTUNNEL_SLOWDNS_BINARY_URL="$SLOWDNS_URL"
-HEXTUNNEL_SLOWDNS_SHA256="$SLOWDNS_SHA"
-HEXTUNNEL_UDP_CUSTOM_BINARY_URL="$UDPCUSTOM_URL"
-HEXTUNNEL_UDP_CUSTOM_SHA256="$UDPCUSTOM_SHA"
+NEXORA_TUNNEL_COMPONENT_LOCK_VERSION=1
+NEXORA_TUNNEL_XRAY_AMD64_BINARY_URL="https://example.invalid/xray/Xray-linux-64.zip"
+NEXORA_TUNNEL_XRAY_AMD64_SHA256="$XRAY_AMD64_SHA"
+NEXORA_TUNNEL_XRAY_ARM64_BINARY_URL="https://example.invalid/xray/Xray-linux-arm64-v8a.zip"
+NEXORA_TUNNEL_XRAY_ARM64_SHA256="$XRAY_ARM64_SHA"
+NEXORA_TUNNEL_HYSTERIA2_AMD64_BINARY_URL="https://example.invalid/hysteria2/hysteria-linux-amd64"
+NEXORA_TUNNEL_HYSTERIA2_AMD64_SHA256="$HYSTERIA2_AMD64_SHA"
+NEXORA_TUNNEL_HYSTERIA2_ARM64_BINARY_URL="https://example.invalid/hysteria2/hysteria-linux-arm64"
+NEXORA_TUNNEL_HYSTERIA2_ARM64_SHA256="$HYSTERIA2_ARM64_SHA"
+NEXORA_TUNNEL_SINGBOX_BINARY_URL="https://example.invalid/sing-box/sing-box_1.12.22_linux_amd64.deb"
+NEXORA_TUNNEL_SINGBOX_SHA256="$SINGBOX_AMD64_SHA"
+NEXORA_TUNNEL_SINGBOX_ARM64_BINARY_URL="https://example.invalid/sing-box/sing-box_1.12.22_linux_arm64.deb"
+NEXORA_TUNNEL_SINGBOX_ARM64_SHA256="$SINGBOX_ARM64_SHA"
+NEXORA_TUNNEL_ZIVPN_AMD64_BINARY_URL="https://example.invalid/zivpn/udp-zivpn-linux-amd64"
+NEXORA_TUNNEL_ZIVPN_AMD64_SHA256="$ZIVPN_AMD64_SHA"
+NEXORA_TUNNEL_ZIVPN_ARM64_BINARY_URL="https://example.invalid/zivpn/udp-zivpn-linux-arm64"
+NEXORA_TUNNEL_ZIVPN_ARM64_SHA256="$ZIVPN_ARM64_SHA"
+NEXORA_TUNNEL_SLOWDNS_BINARY_URL="$SLOWDNS_URL"
+NEXORA_TUNNEL_SLOWDNS_SHA256="$SLOWDNS_SHA"
+NEXORA_TUNNEL_UDP_CUSTOM_BINARY_URL="$UDPCUSTOM_URL"
+NEXORA_TUNNEL_UDP_CUSTOM_SHA256="$UDPCUSTOM_SHA"
 EOF
 
 BUILDER="$OVERLAY/scripts/build-update-manifest.sh"
 build_with_lock() {
   local out="$1"
   SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-    --tag v1.1.0 --channel stable --version 1.1.0 \
+    --tag v1.2.0 --channel stable --version 1.2.0 \
     --installer "$TEST_TMP/install.sh" \
     --framework "$TEST_TMP/framework.tar.gz" \
     --private-key "$TEST_TMP/private.pem" \
@@ -105,7 +105,7 @@ build_with_lock() {
 
 # El validador de esquema de lib/update.sh, con `die` como stub.
 die() { printf 'DIE: %s\n' "$*" >&2; exit 1; }
-export HEXTUNNEL_UPDATE_CHANNEL=stable
+export NEXORA_TUNNEL_UPDATE_CHANNEL=stable
 # shellcheck disable=SC1091
 source "$OVERLAY/lib/update.sh"
 
@@ -130,9 +130,9 @@ stage fourteen-components
   "badvpn framework hysteria2 installer legacy-runtime menu sing-box slipstream slowdns ssh udp-custom webmin xray zivpn" ]]
 
 stage installer-framework-shape
-[[ "$(manifest_value '.components.installer.version')" == 1.1.0 ]]
+[[ "$(manifest_value '.components.installer.version')" == 1.2.0 ]]
 [[ "$(manifest_value '.components.installer.artifacts.all.sha256')" == "$INSTALLER_SHA" ]]
-[[ "$(manifest_value '.components.framework.version')" == 1.1.0 ]]
+[[ "$(manifest_value '.components.framework.version')" == 1.2.0 ]]
 [[ "$(manifest_value '.components.framework.artifacts.all.sha256')" == "$FRAMEWORK_SHA" ]]
 
 stage binary-components-shape
@@ -170,10 +170,10 @@ stage apt-and-menu-shape
 [[ "$(manifest_value '.components.webmin.version')" == 2.111 ]]
 [[ "$(manifest_value '.components.webmin | has("artifacts")')" == false ]]
 [[ "$(manifest_value '.components.webmin | has("ref")')" == false ]]
-[[ "$(manifest_value '.components.ssh.version')" == 1.1.0 ]]
+[[ "$(manifest_value '.components.ssh.version')" == 1.2.0 ]]
 [[ "$(manifest_value '.components.ssh | has("artifacts")')" == false ]]
 [[ "$(manifest_value '.components.ssh | has("ref")')" == false ]]
-[[ "$(manifest_value '.components.menu.version')" == 1.1.0 ]]
+[[ "$(manifest_value '.components.menu.version')" == 1.2.0 ]]
 [[ "$(manifest_value '.components.menu | has("artifacts")')" == false ]]
 [[ "$(manifest_value '.components.menu | has("ref")')" == false ]]
 
@@ -192,7 +192,7 @@ stage versions-come-from-versions-env
 sed 's/^XRAY_VERSION=v26.3.27$/XRAY_VERSION=v26.3.28/' \
   "$OVERLAY/config/versions.env" > "$TEST_TMP/versions-bumped.env"
 SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-  --tag v1.1.0 --channel stable --version 1.1.0 \
+  --tag v1.2.0 --channel stable --version 1.2.0 \
   --installer "$TEST_TMP/install.sh" \
   --framework "$TEST_TMP/framework.tar.gz" \
   --private-key "$TEST_TMP/private.pem" \
@@ -246,9 +246,9 @@ fi
 
 stage builder-fails-closed
 # Lock incompleto (falta una clave).
-grep -v HEXTUNNEL_XRAY_AMD64_SHA256 "$TEST_TMP/component-lock.env" > "$TEST_TMP/lock-incomplete.env"
+grep -v NEXORA_TUNNEL_XRAY_AMD64_SHA256 "$TEST_TMP/component-lock.env" > "$TEST_TMP/lock-incomplete.env"
 if SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-  --tag v1.1.0 --channel stable --version 1.1.0 \
+  --tag v1.2.0 --channel stable --version 1.2.0 \
   --installer "$TEST_TMP/install.sh" --framework "$TEST_TMP/framework.tar.gz" \
   --private-key "$TEST_TMP/private.pem" --public-key "$TEST_TMP/public.pem" \
   --versions-env "$OVERLAY/config/versions.env" \
@@ -261,7 +261,7 @@ fi
 sed "s|${SLOWDNS_REF}|0000000000000000000000000000000000000000|" \
   "$TEST_TMP/component-lock.env" > "$TEST_TMP/lock-other-ref.env"
 if SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-  --tag v1.1.0 --channel stable --version 1.1.0 \
+  --tag v1.2.0 --channel stable --version 1.2.0 \
   --installer "$TEST_TMP/install.sh" --framework "$TEST_TMP/framework.tar.gz" \
   --private-key "$TEST_TMP/private.pem" --public-key "$TEST_TMP/public.pem" \
   --versions-env "$OVERLAY/config/versions.env" \
@@ -271,10 +271,10 @@ if SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
   exit 1
 fi
 # FRAMEWORK_VERSION distinto de --version.
-sed 's/^FRAMEWORK_VERSION=1.1.0$/FRAMEWORK_VERSION=9.9.9/' \
+sed 's/^FRAMEWORK_VERSION=1.2.0$/FRAMEWORK_VERSION=9.9.9/' \
   "$OVERLAY/config/versions.env" > "$TEST_TMP/versions-mismatch.env"
 if SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-  --tag v1.1.0 --channel stable --version 1.1.0 \
+  --tag v1.2.0 --channel stable --version 1.2.0 \
   --installer "$TEST_TMP/install.sh" --framework "$TEST_TMP/framework.tar.gz" \
   --private-key "$TEST_TMP/private.pem" --public-key "$TEST_TMP/public.pem" \
   --versions-env "$TEST_TMP/versions-mismatch.env" \
@@ -363,7 +363,7 @@ chmod +x "$STUB_BIN/curl"
 OUT_NOLOCK="$TEST_TMP/out-nolock"
 mkdir -p "$OUT_NOLOCK"
 PATH="$STUB_BIN:$PATH" SOURCE_DATE_EPOCH=1796000000 bash "$BUILDER" \
-  --tag v1.1.0 --channel stable --version 1.1.0 \
+  --tag v1.2.0 --channel stable --version 1.2.0 \
   --installer "$TEST_TMP/install.sh" \
   --framework "$TEST_TMP/framework.tar.gz" \
   --private-key "$TEST_TMP/private.pem" \
@@ -384,7 +384,7 @@ grep -q 'sin component-lock' "$TEST_TMP/build-nolock.log"
 [[ "$(jq -r '.components."udp-custom".artifacts.amd64.sha256' "$OUT_NOLOCK/manifest.json")" == "$UDPCUSTOM_RAW_SHA" ]]
 [[ "$(jq -r '.components.xray.artifacts.amd64.url' "$OUT_NOLOCK/manifest.json")" == \
   https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-linux-64.zip ]]
-export HEXTUNNEL_UPDATE_CHANNEL=stable
+export NEXORA_TUNNEL_UPDATE_CHANNEL=stable
 update_validate_manifest_schema "$OUT_NOLOCK/manifest.json"
 
 printf 'build-manifest tests: ok\n'

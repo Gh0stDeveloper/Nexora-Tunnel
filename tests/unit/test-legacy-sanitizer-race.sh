@@ -33,11 +33,11 @@
 set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-WORK="$(mktemp -d /tmp/hextunnel-sanitizer-race-test.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-sanitizer-race-test.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 
 SAN="$ROOT/scripts/prepare-legacy-runtime.sh"
-N="${HEXTUNNEL_RACE_FAKE_MODULES:-10000}"
+N="${NEXORA_TUNNEL_RACE_FAKE_MODULES:-10000}"
 
 fail() { printf 'legacy sanitizer race: %s\n' "$*" >&2; exit 1; }
 

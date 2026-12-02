@@ -2,7 +2,7 @@
 # tests/unit/test-update-legacy-runtime.sh — componente `legacy-runtime`
 # (Fase 5 del split de legacy, PLAN.md §d).
 #
-# Cubre, con el árbol real del repo (HEXTUNNEL_ROOT=$ROOT: menú, saneador
+# Cubre, con el árbol real del repo (NEXORA_TUNNEL_ROOT=$ROOT: menú, saneador
 # e instalador de verdad) y una caja ficticia (menús, registro, estado y
 # centinelas de cuentas/configs en temporales), con el manifiesto firmado
 # servido por HTTP en 127.0.0.1 con una clave RSA generada para el test:
@@ -22,10 +22,10 @@
 # No hay servicios reales ni red salvo el manifiesto local.
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-export HEXTUNNEL_ROOT="$ROOT"
-export HEXTUNNEL_INSTALL_DIR="$ROOT"
+export NEXORA_TUNNEL_ROOT="$ROOT"
+export NEXORA_TUNNEL_INSTALL_DIR="$ROOT"
 
-TMPDIR_TEST="$(mktemp -d /tmp/hextunnel-update-legacy-runtime.XXXXXX)"
+TMPDIR_TEST="$(mktemp -d /tmp/nexora-tunnel-update-legacy-runtime.XXXXXX)"
 STUB_BIN="$TMPDIR_TEST/stubbin"
 MENU_DIR="$TMPDIR_TEST/menu"
 VERSIONS_DIR="$TMPDIR_TEST/versions"
@@ -50,20 +50,20 @@ trap cleanup EXIT
 stage() { printf 'TEST: %s\n' "$1"; }
 
 export PATH="$STUB_BIN:$PATH"
-export HEXTUNNEL_ETC="$ETC_DIR"
-export HEXTUNNEL_STATE="$STATE_DIR"
-export HEXTUNNEL_LOG_DIR="$LOG_DIR"
-export HEXTUNNEL_VERSIONS_DIR="$VERSIONS_DIR"
-export HEXTUNNEL_MENU_FILE="$MENU_DIR/usr/local/bin/menu"
-export HEXTUNNEL_MENU_FILE_ALT="$MENU_DIR/usr/bin/menu"
-export HEXTUNNEL_MENU_FILE_ALT_CAP="$MENU_DIR/usr/bin/Menu"
-export HEXTUNNEL_DOMAIN_FILE="$FAKE_ETC/deekayvpn/domain.txt"
-export HEXTUNNEL_OPERATION_LOCK_FILE="$TMPDIR_TEST/operation.lock"
-export HEXTUNNEL_DRY_RUN=0
-export HEXTUNNEL_UPDATE_CHANNEL=stable
-export HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
-export HEXTUNNEL_UPDATE_PUBLIC_KEY="$FIXTURE_DIR/pub.pem"
-export HEXTUNNEL_ARCH=amd64
+export NEXORA_TUNNEL_ETC="$ETC_DIR"
+export NEXORA_TUNNEL_STATE="$STATE_DIR"
+export NEXORA_TUNNEL_LOG_DIR="$LOG_DIR"
+export NEXORA_TUNNEL_VERSIONS_DIR="$VERSIONS_DIR"
+export NEXORA_TUNNEL_MENU_FILE="$MENU_DIR/usr/local/bin/menu"
+export NEXORA_TUNNEL_MENU_FILE_ALT="$MENU_DIR/usr/bin/menu"
+export NEXORA_TUNNEL_MENU_FILE_ALT_CAP="$MENU_DIR/usr/bin/Menu"
+export NEXORA_TUNNEL_DOMAIN_FILE="$FAKE_ETC/deekayvpn/domain.txt"
+export NEXORA_TUNNEL_OPERATION_LOCK_FILE="$TMPDIR_TEST/operation.lock"
+export NEXORA_TUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_UPDATE_CHANNEL=stable
+export NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
+export NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="$FIXTURE_DIR/pub.pem"
+export NEXORA_TUNNEL_ARCH=amd64
 
 # systemctl falso: registra la llamada y sale 0 (el rollback hace
 # daemon-reload; un reinicio/parada real sería un fallo del test).
@@ -111,7 +111,7 @@ for file in common logging backup rollback systemd firewall secrets validation m
 done
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
 
 # shellcheck disable=SC1091
@@ -172,7 +172,7 @@ for port in 18110 18111 18112 18113; do
   SERVER_PID=""
 done
 [[ -n "${PORT:-}" ]] || { printf 'no se pudo iniciar el servidor HTTP local\n' >&2; exit 1; }
-export HEXTUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$PORT/manifest.json"
+export NEXORA_TUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$PORT/manifest.json"
 
 snapshot_dir() {
   (cd "$1" && find . -type f -exec sha256sum {} + 2>/dev/null | sort) > "$2" 2>/dev/null || : > "$2"
@@ -213,7 +213,7 @@ stage check-outdated
 CHECK_OUT="$(versions_check_compare "$FIXTURE_DIR/manifest.json")"
 [[ "$CHECK_OUT" == *"legacy-runtime | $OLD_MENU_SHA | $PIN | actualizar"* ]]
 [[ "$CHECK_OUT" == *'1 componente(s) con actualización disponible.'* ]]
-CLI_OUT="$(bash "$ROOT/bin/hextunnel-update" check 2>"$TMPDIR_TEST/check-stderr.txt")"
+CLI_OUT="$(bash "$ROOT/bin/nexora-tunnel-update" check 2>"$TMPDIR_TEST/check-stderr.txt")"
 [[ "$CLI_OUT" == *"legacy-runtime | $OLD_MENU_SHA | $PIN | actualizar"* ]]
 assert_no_forbidden_calls "check"
 
@@ -224,12 +224,12 @@ snapshot_dir "$STATE_DIR" "$TMPDIR_TEST/before-state.txt"
 snapshot_dir "$FAKE_ETC" "$TMPDIR_TEST/before-etc.txt"
 TX_BEFORE="$(find "$STATE_DIR/transactions" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)"
 : > "$SYSTEMCTL_CALLS"
-HEXTUNNEL_DRY_RUN=1
-export HEXTUNNEL_DRY_RUN
+NEXORA_TUNNEL_DRY_RUN=1
+export NEXORA_TUNNEL_DRY_RUN
 DRY_STATUS=0
 DRY_OUT="$(update_component legacy-runtime 2>&1)" || DRY_STATUS=$?
-HEXTUNNEL_DRY_RUN=0
-export HEXTUNNEL_DRY_RUN
+NEXORA_TUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_DRY_RUN
 [[ "$DRY_STATUS" == 0 ]] || { printf 'dry-run salió %s:\n%s\n' "$DRY_STATUS" "$DRY_OUT" >&2; exit 1; }
 [[ "$DRY_OUT" == *'regenerar '* ]] || { printf 'dry-run no anunció la regeneración:\n%s\n' "$DRY_OUT" >&2; exit 1; }
 snapshot_dir "$MENU_DIR" "$TMPDIR_TEST/after-menu.txt"
@@ -261,7 +261,7 @@ for target in "$MENU_DIR/usr/local/bin/menu" "$MENU_DIR/usr/bin/menu" "$MENU_DIR
   [[ -x "$target" ]] || { printf 'el menú instalado %s no es ejecutable\n' "$target" >&2; exit 1; }
   bash -n "$target"
 done
-grep -q "^# hextunnel-version: $REPO_VERSION\$" "$MENU_DIR/usr/local/bin/menu"
+grep -q "^# nexora-tunnel-version: $REPO_VERSION\$" "$MENU_DIR/usr/local/bin/menu"
 for fn in create_user delete_user add_xray del_xray list_xray online_users add_zivpn add_hysteria2; do
   grep -Eq "^${fn}\(\) \{" "$MENU_DIR/usr/local/bin/menu" \
     || { printf 'el menú instalado no trae %s\n' "$fn" >&2; exit 1; }
@@ -291,7 +291,7 @@ stage rollback-restores-menu
 TX_DIR="$(tx_latest)"
 [[ -n "$TX_DIR" ]]
 : > "$SYSTEMCTL_CALLS"
-HEXTUNNEL_FORCE=1 rollback_transaction "$TX_DIR" >"$TMPDIR_TEST/rollback.out" 2>&1
+NEXORA_TUNNEL_FORCE=1 rollback_transaction "$TX_DIR" >"$TMPDIR_TEST/rollback.out" 2>&1
 [[ "$(tx_status)" == ROLLED_BACK ]]
 for target in "$MENU_DIR/usr/local/bin/menu" "$MENU_DIR/usr/bin/menu" "$MENU_DIR/usr/bin/Menu"; do
   cmp -s "$target" "$TMPDIR_TEST/old-menu.sh" \

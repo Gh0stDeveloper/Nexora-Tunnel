@@ -167,16 +167,16 @@ fi
 
 awk -v mode="$MODE" -v registry="$REGISTRY" '
 function emit_header() {
-  print "HEXTUNNEL_PACKAGE_ROOT=\"${HEXTUNNEL_PACKAGE_ROOT:?HEXTUNNEL_PACKAGE_ROOT no configurado}\""
-  print "if [[ -r \"$HEXTUNNEL_PACKAGE_ROOT/config/component-lock.env\" ]]; then"
-  print "  source \"$HEXTUNNEL_PACKAGE_ROOT/config/component-lock.env\""
+  print "NEXORA_TUNNEL_PACKAGE_ROOT=\"${NEXORA_TUNNEL_PACKAGE_ROOT:?NEXORA_TUNNEL_PACKAGE_ROOT no configurado}\""
+  print "if [[ -r \"$NEXORA_TUNNEL_PACKAGE_ROOT/config/component-lock.env\" ]]; then"
+  print "  source \"$NEXORA_TUNNEL_PACKAGE_ROOT/config/component-lock.env\""
   print "fi"
-  print "if [[ -r /etc/hextunnel/hextunnel.env ]]; then"
-  print "  source /etc/hextunnel/hextunnel.env"
+  print "if [[ -r /etc/nexora-tunnel/nexora-tunnel.env ]]; then"
+  print "  source /etc/nexora-tunnel/nexora-tunnel.env"
   print "fi"
-  print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-cloudflare-warp\" cleanup"
-  print "hextunnel_dns_listen_address() {"
-  print "  local address=\"${HEXTUNNEL_DNS_LISTEN_ADDRESS:-}\" token previous=\"\""
+  print "\"$NEXORA_TUNNEL_PACKAGE_ROOT/bin/nexora-tunnel-cloudflare-warp\" cleanup"
+  print "nexora_tunnel_dns_listen_address() {"
+  print "  local address=\"${NEXORA_TUNNEL_DNS_LISTEN_ADDRESS:-}\" token previous=\"\""
   print "  if [[ -z \"$address\" ]]; then"
   print "    for token in $(ip -4 route get 1.1.1.1 2>/dev/null); do"
   print "      if [[ \"$previous\" == src ]]; then address=\"$token\"; break; fi"
@@ -188,16 +188,16 @@ function emit_header() {
   print "  ip -4 addr show | grep -Fq \"inet $address/\" || { echo \"ERROR: la IPv4 DNS $address no está asignada localmente.\" >&2; exit 1; }"
   print "  printf \047%s\047 \"$address\""
   print "}"
-  print ": \"${HEXTUNNEL_SLOWDNS_BINARY_URL:?Falta URL bloqueada de SlowDNS}\""
-  print ": \"${HEXTUNNEL_SLOWDNS_SHA256:?Falta SHA-256 bloqueado de SlowDNS}\""
-  print ": \"${HEXTUNNEL_SINGBOX_BINARY_URL:?Falta URL bloqueada de sing-box}\""
-  print ": \"${HEXTUNNEL_SINGBOX_SHA256:?Falta SHA-256 bloqueado de sing-box}\""
-  print ": \"${HEXTUNNEL_BADVPN_SOURCE_URL:?Falta URL bloqueada de BadVPN}\""
-  print ": \"${HEXTUNNEL_BADVPN_SHA256:?Falta SHA-256 bloqueado de BadVPN}\""
-  print ": \"${HEXTUNNEL_UDP_CUSTOM_BINARY_URL:?Falta URL bloqueada de UDP Custom}\""
-  print ": \"${HEXTUNNEL_UDP_CUSTOM_SHA256:?Falta SHA-256 bloqueado de UDP Custom}\""
-  print ": \"${HEXTUNNEL_ZIVPN_BINARY_URL:?Falta URL bloqueada de ZiVPN}\""
-  print ": \"${HEXTUNNEL_ZIVPN_SHA256:?Falta SHA-256 bloqueado de ZiVPN}\""
+  print ": \"${NEXORA_TUNNEL_SLOWDNS_BINARY_URL:?Falta URL bloqueada de SlowDNS}\""
+  print ": \"${NEXORA_TUNNEL_SLOWDNS_SHA256:?Falta SHA-256 bloqueado de SlowDNS}\""
+  print ": \"${NEXORA_TUNNEL_SINGBOX_BINARY_URL:?Falta URL bloqueada de sing-box}\""
+  print ": \"${NEXORA_TUNNEL_SINGBOX_SHA256:?Falta SHA-256 bloqueado de sing-box}\""
+  print ": \"${NEXORA_TUNNEL_BADVPN_SOURCE_URL:?Falta URL bloqueada de BadVPN}\""
+  print ": \"${NEXORA_TUNNEL_BADVPN_SHA256:?Falta SHA-256 bloqueado de BadVPN}\""
+  print ": \"${NEXORA_TUNNEL_UDP_CUSTOM_BINARY_URL:?Falta URL bloqueada de UDP Custom}\""
+  print ": \"${NEXORA_TUNNEL_UDP_CUSTOM_SHA256:?Falta SHA-256 bloqueado de UDP Custom}\""
+  print ": \"${NEXORA_TUNNEL_ZIVPN_BINARY_URL:?Falta URL bloqueada de ZiVPN}\""
+  print ": \"${NEXORA_TUNNEL_ZIVPN_SHA256:?Falta SHA-256 bloqueado de ZiVPN}\""
 }
 BEGIN {
   skip_webmin=skip_profile=skip_badvpn=skip_warp=0
@@ -321,7 +321,7 @@ $0 == "wget -q https://github.com/webmin/webmin/releases/download/2.111/webmin_2
 skip_badvpn {
   if ($0 == "chmod +x /usr/bin/badvpn-udpgw") {
     skip_badvpn=0
-    print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" badvpn"
+    print "\"$NEXORA_TUNNEL_PACKAGE_ROOT/bin/nexora-tunnel-install-locked-component\" badvpn"
   }
   next
 }
@@ -338,19 +338,19 @@ skip_warp {
 $0 ~ /^# === HYSTERIA v1 .*CLOUDFLARE WARP ===$/ {
   seen["warp"]++
   print "# Cloudflare WARP se instala mediante el componente mantenido y verificado."
-  print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-cloudflare-warp\" install || exit $?"
+  print "\"$NEXORA_TUNNEL_PACKAGE_ROOT/bin/nexora-tunnel-cloudflare-warp\" install || exit $?"
   skip_warp=1
   next
 }
 
 
-$0 ~ /^[[:space:]]*validar_key_hextunnel[[:space:]]*$/ {
+$0 ~ /^[[:space:]]*validar_key_nexora_tunnel[[:space:]]*$/ {
   seen["license"]++
   if (mode == "beta") {
-    print "[[ \"${HEXTUNNEL_BETA_MODE:-0}\" == 1 ]] || { echo \"ERROR: beta no autorizada.\" >&2; exit 1; }"
+    print "[[ \"${NEXORA_TUNNEL_BETA_MODE:-0}\" == 1 ]] || { echo \"ERROR: beta no autorizada.\" >&2; exit 1; }"
     print "echo \"Modo de prueba autorizado. Iniciando instalación completa saneada...\""
   } else {
-    print "[[ \"${HEXTUNNEL_LICENSE_PREVALIDATED:-0}\" == 1 ]] || { echo \"ERROR: licencia no validada.\" >&2; exit 1; }"
+    print "[[ \"${NEXORA_TUNNEL_LICENSE_PREVALIDATED:-0}\" == 1 ]] || { echo \"ERROR: licencia no validada.\" >&2; exit 1; }"
     print "echo \"Licencia validada. Iniciando instalación completa saneada...\""
   }
   next
@@ -362,7 +362,7 @@ $0 == "echo \"  -> Actualizando el sistema (apt upgrade)...\"" {
 }
 $0 == "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ]; then" {
   seen["os_gate"]++
-  print "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ] && [[ \"${HEXTUNNEL_ALLOW_UNTESTED_PLATFORM:-0}\" = 1 ]]; then echo \"ADVERTENCIA: sistema operativo no probado; se continua porque HEXTUNNEL_ALLOW_UNTESTED_PLATFORM=1.\" >&2; elif [ \"$SUPPORT_LEVEL\" = \"unsupported\" ]; then"
+  print "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ] && [[ \"${NEXORA_TUNNEL_ALLOW_UNTESTED_PLATFORM:-0}\" = 1 ]]; then echo \"ADVERTENCIA: sistema operativo no probado; se continua porque NEXORA_TUNNEL_ALLOW_UNTESTED_PLATFORM=1.\" >&2; elif [ \"$SUPPORT_LEVEL\" = \"unsupported\" ]; then"
   next
 }
 $0 == "apt-get update -y && apt-get upgrade -y --with-new-pkgs" {
@@ -402,12 +402,12 @@ $0 == "chown root:root /var/log; chmod 755 /var/log; chown syslog:adm /var/log/s
 }
 $0 ~ /^[[:space:]]*SlowDNS_Listen=\":53\"[[:space:]]*$/ {
   seen["dns_bind"]++
-  print "  SlowDNS_Listen=\"$(hextunnel_dns_listen_address):53\""
+  print "  SlowDNS_Listen=\"$(nexora_tunnel_dns_listen_address):53\""
   next
 }
 $0 ~ /^[[:space:]]*setLocal\(\"0\.0\.0\.0:53\"\)[[:space:]]*$/ {
   seen["dnsdist_bind"]++
-  print "setLocal(\"$(hextunnel_dns_listen_address):53\")"
+  print "setLocal(\"$(nexora_tunnel_dns_listen_address):53\")"
   next
 }
 $0 ~ /^[[:space:]]*chmod (644|666) \/root\/udp\/config\.json([[:space:]]|$)/ {
@@ -458,11 +458,11 @@ $0 == "    InstallSlipstream=\"y\"" {
 # si reaparece una descarga por pipe, el escaneo de prohibidos la caza
 # (patrón `sh.rustup.rs ... | sh`).
 $0 ~ /SLDNS\/main\/slowdns\/sldns-server/ {
-  seen["slowdns"]++; print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" slowdns"; next
+  seen["slowdns"]++; print "\"$NEXORA_TUNNEL_PACKAGE_ROOT/bin/nexora-tunnel-install-locked-component\" slowdns"; next
 }
 $0 ~ /sing-box_1\.12\.22_linux_amd64\.deb/ {
   seen["singbox"]++
-  print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" sing-box"
+  print "\"$NEXORA_TUNNEL_PACKAGE_ROOT/bin/nexora-tunnel-install-locked-component\" sing-box"
   next
 }
 # Fase 6: la regla dpkg de sing-box, antes una condición compuesta de 3
@@ -472,11 +472,11 @@ $0 == "dpkg -i /tmp/sing-box.deb" { seen["dpkg-singbox"]++; next }
 $0 == "apt-mark hold sing-box" { seen["hold-singbox"]++; next }
 $0 == "rm -f /tmp/sing-box.deb" { seen["rm-singbox-deb"]++; next }
 $0 ~ /UDP-Custom\/main\/bin\/udp-custom-linux-amd64/ {
-  seen["udp_binary"]++; print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" udp-custom"; next
+  seen["udp_binary"]++; print "\"$NEXORA_TUNNEL_PACKAGE_ROOT/bin/nexora-tunnel-install-locked-component\" udp-custom"; next
 }
 $0 ~ /UDP-Custom\/main\/config\/config.json/ { seen["udp_config"]++; next }
 $0 ~ /udp-zivpn\/releases\/download\/udp-zivpn_1\.4\.9\/udp-zivpn-linux-amd64/ {
-  seen["zivpn"]++; print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" zivpn"; next
+  seen["zivpn"]++; print "\"$NEXORA_TUNNEL_PACKAGE_ROOT/bin/nexora-tunnel-install-locked-component\" zivpn"; next
 }
 
 { print }
@@ -515,7 +515,7 @@ if [[ -n "$MENU_SOURCE" ]]; then
 # --- Paso del menú (Fase 2) ---
 # El menú vive en legacy/menu/menu.sh y las reglas del saneador con
 # ancla en él son el rango slipstream (install_slipstream -> llamada a
-# hextunnel-slipstream-compat; el 2.º setLocal queda tragado por el
+# nexora-tunnel-slipstream-compat; el 2.º setLocal queda tragado por el
 # rango, como antes) y, desde la Fase 4, la expansión de la definición
 # compartida XRAY_COUNT_AWK (ver abajo). Verificado empíricamente: con
 # el awk actual sobre el menú solo, menu_slip es el ÚNICO contador que
@@ -536,7 +536,7 @@ if [[ -n "$MENU_SOURCE" ]]; then
 # marcadores (fixture) pasa tal cual, sin exigir nada: el test de
 # definición única (tests/unit/test-xray-count-single-definition.sh)
 # es el que exige el bloque en el menú real. Los lanzadores
-# (hextunnel-beta-install, hextunnel-private-install) instalan el menú
+# (nexora-tunnel-beta-install, nexora-tunnel-private-install) instalan el menú
 # saneado sobre el archivo del paquete antes de ejecutar el instalador,
 # así que el menú instalado lleva la definición expandida.
 XRAY_COUNT_LIB=""
@@ -557,12 +557,12 @@ skip_menu_slip {
     print "        echo \"Dominio inválido o igual al Nameserver de SlowDNS.\""
     print "        pause_return; return"
     print "    fi"
-    print "    if /usr/local/bin/hextunnel-slipstream-compat \"$SlipstreamDomain\" \"$current_ns\"; then"
-    print "        echo \"$SlipstreamDomain\" > /etc/deekayvpn/slipstream_domain.txt"
-    print "        chmod 600 /etc/deekayvpn/slipstream_domain.txt"
+    print "    if /usr/local/bin/nexora-tunnel-slipstream-compat \"$SlipstreamDomain\" \"$current_ns\"; then"
+    print "        echo \"$SlipstreamDomain\" > /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt"
+    print "        chmod 600 /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt"
     print "        echo \"SlipStream instalado mediante el módulo mantenido.\""
     print "    else"
-    print "        echo \"No se pudo instalar SlipStream. Revisa hextunnel doctor.\""
+    print "        echo \"No se pudo instalar SlipStream. Revisa nexora-tunnel doctor.\""
     print "    fi"
     print "    pause_return"
     print "}"
@@ -625,12 +625,12 @@ for forbidden in \
   'chown syslog:adm /var/log/syslog; chmod 640 /var/log/syslog' \
   'chmod 644[^#]*zivpn\.key' \
   'http_access allow all' \
-  "_default_obfs='HexTunnel'" \
-  "_default_password='HexTunnel'" \
+  "_default_obfs='NexoraTunnel'" \
+  "_default_password='NexoraTunnel'" \
   'chmod 644 /etc/hysteria/users.txt' \
   'chmod 644 /etc/hysteria1/users.txt' \
   'chmod 644 /etc/zivpn/users.txt' \
-  '^[[:space:]]*validar_key_hextunnel[[:space:]]*$' \
+  '^[[:space:]]*validar_key_nexora_tunnel[[:space:]]*$' \
   'purge remove .* ufw firewalld' \
   'apt-get purge' \
   '>&3'; do

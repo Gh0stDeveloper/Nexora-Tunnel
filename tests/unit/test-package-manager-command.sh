@@ -3,9 +3,9 @@ set -Eeuo pipefail
 umask 077
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-HELPER="$ROOT/bin/hextunnel-package-manager"
-LOCKED_COMPONENT="$ROOT/bin/hextunnel-install-locked-component"
-WORK="$(mktemp -d /tmp/hextunnel-package-command-test.XXXXXX)"
+HELPER="$ROOT/bin/nexora-tunnel-package-manager"
+LOCKED_COMPONENT="$ROOT/bin/nexora-tunnel-install-locked-component"
+WORK="$(mktemp -d /tmp/nexora-tunnel-package-command-test.XXXXXX)"
 FAKEBIN="$WORK/bin"
 TEST_TMP="$WORK/tmp"
 APT_LOG="$WORK/apt.log"
@@ -95,13 +95,13 @@ chmod 700 "$FAKEBIN"/*
 
 common_env=(
   PATH="$FAKEBIN:$PATH"
-  HEXTUNNEL_PACKAGE_ROOT="$ROOT"
-  HEXTUNNEL_TMP_DIR="$TEST_TMP"
-  HEXTUNNEL_APT_LOCK_FILES="$LOCK_FILE"
-  HEXTUNNEL_APT_LOCK_TIMEOUT=20
-  HEXTUNNEL_APT_LOCK_POLL_INTERVAL=1
-  HEXTUNNEL_APT_LOCK_HEARTBEAT=1
-  HEXTUNNEL_DPKG_RETRY_ATTEMPTS=3
+  NEXORA_TUNNEL_PACKAGE_ROOT="$ROOT"
+  NEXORA_TUNNEL_TMP_DIR="$TEST_TMP"
+  NEXORA_TUNNEL_APT_LOCK_FILES="$LOCK_FILE"
+  NEXORA_TUNNEL_APT_LOCK_TIMEOUT=20
+  NEXORA_TUNNEL_APT_LOCK_POLL_INTERVAL=1
+  NEXORA_TUNNEL_APT_LOCK_HEARTBEAT=1
+  NEXORA_TUNNEL_DPKG_RETRY_ATTEMPTS=3
   MOCK_LOCK_FILE="$LOCK_FILE"
   MOCK_BUSY_COUNT="$BUSY_COUNT"
   MOCK_DPKG_FAIL_COUNT="$DPKG_FAIL_COUNT"

@@ -25,10 +25,10 @@ touch "$OCSERV_USER_DB" 2>/dev/null || true
 
 # --- B. Límites por protocolo (ANCLA: tras la línea
 #     zivpn_limit_del() { proto_limit_del "$ZIVPN_LIMIT_TSV" "$1"; }) ---
-WG_LIMIT_TSV="/etc/hextunnel/wireguard-limits.tsv"
-OVPN_LIMIT_TSV="/etc/hextunnel/openvpn-limits.tsv"
-IKEV2_LIMIT_TSV="/etc/hextunnel/ikev2-limits.tsv"
-OCSERV_LIMIT_TSV="/etc/hextunnel/openconnect-limits.tsv"
+WG_LIMIT_TSV="/etc/nexora-tunnel/wireguard-limits.tsv"
+OVPN_LIMIT_TSV="/etc/nexora-tunnel/openvpn-limits.tsv"
+IKEV2_LIMIT_TSV="/etc/nexora-tunnel/ikev2-limits.tsv"
+OCSERV_LIMIT_TSV="/etc/nexora-tunnel/openconnect-limits.tsv"
 wireguard_limit_get() { proto_limit_get "$WG_LIMIT_TSV" "$1"; }
 wireguard_limit_set() { proto_limit_set "$WG_LIMIT_TSV" "$1" "$2"; }
 wireguard_limit_del() { proto_limit_del "$WG_LIMIT_TSV" "$1"; }
@@ -69,8 +69,8 @@ add_wireguard() {
   _last=$(awk '{split($2,a,"."); if (a[4]+0 > m) m=a[4]+0} END {print m+0}' "$WG_USER_DB" 2>/dev/null || echo 0)
   _ip="10.8.0.$((_last + 2))"
   if (( _last + 2 > 254 )); then echo -e "${RED}Error: pool de WireGuard agotado (10.8.0.0/24).${NC}"; pause_return; return; fi
-  hextunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _priv=$(wg genkey) || { echo -e "${RED}Error: no se pudo generar la clave del peer.${NC}"; pause_return; return; }
@@ -116,8 +116,8 @@ del_wireguard() {
   total=$(wc -l < "$WG_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$WG_USER_DB")
-  hextunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$WG_USER_DB" "$del_id"; then
@@ -145,8 +145,8 @@ extend_wireguard() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$WG_USER_DB" "$ext_id" "$new_exp"; then
@@ -206,8 +206,8 @@ add_openvpn() {
   _limit="$PROMPT_CONN_LIMIT"
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
   [[ -x /usr/local/bin/ovpn-make-client ]] || { echo -e "${RED}Error: OpenVPN no está instalado (falta ovpn-make-client).${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if /usr/local/bin/ovpn-make-client "$new_user" 2>/dev/null; then
@@ -235,8 +235,8 @@ del_openvpn() {
   total=$(wc -l < "$OVPN_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$OVPN_USER_DB")
-  hextunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$OVPN_USER_DB" "$del_id"; then
@@ -263,8 +263,8 @@ extend_openvpn() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$OVPN_USER_DB" "$ext_id" "$new_exp"; then
@@ -332,8 +332,8 @@ add_ikev2() {
   if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
   _limit="$PROMPT_CONN_LIMIT"
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$IKEV2_USER_DB" "$new_user $new_pass $exp_date"; then
@@ -357,8 +357,8 @@ del_ikev2() {
   total=$(wc -l < "$IKEV2_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$IKEV2_USER_DB")
-  hextunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$IKEV2_USER_DB" "$del_id"; then
@@ -385,8 +385,8 @@ extend_ikev2() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$IKEV2_USER_DB" "$ext_id" "$new_exp"; then
@@ -448,8 +448,8 @@ add_openconnect() {
   if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
   _limit="$PROMPT_CONN_LIMIT"
   exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$OCSERV_USER_DB" "$new_user $new_pass $exp_date"; then
@@ -473,8 +473,8 @@ del_openconnect() {
   total=$(wc -l < "$OCSERV_USER_DB")
   (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$OCSERV_USER_DB")
-  hextunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$OCSERV_USER_DB" "$del_id"; then
@@ -501,8 +501,8 @@ extend_openconnect() {
   base="$(date +%Y-%m-%d)"
   if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
   new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
-  hextunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
-  trap 'hextunnel_lock_release' RETURN
+  nexora_tunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
+  trap 'nexora_tunnel_lock_release' RETURN
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$OCSERV_USER_DB" "$ext_id" "$new_exp"; then
@@ -594,4 +594,4 @@ show_openconnect() {
 # --- G. Respaldos (ANCLA: en backup_snapshot_quiet, la línea
 #     for d in /etc/ssh /etc/stunnel ... /etc/xray; do) ---
 # Añadir a la lista de directorios: /etc/wireguard /etc/openvpn
-# /etc/ipsec.d /etc/ocserv /etc/hextunnel
+# /etc/ipsec.d /etc/ocserv /etc/nexora-tunnel

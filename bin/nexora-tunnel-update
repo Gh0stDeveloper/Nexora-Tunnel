@@ -1,32 +1,32 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
+ROOT="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}"
 [[ -f "$ROOT/lib/common.sh" ]] || ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 for file in common logging backup rollback systemd firewall secrets validation modules versions update update-run migrate; do
   # shellcheck disable=SC1090
   source "$ROOT/lib/$file.sh"
 done
-HEXTUNNEL_DRY_RUN="${HEXTUNNEL_DRY_RUN:-0}"
+NEXORA_TUNNEL_DRY_RUN="${NEXORA_TUNNEL_DRY_RUN:-0}"
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
-HEXTUNNEL_ARCH="$(normalize_architecture)"
-export HEXTUNNEL_ARCH
+NEXORA_TUNNEL_ARCH="$(normalize_architecture)"
+export NEXORA_TUNNEL_ARCH
 # Ruta de este comando: el orquestador la usa para desacoplarse
 # (setsid + re-invocación) y para re-ejecutarse tras actualizar el framework.
 # Se respeta un valor previo (tests) y si no se calcula desde $0.
-HEXTUNNEL_UPDATE_SELF="${HEXTUNNEL_UPDATE_SELF:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/$(basename -- "${BASH_SOURCE[0]}")}"
-export HEXTUNNEL_UPDATE_SELF
+NEXORA_TUNNEL_UPDATE_SELF="${NEXORA_TUNNEL_UPDATE_SELF:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/$(basename -- "${BASH_SOURCE[0]}")}"
+export NEXORA_TUNNEL_UPDATE_SELF
 
 usage() {
   cat <<'EOF'
-hextunnel-update check [--channel stable|testing] [--json]
-hextunnel-update apply <framework|legacy-runtime|xray|hysteria2|zivpn|ssh|hysteria|slowdns|slipstream|udp-custom|webmin|installer> [--channel stable|testing] [--dry-run]
-hextunnel-update apply [--all|--only <componente,componente...>] [--channel stable|testing] [--dry-run] [--detach] [--foreground] [--continue-on-error]
-hextunnel-update status [--run <id>]
-hextunnel-update rollback [--component <componente> | --run <id>] [--force]
-hextunnel-update migrate [--dry-run] [--report <ruta>]
+nexora-tunnel-update check [--channel stable|testing] [--json]
+nexora-tunnel-update apply <framework|legacy-runtime|xray|hysteria2|zivpn|ssh|hysteria|slowdns|slipstream|udp-custom|webmin|installer> [--channel stable|testing] [--dry-run]
+nexora-tunnel-update apply [--all|--only <componente,componente...>] [--channel stable|testing] [--dry-run] [--detach] [--foreground] [--continue-on-error]
+nexora-tunnel-update status [--run <id>]
+nexora-tunnel-update rollback [--component <componente> | --run <id>] [--force]
+nexora-tunnel-update migrate [--dry-run] [--report <ruta>]
 EOF
 }
 
@@ -46,16 +46,16 @@ case "$command" in
     check_json=0
     while (($# > 0)); do
       case "$1" in
-        --channel) shift; HEXTUNNEL_UPDATE_CHANNEL="${1:-}" ;;
-        --channel=*) HEXTUNNEL_UPDATE_CHANNEL="${1#*=}" ;;
+        --channel) shift; NEXORA_TUNNEL_UPDATE_CHANNEL="${1:-}" ;;
+        --channel=*) NEXORA_TUNNEL_UPDATE_CHANNEL="${1#*=}" ;;
         --json) check_json=1 ;;
-        --dry-run) HEXTUNNEL_DRY_RUN=1 ;;
+        --dry-run) NEXORA_TUNNEL_DRY_RUN=1 ;;
         *) die "Opción desconocida: $1" ;;
       esac
       shift
     done
-    export HEXTUNNEL_UPDATE_CHANNEL HEXTUNNEL_DRY_RUN
-    work="$(mktemp -d /tmp/hextunnel-update.XXXXXX)"
+    export NEXORA_TUNNEL_UPDATE_CHANNEL NEXORA_TUNNEL_DRY_RUN
+    work="$(mktemp -d /tmp/nexora-tunnel-update.XXXXXX)"
     trap 'rm -rf "$work"' EXIT
     update_fetch_verified_manifest "$work"
     if ((check_json == 1)); then
@@ -75,14 +75,14 @@ case "$command" in
       shift
       while (($# > 0)); do
         case "$1" in
-          --channel) shift; HEXTUNNEL_UPDATE_CHANNEL="${1:-}" ;;
-          --channel=*) HEXTUNNEL_UPDATE_CHANNEL="${1#*=}" ;;
-          --dry-run) HEXTUNNEL_DRY_RUN=1 ;;
+          --channel) shift; NEXORA_TUNNEL_UPDATE_CHANNEL="${1:-}" ;;
+          --channel=*) NEXORA_TUNNEL_UPDATE_CHANNEL="${1#*=}" ;;
+          --dry-run) NEXORA_TUNNEL_DRY_RUN=1 ;;
           *) die "Opción desconocida: $1" ;;
         esac
         shift
       done
-      export HEXTUNNEL_UPDATE_CHANNEL HEXTUNNEL_DRY_RUN
+      export NEXORA_TUNNEL_UPDATE_CHANNEL NEXORA_TUNNEL_DRY_RUN
       update_component "$component"
     fi
     ;;

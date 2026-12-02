@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 
-HEXTUNNEL_REQUIRE_LICENSE="${HEXTUNNEL_REQUIRE_LICENSE:-0}"
-HEXTUNNEL_LICENSE_ENDPOINT="${HEXTUNNEL_LICENSE_ENDPOINT:-}"
-HEXTUNNEL_LICENSE_PUBLIC_KEY="${HEXTUNNEL_LICENSE_PUBLIC_KEY:-/etc/hextunnel/license-public.pem}"
-HEXTUNNEL_LICENSE_FILE="${HEXTUNNEL_LICENSE_FILE:-/etc/hextunnel/license.key}"
+NEXORA_TUNNEL_REQUIRE_LICENSE="${NEXORA_TUNNEL_REQUIRE_LICENSE:-0}"
+NEXORA_TUNNEL_LICENSE_ENDPOINT="${NEXORA_TUNNEL_LICENSE_ENDPOINT:-}"
+NEXORA_TUNNEL_LICENSE_PUBLIC_KEY="${NEXORA_TUNNEL_LICENSE_PUBLIC_KEY:-/etc/nexora-tunnel/license-public.pem}"
+NEXORA_TUNNEL_LICENSE_FILE="${NEXORA_TUNNEL_LICENSE_FILE:-/etc/nexora-tunnel/license.key}"
 
 license_read_key() {
-  local key="${HEXTUNNEL_LICENSE_KEY:-}"
-  if [[ -z "$key" && -f "$HEXTUNNEL_LICENSE_FILE" ]]; then
-    validate_private_env_file "$HEXTUNNEL_LICENSE_FILE"
-    IFS= read -r key < "$HEXTUNNEL_LICENSE_FILE"
+  local key="${NEXORA_TUNNEL_LICENSE_KEY:-}"
+  if [[ -z "$key" && -f "$NEXORA_TUNNEL_LICENSE_FILE" ]]; then
+    validate_private_env_file "$NEXORA_TUNNEL_LICENSE_FILE"
+    IFS= read -r key < "$NEXORA_TUNNEL_LICENSE_FILE"
   fi
   [[ -n "$key" ]] || return 1
   printf '%s' "$key"
@@ -22,10 +22,10 @@ license_canonical_payload() {
 
 license_validate_remote() {
   local key endpoint public_key nonce timestamp public_ip request response status expires_at response_nonce subject signature work
-  key="$(license_read_key)" || die "La licencia es obligatoria y no se encontró HEXTUNNEL_LICENSE_KEY ni $HEXTUNNEL_LICENSE_FILE."
-  endpoint="$HEXTUNNEL_LICENSE_ENDPOINT"
-  public_key="$HEXTUNNEL_LICENSE_PUBLIC_KEY"
-  [[ "$endpoint" == https://* ]] || die "HEXTUNNEL_LICENSE_ENDPOINT debe usar HTTPS."
+  key="$(license_read_key)" || die "La licencia es obligatoria y no se encontró NEXORA_TUNNEL_LICENSE_KEY ni $NEXORA_TUNNEL_LICENSE_FILE."
+  endpoint="$NEXORA_TUNNEL_LICENSE_ENDPOINT"
+  public_key="$NEXORA_TUNNEL_LICENSE_PUBLIC_KEY"
+  [[ "$endpoint" == https://* ]] || die "NEXORA_TUNNEL_LICENSE_ENDPOINT debe usar HTTPS."
   [[ -s "$public_key" ]] || die "Falta la clave pública de licencia: $public_key"
   nonce="$(openssl rand -hex 24)"
   timestamp="$(date -u +%s)"
@@ -47,7 +47,7 @@ license_validate_remote() {
   [[ "$status" == valid && -n "$expires_at" && -n "$signature" ]] || die "La licencia no es válida."
   date -d "$expires_at" +%s >/dev/null 2>&1 || die "La expiración de licencia es inválida."
   (( $(date -d "$expires_at" +%s) > $(date -u +%s) )) || die "La licencia está expirada."
-  work="$(mktemp -d /tmp/hextunnel-license.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-license.XXXXXX)"
   trap 'rm -rf "${work:-}"' RETURN
   license_canonical_payload "$status" "$expires_at" "$response_nonce" "$subject" > "$work/payload"
   printf '%s' "$signature" | base64 -d > "$work/signature" 2>/dev/null || die "La firma de licencia no usa Base64 válido."
@@ -57,7 +57,7 @@ license_validate_remote() {
 }
 
 license_validate_if_required() {
-  [[ "$HEXTUNNEL_REQUIRE_LICENSE" == 1 ]] || {
+  [[ "$NEXORA_TUNNEL_REQUIRE_LICENSE" == 1 ]] || {
     log_debug "Validación de licencia segura desactivada."
     return 0
   }

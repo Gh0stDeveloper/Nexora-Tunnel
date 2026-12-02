@@ -8,32 +8,32 @@ set -Eeuo pipefail
 #
 # Todo se simula con directorios temporales y binarios falsos. No toca el
 # sistema vivo: sin useradd/userdel, sin systemctl real, sin reinicios, sin
-# /etc/hextunnel ni /etc/xray reales (todas las rutas van por variables
-# HEXTUNNEL_*). Los comandos peligrosos se sustituyen por stubs.
+# /etc/nexora-tunnel ni /etc/xray reales (todas las rutas van por variables
+# NEXORA_TUNNEL_*). Los comandos peligrosos se sustituyen por stubs.
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-WORK="$(mktemp -d /tmp/hextunnel-modern-limits.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-modern-limits.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 
-export HEXTUNNEL_DRY_RUN=0
-export HEXTUNNEL_LIMITS_DIR="$WORK/limits"
-export HEXTUNNEL_ACCOUNTS_DB="$WORK/accounts.tsv"
-export HEXTUNNEL_CREDENTIALS_DIR="$WORK/credentials"
-export HEXTUNNEL_PANEL_SSH_REGISTRY="$WORK/ssh_accounts.txt"
-export HEXTUNNEL_ACCOUNT_CONFIG_LOCK_DIR="$WORK/lock"
-export HEXTUNNEL_XRAY_CONFIG="$WORK/xray/config.json"
-export HEXTUNNEL_XRAY_ACCESS_LOG="$WORK/xray/access.log"
-export HEXTUNNEL_XRAY_LIMITS="$WORK/limits/xray-limits.tsv"
-export HEXTUNNEL_XRAY_OVER_LIMIT="$WORK/xray-over-limit.tsv"
-export HEXTUNNEL_HYSTERIA2_LIMITS="$WORK/limits/hysteria2-limits.tsv"
-export HEXTUNNEL_HYSTERIA2_OVER_LIMIT="$WORK/hysteria2-over-limit.tsv"
-export HEXTUNNEL_HYSTERIA1_USERS="$WORK/hysteria1/users.txt"
-export HEXTUNNEL_HYSTERIA1_CONFIG="$WORK/hysteria1/config.json"
-export HEXTUNNEL_HYSTERIA2_USERS="$WORK/hysteria2/users.txt"
-export HEXTUNNEL_ZIVPN_USERS="$WORK/zivpn/users.txt"
-export HEXTUNNEL_ZIVPN_CONFIG="$WORK/zivpn/config.json"
-export HEXTUNNEL_SECRETS_FILE="$WORK/secrets.env"
-export HEXTUNNEL_HYSTERIA2_TRAFFIC_API="http://127.0.0.1:10294"
-unset HEXTUNNEL_LOG_FILE HEXTUNNEL_TRANSACTION_DIR
+export NEXORA_TUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_LIMITS_DIR="$WORK/limits"
+export NEXORA_TUNNEL_ACCOUNTS_DB="$WORK/accounts.tsv"
+export NEXORA_TUNNEL_CREDENTIALS_DIR="$WORK/credentials"
+export NEXORA_TUNNEL_PANEL_SSH_REGISTRY="$WORK/ssh_accounts.txt"
+export NEXORA_TUNNEL_ACCOUNT_CONFIG_LOCK_DIR="$WORK/lock"
+export NEXORA_TUNNEL_XRAY_CONFIG="$WORK/xray/config.json"
+export NEXORA_TUNNEL_XRAY_ACCESS_LOG="$WORK/xray/access.log"
+export NEXORA_TUNNEL_XRAY_LIMITS="$WORK/limits/xray-limits.tsv"
+export NEXORA_TUNNEL_XRAY_OVER_LIMIT="$WORK/xray-over-limit.tsv"
+export NEXORA_TUNNEL_HYSTERIA2_LIMITS="$WORK/limits/hysteria2-limits.tsv"
+export NEXORA_TUNNEL_HYSTERIA2_OVER_LIMIT="$WORK/hysteria2-over-limit.tsv"
+export NEXORA_TUNNEL_HYSTERIA1_USERS="$WORK/hysteria1/users.txt"
+export NEXORA_TUNNEL_HYSTERIA1_CONFIG="$WORK/hysteria1/config.json"
+export NEXORA_TUNNEL_HYSTERIA2_USERS="$WORK/hysteria2/users.txt"
+export NEXORA_TUNNEL_ZIVPN_USERS="$WORK/zivpn/users.txt"
+export NEXORA_TUNNEL_ZIVPN_CONFIG="$WORK/zivpn/config.json"
+export NEXORA_TUNNEL_SECRETS_FILE="$WORK/secrets.env"
+export NEXORA_TUNNEL_HYSTERIA2_TRAFFIC_API="http://127.0.0.1:10294"
+unset NEXORA_TUNNEL_LOG_FILE NEXORA_TUNNEL_TRANSACTION_DIR
 mkdir -p "$WORK/limits" "$WORK/lock" "$WORK/xray" "$WORK/hysteria1" \
   "$WORK/hysteria2" "$WORK/zivpn" "$WORK/bin" "$WORK/captured"
 
@@ -69,10 +69,10 @@ fi
 exit 0
 EOF
 chmod 755 "$WORK/bin/xray" "$WORK/bin/sing-box"
-export HEXTUNNEL_XRAY_BIN="$WORK/bin/xray"
-export HEXTUNNEL_SINGBOX_BIN="$WORK/bin/sing-box"
+export NEXORA_TUNNEL_XRAY_BIN="$WORK/bin/xray"
+export NEXORA_TUNNEL_SINGBOX_BIN="$WORK/bin/sing-box"
 
-# --- Librerías reales (en este orden, como hextunnel-account) ---
+# --- Librerías reales (en este orden, como nexora-tunnel-account) ---
 # shellcheck disable=SC1091
 source "$ROOT/lib/common.sh"
 # shellcheck disable=SC1091
@@ -188,8 +188,8 @@ ok "DBs de 3 campos atómicas (upsert/remove/set-expiry + .backup)"
 SECRET_UUID="550e8400-e29b-41d4-a716-446655440000"
 SECRET_HEX="0123456789abcdef0123456789abcdef"
 SHA256="fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
-export HEXTUNNEL_TELEGRAM_BOT_TOKEN="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
-export HEXTUNNEL_ACCOUNT_SECRET="ClaveSecreta99"
+export NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
+export NEXORA_TUNNEL_ACCOUNT_SECRET="ClaveSecreta99"
 MASKED="$(log_mask_secrets "id $SECRET_UUID vless://$SECRET_UUID@1.2.3.4:443 password=Secreto99 token=tok-abc123 hex $SECRET_HEX sha256 $SHA256 bot 123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11 clave ClaveSecreta99")"
 for secret in "$SECRET_UUID" "$SECRET_HEX" "Secreto99" "tok-abc123" \
   "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11" "ClaveSecreta99"; do
@@ -198,8 +198,8 @@ done
 [[ "$MASKED" == *"$SHA256"* ]] || fail "INF-L9: el SHA-256 (checksum, no secreto) no debería enmascararse"
 [[ "$MASKED" == *'****'* ]] || fail "INF-L9: no se enmascaró nada"
 # Y el camino real: log_info escribe ya enmascarado.
-export HEXTUNNEL_LOG_FILE="$WORK/test.log"
-export HEXTUNNEL_VERBOSE=1
+export NEXORA_TUNNEL_LOG_FILE="$WORK/test.log"
+export NEXORA_TUNNEL_VERBOSE=1
 log_info "arranque con uuid $SECRET_UUID y hex $SECRET_HEX" 2> "$WORK/log-out.txt"
 expect_file_not_contains "$WORK/test.log" "$SECRET_UUID" "log_info escribió el UUID en claro en el archivo"
 expect_file_not_contains "$WORK/log-out.txt" "$SECRET_UUID" "log_info mostró el UUID en claro en pantalla"
@@ -216,7 +216,7 @@ if grep -rn -E 'read -[^ ]*s|read -s|stty -echo|stty .*echo' \
   "$ROOT/modules/xray.sh" "$ROOT/modules/hysteria.sh" "$ROOT/modules/hysteria2.sh" \
   "$ROOT/modules/zivpn.sh" "$ROOT/modules/ssh.sh" "$ROOT/modules/slipstream.sh" \
   "$ROOT/modules/slowdns.sh" "$ROOT/modules/udp-custom.sh" \
-  "$ROOT/bin/hextunnel-arm64-menu" "$ROOT/bin/hextunnel-account" 2>/dev/null; then
+  "$ROOT/bin/nexora-tunnel-arm64-menu" "$ROOT/bin/nexora-tunnel-account" 2>/dev/null; then
   fail "hay una lectura silenciosa de contraseña (read -s / stty -echo) en el framework moderno"
 fi
 ok "sin lecturas silenciosas de contraseña (read -s / stty -echo) en el framework moderno"
@@ -226,9 +226,9 @@ ok "sin lecturas silenciosas de contraseña (read -s / stty -echo) en el framewo
 #    2026-12-01): se teclea viendo lo que se escribe, dos veces.
 #    Se simula con un pty (script): la entrada tecleada hace eco.
 # =====================================================================
-# La sección 4 dejó HEXTUNNEL_ACCOUNT_SECRET en el entorno: sin unset, la
+# La sección 4 dejó NEXORA_TUNNEL_ACCOUNT_SECRET en el entorno: sin unset, la
 # función tomaría ese camino (no interactivo) y no leería del tty.
-unset HEXTUNNEL_ACCOUNT_SECRET
+unset NEXORA_TUNNEL_ACCOUNT_SECRET
 # Función auxiliar exportada para el pty: lee la contraseña y deja el
 # resultado en $WORK/pty-out.txt, los prompts y el eco en el typescript.
 cat > "$WORK/pty-read.sh" <<EOF
@@ -340,7 +340,7 @@ account_store_credential() { return 0; }
 account_db_upsert() { return 0; }
 account_runtime_add() { return 0; }
 account_ensure_ssh_ingress() { return 0; }
-export HEXTUNNEL_ACCOUNT_SECRET="ClaveDePrueba1"
+export NEXORA_TUNNEL_ACCOUNT_SECRET="ClaveDePrueba1"
 account_create hysteria2 frank 2030-01-01 > "$WORK/create-out.txt" 2>&1
 [[ "$(account_limits_get hysteria2 frank)" == 1 ]] || fail "create no añadió la fila de límite (predet. 1)"
 account_create vless grace 2030-01-01 3 > "$WORK/create-out2.txt" 2>&1
@@ -365,7 +365,7 @@ OLD="$(date -d '2 hours ago' '+%Y-%m-%dT%H:%M:%S').000Z"
   printf '%s 10.0.0.4:4444 accepted tcp:example.com:443 [carol]\n' "$RECENT"
 } > "$WORK/xray/access.log"
 printf 'alice\t2\t1\t2026-12-01T00:00:00+00:00\n' > "$WORK/xray-over-limit.tsv"
-printf 'HEXTUNNEL_HYSTERIA2_TRAFFIC_SECRET=traffic-secret-1234567890abcdef\n' > "$WORK/secrets.env"
+printf 'NEXORA_TUNNEL_HYSTERIA2_TRAFFIC_SECRET=traffic-secret-1234567890abcdef\n' > "$WORK/secrets.env"
 curl() { printf '{"dave": 3}'; }
 export -f curl
 MONITOR_OUT="$WORK/monitor-out.txt"
@@ -384,19 +384,19 @@ ok "monitor moderno (SSH/Xray 15 min/Hysteria2 API + notas honestas)"
 # 11. Detectores (jobs de cron): Xray y Hysteria2 escriben SOBRE LÍMITE
 # =====================================================================
 xray_install_limit_checker
-[[ -f "$WORK/captured/usr/local/sbin/hextunnel-xray-limit" ]] || fail "xray_install_limit_checker no escribió el script"
-bash "$WORK/captured/usr/local/sbin/hextunnel-xray-limit"
+[[ -f "$WORK/captured/usr/local/sbin/nexora-tunnel-xray-limit" ]] || fail "xray_install_limit_checker no escribió el script"
+bash "$WORK/captured/usr/local/sbin/nexora-tunnel-xray-limit"
 expect_file_contains "$WORK/xray-over-limit.tsv" "alice" "detector Xray no marcó a alice (2 > 1)"
 expect_file_not_contains "$WORK/xray-over-limit.tsv" "carol" "detector Xray marcó a carol (1 <= 5)"
 # Sin log de acceso: el detector limpia las marcas (sin fuente, sin marcas).
 rm -f "$WORK/xray/access.log"
-bash "$WORK/captured/usr/local/sbin/hextunnel-xray-limit"
+bash "$WORK/captured/usr/local/sbin/nexora-tunnel-xray-limit"
 [[ ! -f "$WORK/xray-over-limit.tsv" ]] || fail "detector Xray dejó marcas sin log de acceso"
 ok "detector Xray (log 15 min -> sobre-límite; sin log limpia marcas)"
 
 hysteria2_install_limit_checker
-[[ -f "$WORK/captured/usr/local/sbin/hextunnel-hysteria2-limit" ]] || fail "hysteria2_install_limit_checker no escribió el script"
-bash "$WORK/captured/usr/local/sbin/hextunnel-hysteria2-limit"
+[[ -f "$WORK/captured/usr/local/sbin/nexora-tunnel-hysteria2-limit" ]] || fail "hysteria2_install_limit_checker no escribió el script"
+bash "$WORK/captured/usr/local/sbin/nexora-tunnel-hysteria2-limit"
 expect_file_contains "$WORK/hysteria2-over-limit.tsv" "dave" "detector Hysteria2 no marcó a dave (3 > 1)"
 ok "detector Hysteria2 (/online -> sobre-límite)"
 

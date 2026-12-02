@@ -51,7 +51,7 @@ OUTPUT="${1:-$LEGACY_DIR/install-all.sh}"
 
 [[ -r "$MANIFEST" ]] || { echo "ERROR: no se puede leer el manifiesto legacy: $MANIFEST" >&2; exit 1; }
 
-WORK="$(mktemp -d /tmp/hextunnel-build-legacy.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-build-legacy.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 ASSEMBLED="$WORK/install-all.sh"
 : > "$ASSEMBLED"
@@ -100,7 +100,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   # Fase 2: las entradas bajo menu/ son archivos de runtime (el menú
   # como archivo real). Se verifican contra su hash como el resto, pero
   # NO se concatenan en install-all.sh: el instalador las copia en la
-  # caja (cp $HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh).
+  # caja (cp $NEXORA_TUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh).
   # Fase 4: igual para las entradas bajo lib/ (definiciones compartidas):
   # se verifican, no se concatenan; el paso de expansión tras el bucle
   # inyecta su contenido donde corresponde.

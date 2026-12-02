@@ -1,4 +1,4 @@
-validar_key_hextunnel() {
+validar_key_nexora_tunnel() {
     local keyuser prefijo resto keyraw ip_port valuekey miip resp tmpfile
     local intentos=0 max_intentos=5
     miip="$(wget -qO- --timeout=5 https://ipv4.icanhazip.com)"
@@ -66,6 +66,6 @@ validar_key_hextunnel() {
     done
 }
 
-validar_key_hextunnel
+validar_key_nexora_tunnel
 clear
 

@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-[[ -n "${HEXTUNNEL_COMMON_LOADED:-}" ]] && return 0
-HEXTUNNEL_COMMON_LOADED=1
+[[ -n "${NEXORA_TUNNEL_COMMON_LOADED:-}" ]] && return 0
+NEXORA_TUNNEL_COMMON_LOADED=1
 
-HEXTUNNEL_ROOT="${HEXTUNNEL_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
-HEXTUNNEL_ETC="${HEXTUNNEL_ETC:-/etc/hextunnel}"
-HEXTUNNEL_STATE="${HEXTUNNEL_STATE:-/var/lib/hextunnel}"
-HEXTUNNEL_LOG_DIR="${HEXTUNNEL_LOG_DIR:-/var/log/hextunnel}"
-HEXTUNNEL_INSTALL_DIR="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
-HEXTUNNEL_CONFIG_FILE="${HEXTUNNEL_CONFIG_FILE:-$HEXTUNNEL_ETC/hextunnel.env}"
-HEXTUNNEL_COMPONENT_LOCK_FILE="${HEXTUNNEL_COMPONENT_LOCK_FILE:-$HEXTUNNEL_ROOT/config/component-lock.env}"
-HEXTUNNEL_OPERATION_LOCK_FILE="${HEXTUNNEL_OPERATION_LOCK_FILE:-/run/lock/hextunnel-operation.lock}"
-HEXTUNNEL_VERSION_FILE="${HEXTUNNEL_VERSION_FILE:-$HEXTUNNEL_ROOT/VERSION}"
-if [[ -s "$HEXTUNNEL_VERSION_FILE" ]]; then
-  HEXTUNNEL_VERSION="${HEXTUNNEL_VERSION:-$(tr -d '\r\n' < "$HEXTUNNEL_VERSION_FILE")}"
+NEXORA_TUNNEL_ROOT="${NEXORA_TUNNEL_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
+NEXORA_TUNNEL_ETC="${NEXORA_TUNNEL_ETC:-/etc/nexora-tunnel}"
+NEXORA_TUNNEL_STATE="${NEXORA_TUNNEL_STATE:-/var/lib/nexora-tunnel}"
+NEXORA_TUNNEL_LOG_DIR="${NEXORA_TUNNEL_LOG_DIR:-/var/log/nexora-tunnel}"
+NEXORA_TUNNEL_INSTALL_DIR="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}"
+NEXORA_TUNNEL_CONFIG_FILE="${NEXORA_TUNNEL_CONFIG_FILE:-$NEXORA_TUNNEL_ETC/nexora-tunnel.env}"
+NEXORA_TUNNEL_COMPONENT_LOCK_FILE="${NEXORA_TUNNEL_COMPONENT_LOCK_FILE:-$NEXORA_TUNNEL_ROOT/config/component-lock.env}"
+NEXORA_TUNNEL_OPERATION_LOCK_FILE="${NEXORA_TUNNEL_OPERATION_LOCK_FILE:-/run/lock/nexora-tunnel-operation.lock}"
+NEXORA_TUNNEL_VERSION_FILE="${NEXORA_TUNNEL_VERSION_FILE:-$NEXORA_TUNNEL_ROOT/VERSION}"
+if [[ -s "$NEXORA_TUNNEL_VERSION_FILE" ]]; then
+  NEXORA_TUNNEL_VERSION="${NEXORA_TUNNEL_VERSION:-$(tr -d '\r\n' < "$NEXORA_TUNNEL_VERSION_FILE")}"
 else
-  HEXTUNNEL_VERSION="${HEXTUNNEL_VERSION:-development}"
+  NEXORA_TUNNEL_VERSION="${NEXORA_TUNNEL_VERSION:-development}"
 fi
-case "$HEXTUNNEL_VERSION" in
-  *-rc.*|*-beta.*|*-alpha.*) HEXTUNNEL_RELEASE_CHANNEL="candidate" ;;
-  development) HEXTUNNEL_RELEASE_CHANNEL="development" ;;
-  *) HEXTUNNEL_RELEASE_CHANNEL="stable" ;;
+case "$NEXORA_TUNNEL_VERSION" in
+  *-rc.*|*-beta.*|*-alpha.*) NEXORA_TUNNEL_RELEASE_CHANNEL="candidate" ;;
+  development) NEXORA_TUNNEL_RELEASE_CHANNEL="development" ;;
+  *) NEXORA_TUNNEL_RELEASE_CHANNEL="stable" ;;
 esac
-export HEXTUNNEL_VERSION HEXTUNNEL_RELEASE_CHANNEL HEXTUNNEL_OPERATION_LOCK_FILE
+export NEXORA_TUNNEL_VERSION NEXORA_TUNNEL_RELEASE_CHANNEL NEXORA_TUNNEL_OPERATION_LOCK_FILE
 
 command_exists() {
   command -v "$1" >/dev/null 2>&1
@@ -43,7 +43,7 @@ require_root() {
 
 ensure_dir() {
   local mode="$1" path="$2"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && { log_dry "install -d -m $mode $path"; return 0; }
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && { log_dry "install -d -m $mode $path"; return 0; }
   install -d -m "$mode" "$path"
 }
 
@@ -58,14 +58,14 @@ package_manager_busy() {
 }
 
 package_manager_wait() {
-  local timeout="${HEXTUNNEL_APT_LOCK_TIMEOUT:-1200}"
-  local interval="${HEXTUNNEL_APT_LOCK_POLL_INTERVAL:-5}"
+  local timeout="${NEXORA_TUNNEL_APT_LOCK_TIMEOUT:-1200}"
+  local interval="${NEXORA_TUNNEL_APT_LOCK_POLL_INTERVAL:-5}"
   local deadline announced=0
 
   [[ "$timeout" =~ ^[0-9]+$ && "$timeout" -ge 1 ]] \
-    || die "HEXTUNNEL_APT_LOCK_TIMEOUT debe ser un entero positivo."
+    || die "NEXORA_TUNNEL_APT_LOCK_TIMEOUT debe ser un entero positivo."
   [[ "$interval" =~ ^[0-9]+$ && "$interval" -ge 1 ]] \
-    || die "HEXTUNNEL_APT_LOCK_POLL_INTERVAL debe ser un entero positivo."
+    || die "NEXORA_TUNNEL_APT_LOCK_POLL_INTERVAL debe ser un entero positivo."
 
   deadline=$((SECONDS + timeout))
   while package_manager_busy; do
@@ -82,8 +82,8 @@ package_manager_wait() {
 }
 
 run_cmd() {
-  local command_name="${1:-}" apt_timeout="${HEXTUNNEL_APT_LOCK_TIMEOUT:-1200}"
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  local command_name="${1:-}" apt_timeout="${NEXORA_TUNNEL_APT_LOCK_TIMEOUT:-1200}"
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     log_dry "$(printf '%q ' "$@")"
     return 0
   fi
@@ -112,7 +112,7 @@ run_cmd() {
 write_file() {
   local path="$1" mode="${2:-600}" content tmp
   content="$(cat)"
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     log_dry "escribir $path modo $mode"
     return 0
   fi
@@ -150,24 +150,24 @@ load_runtime_config() {
   # Runtime services may run with ProtectSystem=full/strict. If the configuration
   # directory already exists, loading configuration must remain a read-only
   # operation and must not call install(1), chmod(2), or otherwise mutate /etc.
-  [[ -d "$HEXTUNNEL_ETC" ]] || ensure_dir 700 "$HEXTUNNEL_ETC"
-  if [[ -f "$HEXTUNNEL_COMPONENT_LOCK_FILE" ]]; then
-    validate_private_env_file "$HEXTUNNEL_COMPONENT_LOCK_FILE"
+  [[ -d "$NEXORA_TUNNEL_ETC" ]] || ensure_dir 700 "$NEXORA_TUNNEL_ETC"
+  if [[ -f "$NEXORA_TUNNEL_COMPONENT_LOCK_FILE" ]]; then
+    validate_private_env_file "$NEXORA_TUNNEL_COMPONENT_LOCK_FILE"
     # shellcheck disable=SC1090
-    source "$HEXTUNNEL_COMPONENT_LOCK_FILE"
-    [[ "${HEXTUNNEL_COMPONENT_LOCK_VERSION:-}" == 1 ]] || die "El lockfile de componentes es incompatible."
+    source "$NEXORA_TUNNEL_COMPONENT_LOCK_FILE"
+    [[ "${NEXORA_TUNNEL_COMPONENT_LOCK_VERSION:-}" == 1 ]] || die "El lockfile de componentes es incompatible."
   fi
-  if [[ -f "$HEXTUNNEL_CONFIG_FILE" ]]; then
-    validate_private_env_file "$HEXTUNNEL_CONFIG_FILE"
+  if [[ -f "$NEXORA_TUNNEL_CONFIG_FILE" ]]; then
+    validate_private_env_file "$NEXORA_TUNNEL_CONFIG_FILE"
     # shellcheck disable=SC1090
-    source "$HEXTUNNEL_CONFIG_FILE"
+    source "$NEXORA_TUNNEL_CONFIG_FILE"
   fi
 }
 
 ensure_system_user() {
   local username="$1" group_created=0 marker_dir marker
   id -u "$username" >/dev/null 2>&1 && return 0
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     log_dry "crear usuario de sistema $username"
     return 0
   fi
@@ -176,10 +176,10 @@ ensure_system_user() {
     group_created=1
   fi
   useradd --system --gid "$username" --home-dir /nonexistent --shell /usr/sbin/nologin "$username"
-  if [[ -n "${HEXTUNNEL_TRANSACTION_DIR:-}" ]]; then
-    printf 'USER|%s|%s\n' "$username" "$group_created" >> "$HEXTUNNEL_TRANSACTION_DIR/created-users.manifest"
+  if [[ -n "${NEXORA_TUNNEL_TRANSACTION_DIR:-}" ]]; then
+    printf 'USER|%s|%s\n' "$username" "$group_created" >> "$NEXORA_TUNNEL_TRANSACTION_DIR/created-users.manifest"
   fi
-  marker_dir="$HEXTUNNEL_STATE/system-users"
+  marker_dir="$NEXORA_TUNNEL_STATE/system-users"
   marker="$marker_dir/$username"
   ensure_dir 700 "$marker_dir"
   backup_path "$marker"
@@ -190,12 +190,12 @@ ensure_system_user() {
 remove_managed_system_user() {
   local username marker group_created=0
   username="$1"
-  marker="$HEXTUNNEL_STATE/system-users/$username"
+  marker="$NEXORA_TUNNEL_STATE/system-users/$username"
   [[ -f "$marker" ]] || return 0
   # shellcheck disable=SC1090
   source "$marker"
   backup_path "$marker"
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     log_dry "eliminar usuario administrado $username"
     return 0
   fi
@@ -206,8 +206,8 @@ remove_managed_system_user() {
 
 confirm_action() {
   local prompt="$1" answer
-  [[ "${HEXTUNNEL_FORCE:-0}" == 1 ]] && return 0
-  [[ "${HEXTUNNEL_NON_INTERACTIVE:-0}" == 1 ]] && return 1
+  [[ "${NEXORA_TUNNEL_FORCE:-0}" == 1 ]] && return 0
+  [[ "${NEXORA_TUNNEL_NON_INTERACTIVE:-0}" == 1 ]] && return 1
   read -r -p "$prompt [s/N]: " answer
   [[ "$answer" =~ ^[SsYy]$ ]]
 }

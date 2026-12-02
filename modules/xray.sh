@@ -12,7 +12,7 @@ EOF
 xray_dependencies() { printf '%s\n' ssh; }
 
 xray_asset_name() {
-  case "${HEXTUNNEL_ARCH:-$(normalize_architecture)}" in
+  case "${NEXORA_TUNNEL_ARCH:-$(normalize_architecture)}" in
     amd64) printf 'Xray-linux-64.zip' ;;
     386) printf 'Xray-linux-32.zip' ;;
     arm64) printf 'Xray-linux-arm64-v8a.zip' ;;
@@ -22,13 +22,13 @@ xray_asset_name() {
 }
 
 xray_install_verified_binary() {
-  local version="${HEXTUNNEL_XRAY_VERSION:-v26.3.27}" asset tmp base expected actual
+  local version="${NEXORA_TUNNEL_XRAY_VERSION:-v26.3.27}" asset tmp base expected actual
   asset="$(xray_asset_name)" || die "Arquitectura Xray no soportada."
-  tmp="$(mktemp -d /tmp/hextunnel-xray.XXXXXX)"
+  tmp="$(mktemp -d /tmp/nexora-tunnel-xray.XXXXXX)"
   base="https://github.com/XTLS/Xray-core/releases/download/${version}/${asset}"
   run_cmd curl -fL --retry 3 -o "$tmp/xray.zip" "$base"
   run_cmd curl -fL --retry 3 -o "$tmp/xray.zip.dgst" "$base.dgst"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && { rm -rf "$tmp"; return 0; }
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && { rm -rf "$tmp"; return 0; }
   expected="$(awk -F'= *' 'toupper($1) == "SHA2-256" {print tolower($2); exit}' "$tmp/xray.zip.dgst")"
   actual="$(sha256sum "$tmp/xray.zip" | awk '{print tolower($1)}')"
   [[ -n "$expected" && "$actual" == "$expected" ]] || {
@@ -73,9 +73,9 @@ xray_install_verified_binary() {
 xray_install_grpc_router() {
   run_cmd apt-get install -y haproxy
   backup_paths \
-    /etc/hextunnel/haproxy-xray.cfg \
-    /etc/systemd/system/hextunnel-haproxy.service
-  write_file /etc/hextunnel/haproxy-xray.cfg 644 <<'EOF'
+    /etc/nexora-tunnel/haproxy-xray.cfg \
+    /etc/systemd/system/nexora-tunnel-haproxy.service
+  write_file /etc/nexora-tunnel/haproxy-xray.cfg 644 <<'EOF'
 global
   log /dev/log local0
   maxconn 4096
@@ -110,7 +110,7 @@ backend reject-grpc
   mode http
   http-request deny deny_status 404
 EOF
-  install_systemd_unit hextunnel-haproxy.service 644 <<'EOF'
+  install_systemd_unit nexora-tunnel-haproxy.service 644 <<'EOF'
 [Unit]
 Description=Nexora Tunnel internal Xray gRPC router
 After=network-online.target
@@ -118,23 +118,23 @@ Wants=network-online.target
 
 [Service]
 Type=notify
-ExecStart=/usr/sbin/haproxy -Ws -f /etc/hextunnel/haproxy-xray.cfg -p /run/hextunnel-haproxy/haproxy.pid
-ExecReload=/usr/sbin/haproxy -Ws -f /etc/hextunnel/haproxy-xray.cfg -p /run/hextunnel-haproxy/haproxy.pid -sf $MAINPID
+ExecStart=/usr/sbin/haproxy -Ws -f /etc/nexora-tunnel/haproxy-xray.cfg -p /run/nexora-tunnel-haproxy/haproxy.pid
+ExecReload=/usr/sbin/haproxy -Ws -f /etc/nexora-tunnel/haproxy-xray.cfg -p /run/nexora-tunnel-haproxy/haproxy.pid -sf $MAINPID
 Restart=on-failure
 RestartSec=2s
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadOnlyPaths=/etc/hextunnel/haproxy-xray.cfg
-RuntimeDirectory=hextunnel-haproxy
+ReadOnlyPaths=/etc/nexora-tunnel/haproxy-xray.cfg
+RuntimeDirectory=nexora-tunnel-haproxy
 RuntimeDirectoryMode=0750
 
 [Install]
 WantedBy=multi-user.target
 EOF
-  safe_restart_service hextunnel-haproxy \
-    "haproxy -c -f /etc/hextunnel/haproxy-xray.cfg"
+  safe_restart_service nexora-tunnel-haproxy \
+    "haproxy -c -f /etc/nexora-tunnel/haproxy-xray.cfg"
 }
 
 xray_enable_access_log() {
@@ -145,11 +145,11 @@ xray_enable_access_log() {
   # validación y .backup; solo se reinicia si algo cambió.
   local config=/etc/xray/config.json tmp current
   [[ -s "$config" && -x /usr/local/bin/xray ]] || return 0
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   current="$(jq -r '.log.access // "none"' "$config" 2>/dev/null || printf none)"
   [[ "$current" == none ]] || return 0
   backup_path "$config"
-  tmp="$(mktemp /etc/xray/.hextunnel-access-log.XXXXXX.json)"
+  tmp="$(mktemp /etc/xray/.nexora-tunnel-access-log.XXXXXX.json)"
   jq '.log.access = "/var/log/xray/access.log" | .log.loglevel = "info"' "$config" > "$tmp" \
     || { rm -f "$tmp"; log_warn "No se pudo activar el log de acceso Xray; el monitor Xray seguirá sin datos."; return 0; }
   /usr/local/bin/xray run -test -config "$tmp" || { rm -f "$tmp"; log_warn "La configuración Xray con log de acceso no pasó la validación; se conserva la anterior."; return 0; }
@@ -164,22 +164,22 @@ xray_install_limit_checker() {
   # expone desconexión por usuario ni recarga de configuración, así que no
   # hay acción automática posible. Lee el log de acceso (últimos 15 min,
   # EXACTAMENTE como el monitor) y escribe las cuentas sobre su límite en
-  # /etc/hextunnel/xray-over-limit.tsv (usuario<TAB>en línea<TAB>máx<TAB>
+  # /etc/nexora-tunnel/xray-over-limit.tsv (usuario<TAB>en línea<TAB>máx<TAB>
   # fecha) para que el monitor las marque SOBRE LÍMITE. El camino manual es
-  # `hextunnel-account suspend/delete` (o `limits` para verlas).
-  ensure_dir 700 /etc/hextunnel
-  write_file /usr/local/sbin/hextunnel-xray-limit 700 <<'EOF'
+  # `nexora-tunnel-account suspend/delete` (o `limits` para verlas).
+  ensure_dir 700 /etc/nexora-tunnel
+  write_file /usr/local/sbin/nexora-tunnel-xray-limit 700 <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 # Detector de sobre-límite Xray (ACC-H7): solo detecta y marca; no mata
 # sesiones porque Xray no expone desconexión por usuario.
-limits="${HEXTUNNEL_XRAY_LIMITS:-/etc/hextunnel/xray-limits.tsv}"
-access="${HEXTUNNEL_XRAY_ACCESS_LOG:-/var/log/xray/access.log}"
-flags="${HEXTUNNEL_XRAY_OVER_LIMIT:-/etc/hextunnel/xray-over-limit.tsv}"
+limits="${NEXORA_TUNNEL_XRAY_LIMITS:-/etc/nexora-tunnel/xray-limits.tsv}"
+access="${NEXORA_TUNNEL_XRAY_ACCESS_LOG:-/var/log/xray/access.log}"
+flags="${NEXORA_TUNNEL_XRAY_OVER_LIMIT:-/etc/nexora-tunnel/xray-over-limit.tsv}"
 [[ -s "$limits" && -f "$access" ]] || { rm -f "$flags"; exit 0; }
-exec 9>/run/lock/hextunnel-xray-limit.lock
+exec 9>/run/lock/nexora-tunnel-xray-limit.lock
 flock -n 9 || exit 0
-work="$(mktemp -d /tmp/hextunnel-xray-limit.XXXXXX)"
+work="$(mktemp -d /tmp/nexora-tunnel-xray-limit.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 cutoff="$(date -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')"
 tail -n 20000 "$access" 2>/dev/null | awk -v cutoff="$cutoff" '
@@ -200,22 +200,22 @@ while IFS=$'\t' read -r user online; do
 done < "$work/counts.tsv"
 install -m 600 "$work/flags.tsv" "$flags"
 EOF
-  install_systemd_unit hextunnel-xray-limit.service 644 <<'EOF'
+  install_systemd_unit nexora-tunnel-xray-limit.service 644 <<'EOF'
 [Unit]
 Description=Detect Nexora Tunnel Xray accounts over their session limit
 After=xray.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/hextunnel-xray-limit
+ExecStart=/usr/local/sbin/nexora-tunnel-xray-limit
 User=root
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
-ReadOnlyPaths=/etc/hextunnel/xray-limits.tsv /var/log/xray/access.log
+ReadOnlyPaths=/etc/nexora-tunnel/xray-limits.tsv /var/log/xray/access.log
 EOF
-  install_systemd_unit hextunnel-xray-limit.timer 644 <<'EOF'
+  install_systemd_unit nexora-tunnel-xray-limit.timer 644 <<'EOF'
 [Unit]
 Description=Run Nexora Tunnel Xray over-limit detector
 
@@ -228,20 +228,20 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 EOF
-  safe_restart_service hextunnel-xray-limit.timer
+  safe_restart_service nexora-tunnel-xray-limit.timer
 }
 
 xray_install_expiry_job() {
-  write_file /usr/local/sbin/hextunnel-xray-expire 700 <<'EOF'
+  write_file /usr/local/sbin/nexora-tunnel-xray-expire 700 <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
 now="$(date +%Y-%m-%d)"
 config=/etc/xray/config.json
 [[ -s "$config" ]] || exit 0
-exec 9>/run/lock/hextunnel-xray.lock
+exec 9>/run/lock/nexora-tunnel-xray.lock
 flock -w 30 9
-work="$(mktemp -d /tmp/hextunnel-xray-expire.XXXXXX)"
+work="$(mktemp -d /tmp/nexora-tunnel-xray-expire.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 mapfile -t expired < <(
   for protocol in vless vmess trojan; do
@@ -270,8 +270,8 @@ for protocol in vless vmess trojan; do
   install -m 600 "$work/${protocol}.txt" "$file"
 done
 EOF
-  write_file /etc/cron.d/hextunnel-xray-expiry 644 <<'EOF'
-7 0 * * * root /usr/local/sbin/hextunnel-xray-expire >/dev/null 2>&1
+  write_file /etc/cron.d/nexora-tunnel-xray-expiry 644 <<'EOF'
+7 0 * * * root /usr/local/sbin/nexora-tunnel-xray-expire >/dev/null 2>&1
 EOF
 }
 
@@ -288,14 +288,14 @@ xray_install() {
     /etc/xray/vmess.txt \
     /etc/xray/trojan.txt
   # Fase 1: la plantilla solo se instala si no hay config o está vacía.
-  # HEXTUNNEL_FORCE=1 NUNCA borra cuentas: antes esta condición incluía
-  # `|| "${HEXTUNNEL_FORCE:-0}" == 1`, con lo que un `upgrade` (que exporta
+  # NEXORA_TUNNEL_FORCE=1 NUNCA borra cuentas: antes esta condición incluía
+  # `|| "${NEXORA_TUNNEL_FORCE:-0}" == 1`, con lo que un `upgrade` (que exporta
   # FORCE=1) sobrescribía la config viva con la plantilla vacía (clients: []).
   if [[ ! -s /etc/xray/config.json ]]; then
-    [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || \
-      install -m 600 "$HEXTUNNEL_ROOT/templates/xray/config.json" /etc/xray/config.json
+    [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || \
+      install -m 600 "$NEXORA_TUNNEL_ROOT/templates/xray/config.json" /etc/xray/config.json
   fi
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || {
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || {
     touch /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt
     chmod 600 /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt
   }
@@ -303,8 +303,8 @@ xray_install() {
   install_systemd_unit xray.service 644 <<'EOF'
 [Unit]
 Description=Nexora Tunnel Xray Core
-After=network-online.target hextunnel-haproxy.service
-Wants=network-online.target hextunnel-haproxy.service
+After=network-online.target nexora-tunnel-haproxy.service
+Wants=network-online.target nexora-tunnel-haproxy.service
 
 [Service]
 Type=simple
@@ -333,30 +333,30 @@ EOF
 
 xray_uninstall() {
   safe_stop_disable_service xray
-  safe_stop_disable_service hextunnel-haproxy
-  safe_stop_disable_service hextunnel-xray-limit.timer
+  safe_stop_disable_service nexora-tunnel-haproxy
+  safe_stop_disable_service nexora-tunnel-xray-limit.timer
   backup_paths \
     /etc/systemd/system/xray.service \
-    /etc/systemd/system/hextunnel-haproxy.service \
-    /etc/hextunnel/haproxy-xray.cfg \
-    /etc/cron.d/hextunnel-xray-expiry \
-    /usr/local/sbin/hextunnel-xray-expire \
-    /usr/local/sbin/hextunnel-xray-limit \
-    /etc/systemd/system/hextunnel-xray-limit.service \
-    /etc/systemd/system/hextunnel-xray-limit.timer \
-    /etc/hextunnel/xray-over-limit.tsv \
+    /etc/systemd/system/nexora-tunnel-haproxy.service \
+    /etc/nexora-tunnel/haproxy-xray.cfg \
+    /etc/cron.d/nexora-tunnel-xray-expiry \
+    /usr/local/sbin/nexora-tunnel-xray-expire \
+    /usr/local/sbin/nexora-tunnel-xray-limit \
+    /etc/systemd/system/nexora-tunnel-xray-limit.service \
+    /etc/systemd/system/nexora-tunnel-xray-limit.timer \
+    /etc/nexora-tunnel/xray-over-limit.tsv \
     /usr/local/bin/xray \
     /etc/xray
   run_cmd rm -f \
     /etc/systemd/system/xray.service \
-    /etc/systemd/system/hextunnel-haproxy.service \
-    /etc/hextunnel/haproxy-xray.cfg \
-    /etc/cron.d/hextunnel-xray-expiry \
-    /usr/local/sbin/hextunnel-xray-expire \
-    /usr/local/sbin/hextunnel-xray-limit \
-    /etc/systemd/system/hextunnel-xray-limit.service \
-    /etc/systemd/system/hextunnel-xray-limit.timer \
-    /etc/hextunnel/xray-over-limit.tsv \
+    /etc/systemd/system/nexora-tunnel-haproxy.service \
+    /etc/nexora-tunnel/haproxy-xray.cfg \
+    /etc/cron.d/nexora-tunnel-xray-expiry \
+    /usr/local/sbin/nexora-tunnel-xray-expire \
+    /usr/local/sbin/nexora-tunnel-xray-limit \
+    /etc/systemd/system/nexora-tunnel-xray-limit.service \
+    /etc/systemd/system/nexora-tunnel-xray-limit.timer \
+    /etc/nexora-tunnel/xray-over-limit.tsv \
     /usr/local/bin/xray
   run_cmd rm -rf /etc/xray
   systemd_reload
@@ -367,11 +367,11 @@ xray_uninstall() {
 }
 
 xray_validate() {
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   [[ -x /usr/local/bin/xray ]] || return 1
   /usr/local/bin/xray run -test -config /etc/xray/config.json
-  haproxy -c -f /etc/hextunnel/haproxy-xray.cfg >/dev/null
-  systemctl is-active --quiet hextunnel-haproxy
+  haproxy -c -f /etc/nexora-tunnel/haproxy-xray.cfg >/dev/null
+  systemctl is-active --quiet nexora-tunnel-haproxy
   systemctl is-active --quiet xray
 }
 
@@ -379,9 +379,9 @@ xray_doctor() {
   local failed=0
   printf 'service=%s grpc-router=%s version=' \
     "$(systemctl is-active xray 2>/dev/null || true)" \
-    "$(systemctl is-active hextunnel-haproxy 2>/dev/null || true)"
+    "$(systemctl is-active nexora-tunnel-haproxy 2>/dev/null || true)"
   systemctl is-active --quiet xray || failed=1
-  systemctl is-active --quiet hextunnel-haproxy || failed=1
+  systemctl is-active --quiet nexora-tunnel-haproxy || failed=1
   /usr/local/bin/xray version 2>/dev/null | head -n1 || {
     printf 'not-installed'
     failed=1
@@ -394,7 +394,7 @@ xray_doctor() {
     failed=1
   fi
   printf ' haproxy='
-  if haproxy -c -f /etc/hextunnel/haproxy-xray.cfg >/dev/null 2>&1; then
+  if haproxy -c -f /etc/nexora-tunnel/haproxy-xray.cfg >/dev/null 2>&1; then
     printf valid
   else
     printf invalid

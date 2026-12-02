@@ -10,7 +10,7 @@ pm_error() {
 [[ "${EUID:-$(id -u)}" -eq 0 ]] \
   || pm_error "El gestor de paquetes de Nexora Tunnel requiere root."
 
-ROOT="${HEXTUNNEL_PACKAGE_ROOT:-${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}}"
+ROOT="${NEXORA_TUNNEL_PACKAGE_ROOT:-${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}}"
 [[ -f "$ROOT/lib/common.sh" ]] \
   || ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
@@ -22,28 +22,28 @@ for library in common logging install-runtime install-runtime-guards; do
 done
 
 init_logging
-HEXTUNNEL_DRY_RUN=0
-export HEXTUNNEL_DRY_RUN
+NEXORA_TUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_DRY_RUN
 
-if [[ -r /etc/hextunnel/hextunnel.env ]]; then
+if [[ -r /etc/nexora-tunnel/nexora-tunnel.env ]]; then
   # shellcheck disable=SC1091
-  source /etc/hextunnel/hextunnel.env
+  source /etc/nexora-tunnel/nexora-tunnel.env
 fi
 
 package_manager_prepare_tmp
 
 command_name="${1:-}"
-[[ -n "$command_name" ]] || pm_error "Uso: hextunnel-package-manager {apt-get|apt|dpkg|apt-mark} [argumentos]"
+[[ -n "$command_name" ]] || pm_error "Uso: nexora-tunnel-package-manager {apt-get|apt|dpkg|apt-mark} [argumentos]"
 shift
 
 run_dpkg_with_lock_retry() {
-  local attempts="${HEXTUNNEL_DPKG_RETRY_ATTEMPTS:-5}"
+  local attempts="${NEXORA_TUNNEL_DPKG_RETRY_ATTEMPTS:-5}"
   local attempt status stderr_file
 
   [[ "$attempts" =~ ^[0-9]+$ && "$attempts" -ge 1 ]] \
-    || pm_error "HEXTUNNEL_DPKG_RETRY_ATTEMPTS debe ser un entero positivo."
+    || pm_error "NEXORA_TUNNEL_DPKG_RETRY_ATTEMPTS debe ser un entero positivo."
 
-  stderr_file="$(mktemp "${HEXTUNNEL_TMP_DIR:-/tmp}/hextunnel-dpkg.XXXXXX.log")"
+  stderr_file="$(mktemp "${NEXORA_TUNNEL_TMP_DIR:-/tmp}/nexora-tunnel-dpkg.XXXXXX.log")"
   trap 'rm -f "${stderr_file:-}"' RETURN
 
   for ((attempt = 1; attempt <= attempts; attempt++)); do
@@ -62,7 +62,7 @@ run_dpkg_with_lock_retry() {
       || package_manager_busy; then
       if ((attempt < attempts)); then
         log_warn "DPKG encontró una carrera de lock; reintentando de forma segura ($attempt/$attempts)."
-        sleep "${HEXTUNNEL_APT_LOCK_POLL_INTERVAL:-5}"
+        sleep "${NEXORA_TUNNEL_APT_LOCK_POLL_INTERVAL:-5}"
         continue
       fi
     fi

@@ -88,8 +88,8 @@ export BROOK_PORT="9999"
 clear() { :; }
 pause_return() { return 0; }
 backup_snapshot_quiet() { echo "/tmp/fake-backup.tar.gz"; return 0; }
-hextunnel_lock_acquire() { return 0; }
-hextunnel_lock_release() { return 0; }
+nexora_tunnel_lock_acquire() { return 0; }
+nexora_tunnel_lock_release() { return 0; }
 confirm_secret() { return 0; }
 valid_username() { [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_.-]{2,31}$ ]]; }
 valid_days() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 > 0 )); }

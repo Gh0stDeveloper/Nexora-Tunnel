@@ -37,11 +37,11 @@
 set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-WORK="$(mktemp -d /tmp/hextunnel-sanitizer-manifest-test.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-sanitizer-manifest-test.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 
 SAN="$ROOT/scripts/prepare-legacy-runtime.sh"
-N="${HEXTUNNEL_MANIFEST_RACE_MODULES:-5000}"
+N="${NEXORA_TUNNEL_MANIFEST_RACE_MODULES:-5000}"
 # Nombres de los módulos ficticios primero/medio/último. `seq -w`
 # rellena al ancho del número mayor (N), así que se derivan de N para
 # que el test siga valiendo si N cambia por variable de entorno.

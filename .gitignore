@@ -1,5 +1,5 @@
 config/secrets.env
-config/hextunnel.env
+config/nexora-tunnel.env
 config/component-lock.env
 dist/
 *.log

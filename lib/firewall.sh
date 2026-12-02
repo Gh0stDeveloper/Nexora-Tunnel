@@ -18,7 +18,7 @@ firewall_prepare_backend() {
     log_debug "Backend de firewall disponible: $backend"
     return 0
   fi
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     log_dry "apt-get update && apt-get install -y nftables"
     return 0
   fi
@@ -30,25 +30,25 @@ firewall_prepare_backend() {
 }
 
 firewall_rule_tag() {
-  printf 'hextunnel:%s:%s' "$1" "$2"
+  printf 'nexora-tunnel:%s:%s' "$1" "$2"
 }
 
 firewall_snapshot() {
-  [[ -n "${HEXTUNNEL_TRANSACTION_DIR:-}" && "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
+  [[ -n "${NEXORA_TUNNEL_TRANSACTION_DIR:-}" && "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]] || return 0
   local backend
   backend="$(firewall_backend)" || die "No existe un backend de firewall preparado."
-  printf '%s\n' "$backend" > "$HEXTUNNEL_TRANSACTION_DIR/firewall.backend"
+  printf '%s\n' "$backend" > "$NEXORA_TUNNEL_TRANSACTION_DIR/firewall.backend"
   case "$backend" in
     ufw)
       backup_path /etc/ufw
       ;;
     nft)
-      nft list ruleset > "$HEXTUNNEL_TRANSACTION_DIR/firewall.nft" 2>/dev/null || true
+      nft list ruleset > "$NEXORA_TUNNEL_TRANSACTION_DIR/firewall.nft" 2>/dev/null || true
       ;;
     iptables)
-      iptables-save > "$HEXTUNNEL_TRANSACTION_DIR/firewall.iptables" 2>/dev/null || true
+      iptables-save > "$NEXORA_TUNNEL_TRANSACTION_DIR/firewall.iptables" 2>/dev/null || true
       command_exists ip6tables-save \
-        && ip6tables-save > "$HEXTUNNEL_TRANSACTION_DIR/firewall.ip6tables" 2>/dev/null \
+        && ip6tables-save > "$NEXORA_TUNNEL_TRANSACTION_DIR/firewall.ip6tables" 2>/dev/null \
         || true
       ;;
   esac
@@ -85,7 +85,7 @@ firewall_open_port() {
   tag="$(firewall_rule_tag "$protocol" "$port")"
   quoted_tag="\"$tag\""
   log_info "Firewall: permitir $protocol/$port desde $source mediante $backend"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
 
   case "$backend" in
     ufw)
@@ -99,18 +99,18 @@ firewall_open_port() {
       fi
       ;;
     nft)
-      nft list table inet hextunnel >/dev/null 2>&1 || nft add table inet hextunnel
-      nft list chain inet hextunnel input >/dev/null 2>&1 \
-        || nft 'add chain inet hextunnel input { type filter hook input priority -5; policy accept; }'
-      if nft -a list chain inet hextunnel input 2>/dev/null | grep -Fq "$tag"; then
+      nft list table inet nexora_tunnel >/dev/null 2>&1 || nft add table inet nexora_tunnel
+      nft list chain inet nexora_tunnel input >/dev/null 2>&1 \
+        || nft 'add chain inet nexora_tunnel input { type filter hook input priority -5; policy accept; }'
+      if nft -a list chain inet nexora_tunnel input 2>/dev/null | grep -Fq "$tag"; then
         return 0
       fi
       if [[ "$source" == 0.0.0.0/0 || "$source" == ::/0 ]]; then
-        nft add rule inet hextunnel input "$protocol" dport "$port" accept comment "$quoted_tag"
+        nft add rule inet nexora_tunnel input "$protocol" dport "$port" accept comment "$quoted_tag"
       else
         family=ip
         [[ "$source" == *:* ]] && family=ip6
-        nft add rule inet hextunnel input "$family" saddr "$source" "$protocol" dport "$port" accept comment "$quoted_tag"
+        nft add rule inet nexora_tunnel input "$family" saddr "$source" "$protocol" dport "$port" accept comment "$quoted_tag"
       fi
       ;;
     iptables)
@@ -140,7 +140,7 @@ firewall_ufw_rule_numbers() {
 
 firewall_nft_rule_handles() {
   local tag="$1" output
-  output="$(nft -a list chain inet hextunnel input 2>/dev/null || true)"
+  output="$(nft -a list chain inet nexora_tunnel input 2>/dev/null || true)"
   printf '%s\n' "$output" \
     | sed -n "/$(printf '%s' "$tag" | sed 's/[][\\.^$*+?{}|()]/\\&/g')/s/.* handle \([0-9][0-9]*\)$/\1/p"
 }
@@ -151,7 +151,7 @@ firewall_close_port() {
   backend="$(firewall_backend)" || return 0
   tag="$(firewall_rule_tag "$protocol" "$port")"
 
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     log_dry "cerrar reglas etiquetadas $tag"
     return 0
   fi
@@ -168,7 +168,7 @@ firewall_close_port() {
       mapfile -t handles < <(firewall_nft_rule_handles "$tag")
       for handle in "${handles[@]}"; do
         [[ "$handle" =~ ^[0-9]+$ ]] || continue
-        nft delete rule inet hextunnel input handle "$handle" >/dev/null 2>&1 || true
+        nft delete rule inet nexora_tunnel input handle "$handle" >/dev/null 2>&1 || true
       done
       ;;
     iptables)

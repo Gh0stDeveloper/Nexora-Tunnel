@@ -7,8 +7,8 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 usage() {
   cat <<'EOF'
 Uso:
-  hextunnel-bot-install [modulo ...] [opciones]
-  hextunnel-bot-install --verify-only
+  nexora-tunnel-bot-install [modulo ...] [opciones]
+  nexora-tunnel-bot-install --verify-only
 
 Este entrypoint valida una key de un solo uso generada por TeleBotGen y,
 después de activarla, abre el instalador modular de Nexora Tunnel.
@@ -31,9 +31,9 @@ esac
 # shellcheck source=../lib/license-compat.sh
 source "$ROOT/lib/license-compat.sh"
 
-export HEXTUNNEL_REQUIRE_BOT_KEY=1
-export HEXTUNNEL_ALLOW_LEGACY_HTTP_LICENSE=1
-hextunnel_validate_telebotgen_key
+export NEXORA_TUNNEL_REQUIRE_BOT_KEY=1
+export NEXORA_TUNNEL_ALLOW_LEGACY_HTTP_LICENSE=1
+nexora_tunnel_validate_telebotgen_key
 
 if [[ "${1:-}" == --verify-only ]]; then
   echo 'Activación TeleBotGen verificada correctamente.'

@@ -26,62 +26,62 @@ jobs:
           grep -q 'source "$SCRIPT_DIR/lib/license.sh"' install.sh \
             || sed -i '/source "$SCRIPT_DIR\/lib\/secrets.sh"/a source "$SCRIPT_DIR/lib/license.sh"' install.sh
           grep -q 'license_validate_if_required' install.sh \
-            || sed -i '/load_hextunnel_secrets/a\  license_validate_if_required' install.sh
+            || sed -i '/load_nexora_tunnel_secrets/a\  license_validate_if_required' install.sh
 
-          sed -i 's/hextunnel-health hextunnel-nat/hextunnel-health hextunnel-nat hextunnel-backup/' lib/framework.sh
+          sed -i 's/nexora-tunnel-health nexora-tunnel-nat/nexora-tunnel-health nexora-tunnel-nat nexora-tunnel-backup/' lib/framework.sh
 
-          grep -q '^hextunnel backup' bin/hextunnel || sed -i '/hextunnel update <comando\.\.\.>/a hextunnel backup <create|verify> [opciones]' bin/hextunnel
-          grep -q '^  backup)' bin/hextunnel \
-            || sed -i '/^  update)/a\  backup) shift; exec "$ROOT/bin/hextunnel-backup" "$@" ;;' bin/hextunnel
+          grep -q '^nexora-tunnel backup' bin/nexora-tunnel || sed -i '/nexora-tunnel update <comando\.\.\.>/a nexora-tunnel backup <create|verify> [opciones]' bin/nexora-tunnel
+          grep -q '^  backup)' bin/nexora-tunnel \
+            || sed -i '/^  update)/a\  backup) shift; exec "$ROOT/bin/nexora-tunnel-backup" "$@" ;;' bin/nexora-tunnel
 
-          cat > config/hextunnel.env.example <<'EOF'
-          # Copiar a /etc/hextunnel/hextunnel.env y aplicar chmod 600.
-          HEXTUNNEL_DOMAIN=""
-          HEXTUNNEL_ADMIN_IP=""
-          HEXTUNNEL_ALLOW_ROOT_PASSWORD=0
-          HEXTUNNEL_WEBMIN_PUBLIC=0
+          cat > config/nexora-tunnel.env.example <<'EOF'
+          # Copiar a /etc/nexora-tunnel/nexora-tunnel.env y aplicar chmod 600.
+          NEXORA_TUNNEL_DOMAIN=""
+          NEXORA_TUNNEL_ADMIN_IP=""
+          NEXORA_TUNNEL_ALLOW_ROOT_PASSWORD=0
+          NEXORA_TUNNEL_WEBMIN_PUBLIC=0
 
-          HEXTUNNEL_XRAY_VERSION="v26.3.27"
-          HEXTUNNEL_SINGBOX_VERSION="1.12.22"
-          HEXTUNNEL_HYSTERIA2_VERSION="app/v2.9.3"
-          HEXTUNNEL_ZIVPN_VERSION="udp-zivpn_1.4.9"
+          NEXORA_TUNNEL_XRAY_VERSION="v26.3.27"
+          NEXORA_TUNNEL_SINGBOX_VERSION="1.12.22"
+          NEXORA_TUNNEL_HYSTERIA2_VERSION="app/v2.9.3"
+          NEXORA_TUNNEL_ZIVPN_VERSION="udp-zivpn_1.4.9"
 
-          HEXTUNNEL_SLOWDNS_NS=""
-          HEXTUNNEL_SLOWDNS_BINARY_URL="https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/sldns-server"
-          HEXTUNNEL_SLOWDNS_SHA256=""
-          HEXTUNNEL_SLIPSTREAM_DOMAIN=""
-          HEXTUNNEL_SLIPSTREAM_COMMIT="bc772dd07d9a136dbd7553b0da575526de207847"
-          HEXTUNNEL_UDP_CUSTOM_BINARY_URL=""
-          HEXTUNNEL_UDP_CUSTOM_SHA256=""
+          NEXORA_TUNNEL_SLOWDNS_NS=""
+          NEXORA_TUNNEL_SLOWDNS_BINARY_URL="https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/sldns-server"
+          NEXORA_TUNNEL_SLOWDNS_SHA256=""
+          NEXORA_TUNNEL_SLIPSTREAM_DOMAIN=""
+          NEXORA_TUNNEL_SLIPSTREAM_COMMIT="bc772dd07d9a136dbd7553b0da575526de207847"
+          NEXORA_TUNNEL_UDP_CUSTOM_BINARY_URL=""
+          NEXORA_TUNNEL_UDP_CUSTOM_SHA256=""
 
           # Solo para componentes heredados sin digest publicado. No recomendado.
-          HEXTUNNEL_ALLOW_UNVERIFIED_DOWNLOADS=0
+          NEXORA_TUNNEL_ALLOW_UNVERIFIED_DOWNLOADS=0
 
-          HEXTUNNEL_UPDATE_CHANNEL="stable"
-          HEXTUNNEL_STABLE_MANIFEST_URL=""
-          HEXTUNNEL_TESTING_MANIFEST_URL=""
-          HEXTUNNEL_UPDATE_PUBLIC_KEY="/etc/hextunnel/update-public.pem"
+          NEXORA_TUNNEL_UPDATE_CHANNEL="stable"
+          NEXORA_TUNNEL_STABLE_MANIFEST_URL=""
+          NEXORA_TUNNEL_TESTING_MANIFEST_URL=""
+          NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="/etc/nexora-tunnel/update-public.pem"
 
           # Licencia segura opcional. Requiere un backend HTTPS que firme respuestas.
-          HEXTUNNEL_REQUIRE_LICENSE=0
-          HEXTUNNEL_LICENSE_ENDPOINT=""
-          HEXTUNNEL_LICENSE_PUBLIC_KEY="/etc/hextunnel/license-public.pem"
-          HEXTUNNEL_LICENSE_FILE="/etc/hextunnel/license.key"
+          NEXORA_TUNNEL_REQUIRE_LICENSE=0
+          NEXORA_TUNNEL_LICENSE_ENDPOINT=""
+          NEXORA_TUNNEL_LICENSE_PUBLIC_KEY="/etc/nexora-tunnel/license-public.pem"
+          NEXORA_TUNNEL_LICENSE_FILE="/etc/nexora-tunnel/license.key"
           EOF
-          sed -i 's/^          //' config/hextunnel.env.example
+          sed -i 's/^          //' config/nexora-tunnel.env.example
 
           cat > docs/LICENSE_VALIDATION.md <<'EOF'
           # Validación segura de licencia
 
           El núcleo nuevo no reproduce el envío heredado por HTTP dentro de la URL. La licencia segura permanece desactivada hasta que el propietario publique un backend compatible.
 
-          Cuando `HEXTUNNEL_REQUIRE_LICENSE=1`, el cliente:
+          Cuando `NEXORA_TUNNEL_REQUIRE_LICENSE=1`, el cliente:
 
           1. exige un endpoint `https://`;
           2. envía `key`, IP, nonce aleatorio y timestamp mediante POST JSON;
           3. exige que la respuesta repita el nonce y la IP;
           4. comprueba la fecha de expiración;
-          5. verifica una firma RSA/SHA-256 con `/etc/hextunnel/license-public.pem`.
+          5. verifica una firma RSA/SHA-256 con `/etc/nexora-tunnel/license-public.pem`.
 
           La respuesta debe tener esta forma:
 
@@ -141,8 +141,8 @@ jobs:
           Antes de modificar archivos o reiniciar servicios se guarda el estado necesario. También se capturan firewall, NAT, servicios, marcadores y usuarios administrados. Un fallo ejecuta rollback automático.
 
           ```bash
-          hextunnel rollback
-          hextunnel rollback ID
+          nexora-tunnel rollback
+          nexora-tunnel rollback ID
           ```
 
           ## Firewall y DNS
@@ -151,18 +151,18 @@ jobs:
 
           ## Telegram y secretos
 
-          Las funciones de Telegram usan `HEXTUNNEL_TELEGRAM_CHAT_ID` y `HEXTUNNEL_TELEGRAM_BOT_TOKEN`. Guarda los valores en `/etc/hextunnel/secrets.env` con propietario root y modo `600`.
+          Las funciones de Telegram usan `NEXORA_TUNNEL_TELEGRAM_CHAT_ID` y `NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN`. Guarda los valores en `/etc/nexora-tunnel/secrets.env` con propietario root y modo `600`.
 
           ## Operación
 
           ```bash
-          hextunnel status
-          hextunnel doctor
-          hextunnel account create vless cliente 2027-01-01
-          hextunnel account suspend vless cliente
-          hextunnel account resume vless cliente
-          hextunnel update check --channel stable
-          hextunnel backup create
+          nexora-tunnel status
+          nexora-tunnel doctor
+          nexora-tunnel account create vless cliente 2027-01-01
+          nexora-tunnel account suspend vless cliente
+          nexora-tunnel account resume vless cliente
+          nexora-tunnel update check --channel stable
+          nexora-tunnel backup create
           ```
 
           Los reportes se sanitizan. La suspensión conserva credenciales en un almacén privado. Cuotas/velocidad distintas de cero se rechazan hasta existir medición real.
@@ -170,9 +170,9 @@ jobs:
           ## Respaldos
 
           ```bash
-          hextunnel backup create --output /root/hextunnel.tar.gz
-          hextunnel backup create --output /root/hextunnel.tar.gz --age-recipient age1...
-          hextunnel backup verify /root/hextunnel.tar.gz
+          nexora-tunnel backup create --output /root/nexora-tunnel.tar.gz
+          nexora-tunnel backup create --output /root/nexora-tunnel.tar.gz --age-recipient age1...
+          nexora-tunnel backup verify /root/nexora-tunnel.tar.gz
           ```
 
           Los archivos se crean con modo `600`; el cifrado `age` es opcional.

@@ -1,5 +1,5 @@
 # Creating startup script
-cat <<'deekayz' > /etc/deekaystartup
+cat <<'nexoraz' > /etc/nexora-tunnel-startup
 #!/bin/sh
 ln -fs /usr/share/zoneinfo/MyTimeZone /etc/localtime
 export DEBIAN_FRONTEND=noninteractive
@@ -15,24 +15,24 @@ iptables -C INPUT -p udp --dport 36713 -j ACCEPT 2>/dev/null || iptables -I INPU
 
 IFACE=$(ip -4 route ls|grep default|grep -Po '(?<=dev )(\S+)'|head -1)
 iptables -t nat -C PREROUTING -i "$IFACE" -p udp --dport 20000:50000 -j DNAT --to-destination :36712 2>/dev/null || iptables -t nat -A PREROUTING -i "$IFACE" -p udp --dport 20000:50000 -j DNAT --to-destination :36712
-deekayz
+nexoraz
 
-sed -i "s|MyTimeZone|$MyVPS_Time|g" /etc/deekaystartup
-sed -i "s|DNS1|$Dns_1|g" /etc/deekaystartup
-sed -i "s|DNS2|$Dns_2|g" /etc/deekaystartup
+sed -i "s|MyTimeZone|$MyVPS_Time|g" /etc/nexora-tunnel-startup
+sed -i "s|DNS1|$Dns_1|g" /etc/nexora-tunnel-startup
+sed -i "s|DNS2|$Dns_2|g" /etc/nexora-tunnel-startup
 
-cat <<'deekayx' > /etc/systemd/system/deekaystartup.service
+cat <<'nexorax' > /etc/systemd/system/nexora-tunnel-startup.service
 [Unit]
 Description=Custom startup script
-ConditionPathExists=/etc/deekaystartup
+ConditionPathExists=/etc/nexora-tunnel-startup
 [Service]
 Type=oneshot
-ExecStart=/etc/deekaystartup
+ExecStart=/etc/nexora-tunnel-startup
 RemainAfterExit=true
 [Install]
 WantedBy=multi-user.target
-deekayx
-chmod +x /etc/deekaystartup; systemctl enable deekaystartup
+nexorax
+chmod +x /etc/nexora-tunnel-startup; systemctl enable nexora-tunnel-startup
 
 # BadVPN Binary (Provides 127.0.0.1:7300 upstream for UDP Custom)
 if [ "$(getconf LONG_BIT)" == "64" ]; then

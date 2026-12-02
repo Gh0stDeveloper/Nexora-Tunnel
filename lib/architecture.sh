@@ -4,9 +4,9 @@
 # This file is sourced after all module files so it can define module contracts
 # without duplicating implementation logic.
 
-hextunnel_current_architecture() {
-  if [[ -n "${HEXTUNNEL_ARCH:-}" ]]; then
-    printf '%s' "$HEXTUNNEL_ARCH"
+nexora_tunnel_current_architecture() {
+  if [[ -n "${NEXORA_TUNNEL_ARCH:-}" ]]; then
+    printf '%s' "$NEXORA_TUNNEL_ARCH"
   else
     normalize_architecture
   fi
@@ -55,7 +55,7 @@ xray_allow_port_conflict() {
 }
 
 module_supports_architecture() {
-  local module="$1" architecture="${2:-$(hextunnel_current_architecture)}"
+  local module="$1" architecture="${2:-$(nexora_tunnel_current_architecture)}"
   local function supported
   function="$(module_function "$module" supported_architectures)"
   declare -F "$function" >/dev/null 2>&1 || return 0
@@ -68,7 +68,7 @@ module_supports_architecture() {
 
 validate_module_architectures() {
   local architecture module unsupported=()
-  architecture="$(hextunnel_current_architecture)" \
+  architecture="$(nexora_tunnel_current_architecture)" \
     || die "No se pudo normalizar la arquitectura del sistema."
   for module in "$@"; do
     module_supports_architecture "$module" "$architecture" \
@@ -80,27 +80,27 @@ validate_module_architectures() {
 
 prepare_module_architecture_environment() {
   local module="$1" architecture
-  architecture="$(hextunnel_current_architecture)" || return 1
+  architecture="$(nexora_tunnel_current_architecture)" || return 1
   [[ "$architecture" == arm64 ]] || return 0
 
   case "$module" in
     hysteria)
       # Sing-box publica digest para ARM64 y el módulo lo verifica al resolver
       # el activo exacto. El checksum genérico del lock corresponde a AMD64.
-      unset HEXTUNNEL_SINGBOX_SHA256
+      unset NEXORA_TUNNEL_SINGBOX_SHA256
       ;;
     zivpn)
-      [[ "${HEXTUNNEL_ZIVPN_ARM64_SHA256:-}" =~ ^[0-9a-fA-F]{64}$ ]] \
+      [[ "${NEXORA_TUNNEL_ZIVPN_ARM64_SHA256:-}" =~ ^[0-9a-fA-F]{64}$ ]] \
         || die "La release no contiene el SHA-256 ARM64 fijado para ZiVPN."
-      [[ -n "${HEXTUNNEL_ZIVPN_ARM64_BINARY_URL:-}" ]] \
+      [[ -n "${NEXORA_TUNNEL_ZIVPN_ARM64_BINARY_URL:-}" ]] \
         || die "La release no contiene la URL ARM64 fijada para ZiVPN."
-      HEXTUNNEL_ZIVPN_SHA256="${HEXTUNNEL_ZIVPN_ARM64_SHA256,,}"
-      HEXTUNNEL_ZIVPN_BINARY_URL="$HEXTUNNEL_ZIVPN_ARM64_BINARY_URL"
-      export HEXTUNNEL_ZIVPN_SHA256 HEXTUNNEL_ZIVPN_BINARY_URL
+      NEXORA_TUNNEL_ZIVPN_SHA256="${NEXORA_TUNNEL_ZIVPN_ARM64_SHA256,,}"
+      NEXORA_TUNNEL_ZIVPN_BINARY_URL="$NEXORA_TUNNEL_ZIVPN_ARM64_BINARY_URL"
+      export NEXORA_TUNNEL_ZIVPN_SHA256 NEXORA_TUNNEL_ZIVPN_BINARY_URL
       ;;
   esac
 }
 
-hextunnel_arm64_default_modules() {
+nexora_tunnel_arm64_default_modules() {
   printf '%s\n' ssh xray hysteria hysteria2 zivpn webmin
 }

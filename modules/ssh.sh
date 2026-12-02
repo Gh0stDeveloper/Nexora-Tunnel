@@ -26,10 +26,10 @@ ssh_install_packages() {
 }
 
 ssh_certificate_common_name() {
-  local value="${HEXTUNNEL_DOMAIN:-$(hostname -s 2>/dev/null || hostname)}"
+  local value="${NEXORA_TUNNEL_DOMAIN:-$(hostname -s 2>/dev/null || hostname)}"
   value="${value//[^A-Za-z0-9.-]/-}"
   value="${value:0:64}"
-  [[ -n "$value" ]] || value=hextunnel.local
+  [[ -n "$value" ]] || value=nexora-tunnel.local
   printf '%s' "$value"
 }
 
@@ -48,33 +48,33 @@ ssh_ensure_certificate() {
   subject="/CN=$common_name/O=Nexora Tunnel"
   run_cmd openssl req -x509 -nodes -days 825 -newkey rsa:3072 \
     -keyout /etc/xray/xray.key -out /etc/xray/xray.crt -subj "$subject"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || chmod 600 /etc/xray/xray.key
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || chmod 644 /etc/xray/xray.crt
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || chmod 600 /etc/xray/xray.key
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || chmod 644 /etc/xray/xray.crt
 }
 
 ssh_install_session_limiter() {
-  # ACC-M5: el almacén canónico del límite SSH es /etc/hextunnel/ssh-limits.tsv
+  # ACC-M5: el almacén canónico del límite SSH es /etc/nexora-tunnel/ssh-limits.tsv
   # (formato: usuario<TAB>max_sessions; 0 = ilimitado). El temporizador
-  # hextunnel-ssh-limit lo lee cada minuto y, si un usuario supera su límite,
+  # nexora-tunnel-ssh-limit lo lee cada minuto y, si un usuario supera su límite,
   # mata con TERM las sesiones SOBRANTES MÁS ANTIGUAS (mayor tiempo
   # transcurrido, etimes descendente): la sesión más reciente sobrevive. Es
   # la política opuesta a la del comprobador heredado (que mataba la más
   # nueva con KILL); el TSV es la única fuente moderna y el monitor heredado
   # no lo lee.
-  ensure_dir 700 /etc/hextunnel
-  [[ -f /etc/hextunnel/ssh-limits.tsv || "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || {
-    touch /etc/hextunnel/ssh-limits.tsv
-    chmod 600 /etc/hextunnel/ssh-limits.tsv
+  ensure_dir 700 /etc/nexora-tunnel
+  [[ -f /etc/nexora-tunnel/ssh-limits.tsv || "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || {
+    touch /etc/nexora-tunnel/ssh-limits.tsv
+    chmod 600 /etc/nexora-tunnel/ssh-limits.tsv
   }
-  write_file /usr/local/sbin/hextunnel-ssh-limit 700 <<'EOF'
+  write_file /usr/local/sbin/nexora-tunnel-ssh-limit 700 <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-# Política del limitador SSH (ACC-M5): lee /etc/hextunnel/ssh-limits.tsv
+# Política del limitador SSH (ACC-M5): lee /etc/nexora-tunnel/ssh-limits.tsv
 # (usuario<TAB>max_sessions; 0 = ilimitado). Si un usuario supera su límite,
 # mata con TERM las sesiones sobrantes MÁS ANTIGUAS (etimes descendente).
-limits=/etc/hextunnel/ssh-limits.tsv
+limits=/etc/nexora-tunnel/ssh-limits.tsv
 [[ -s "$limits" ]] || exit 0
-exec 9>/run/lock/hextunnel-ssh-limit.lock
+exec 9>/run/lock/nexora-tunnel-ssh-limit.lock
 flock -n 9 || exit 0
 while IFS=$'\t ' read -r username maximum _; do
   [[ -n "$username" && "$username" != \#* && "$maximum" =~ ^[0-9]+$ && "$maximum" -gt 0 ]] || continue
@@ -93,22 +93,22 @@ while IFS=$'\t ' read -r username maximum _; do
   done
 done < "$limits"
 EOF
-  install_systemd_unit hextunnel-ssh-limit.service 644 <<'EOF'
+  install_systemd_unit nexora-tunnel-ssh-limit.service 644 <<'EOF'
 [Unit]
 Description=Enforce Nexora Tunnel SSH per-user session limits
 After=ssh.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/hextunnel-ssh-limit
+ExecStart=/usr/local/sbin/nexora-tunnel-ssh-limit
 User=root
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
-ReadOnlyPaths=/etc/hextunnel/ssh-limits.tsv
+ReadOnlyPaths=/etc/nexora-tunnel/ssh-limits.tsv
 EOF
-  install_systemd_unit hextunnel-ssh-limit.timer 644 <<'EOF'
+  install_systemd_unit nexora-tunnel-ssh-limit.timer 644 <<'EOF'
 [Unit]
 Description=Run Nexora Tunnel SSH session limiter
 
@@ -121,7 +121,7 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 EOF
-  safe_restart_service hextunnel-ssh-limit.timer
+  safe_restart_service nexora-tunnel-ssh-limit.timer
 }
 
 ssh_install_fail2ban() {
@@ -132,15 +132,15 @@ ssh_install_fail2ban() {
   local ports
   ports="$(ssh_ports | awk '$1 == "tcp" {print $2}' | paste -sd, -)"
   [[ -n "$ports" ]] || die "No se pudieron determinar los puertos SSH para fail2ban."
-  write_file /etc/fail2ban/jail.d/hextunnel-sshd.local 644 <<EOF
+  write_file /etc/fail2ban/jail.d/nexora-tunnel-sshd.local 644 <<EOF
 [sshd]
 enabled = true
 backend = systemd
 port = $ports
-maxretry = ${HEXTUNNEL_SSH_MAX_RETRIES:-5}
-findtime = ${HEXTUNNEL_SSH_FIND_TIME:-600}
-bantime = ${HEXTUNNEL_SSH_BAN_TIME:-3600}
-ignoreip = 127.0.0.1/8 ::1 ${HEXTUNNEL_ADMIN_IP:-}
+maxretry = ${NEXORA_TUNNEL_SSH_MAX_RETRIES:-5}
+findtime = ${NEXORA_TUNNEL_SSH_FIND_TIME:-600}
+bantime = ${NEXORA_TUNNEL_SSH_BAN_TIME:-3600}
+ignoreip = 127.0.0.1/8 ::1 ${NEXORA_TUNNEL_ADMIN_IP:-}
 EOF
   safe_restart_service fail2ban "fail2ban-client -t"
 }
@@ -152,7 +152,7 @@ ssh_install_sslh() {
   run_cmd systemctl reset-failed sslh || true
   ensure_dir 755 /etc/sslh
 
-  write_file /etc/sslh/hextunnel.cfg 640 <<'EOF'
+  write_file /etc/sslh/nexora-tunnel.cfg 640 <<'EOF'
 foreground: true;
 inetd: false;
 numeric: true;
@@ -168,20 +168,20 @@ protocols:
   { name: "http"; host: "127.0.0.1"; port: "10080"; }
 );
 EOF
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || chown root:sslh /etc/sslh/hextunnel.cfg
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || chown root:sslh /etc/sslh/nexora-tunnel.cfg
 
-  write_file /usr/local/sbin/hextunnel-sslh 755 <<'EOF'
+  write_file /usr/local/sbin/nexora-tunnel-sslh 755 <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 for binary in /usr/sbin/sslh-select /usr/sbin/sslh-fork /usr/sbin/sslh; do
   [[ -x "$binary" ]] || continue
-  exec "$binary" -F/etc/sslh/hextunnel.cfg
+  exec "$binary" -F/etc/sslh/nexora-tunnel.cfg
 done
 echo "No se encontró un binario SSLH compatible." >&2
 exit 127
 EOF
 
-  install_systemd_unit hextunnel-sslh.service 644 <<'EOF'
+  install_systemd_unit nexora-tunnel-sslh.service 644 <<'EOF'
 [Unit]
 Description=Nexora Tunnel SSH/HTTP protocol multiplexer
 After=network-online.target ssh.service
@@ -191,7 +191,7 @@ Wants=network-online.target
 Type=simple
 User=sslh
 Group=sslh
-ExecStart=/usr/local/sbin/hextunnel-sslh
+ExecStart=/usr/local/sbin/nexora-tunnel-sslh
 Restart=on-failure
 RestartSec=2s
 NoNewPrivileges=true
@@ -202,7 +202,7 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6
-ReadOnlyPaths=/etc/sslh/hextunnel.cfg
+ReadOnlyPaths=/etc/sslh/nexora-tunnel.cfg
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 
@@ -210,8 +210,8 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 WantedBy=multi-user.target
 EOF
 
-  safe_restart_service hextunnel-sslh \
-    "test -s /etc/sslh/hextunnel.cfg && test -x /usr/local/sbin/hextunnel-sslh"
+  safe_restart_service nexora-tunnel-sslh \
+    "test -s /etc/sslh/nexora-tunnel.cfg && test -x /usr/local/sbin/nexora-tunnel-sslh"
 }
 
 ssh_install() {
@@ -219,18 +219,18 @@ ssh_install() {
   ssh_prepare_runtime
   ssh_ensure_certificate
   backup_paths \
-    /etc/ssh/sshd_config.d/90-hextunnel.conf \
-    /etc/stunnel/hextunnel.conf \
+    /etc/ssh/sshd_config.d/90-nexora-tunnel.conf \
+    /etc/stunnel/nexora-tunnel.conf \
     /etc/default/stunnel4 \
-    /etc/sslh/hextunnel.cfg \
-    /usr/local/sbin/hextunnel-sslh \
-    /etc/systemd/system/hextunnel-sslh.service \
+    /etc/sslh/nexora-tunnel.cfg \
+    /usr/local/sbin/nexora-tunnel-sslh \
+    /etc/systemd/system/nexora-tunnel-sslh.service \
     /etc/systemd/system/ws-proxy@.service \
     /etc/socksproxy/proxy.js
 
   local permit_root="prohibit-password"
-  [[ "${HEXTUNNEL_ALLOW_ROOT_PASSWORD:-0}" == 1 ]] && permit_root=yes
-  write_file /etc/ssh/sshd_config.d/90-hextunnel.conf 600 <<EOF
+  [[ "${NEXORA_TUNNEL_ALLOW_ROOT_PASSWORD:-0}" == 1 ]] && permit_root=yes
+  write_file /etc/ssh/sshd_config.d/90-nexora-tunnel.conf 600 <<EOF
 # Managed by Nexora Tunnel. Local changes belong in another drop-in.
 Port 22
 Port 299
@@ -247,8 +247,8 @@ MaxAuthTries 4
 LoginGraceTime 30
 EOF
 
-  write_file /etc/stunnel/hextunnel.conf 600 <<'EOF'
-pid = /run/stunnel4/hextunnel.pid
+  write_file /etc/stunnel/nexora-tunnel.conf 600 <<'EOF'
+pid = /run/stunnel4/nexora-tunnel.pid
 cert = /etc/xray/xray.crt
 key = /etc/xray/xray.key
 client = no
@@ -323,7 +323,7 @@ EOF
 
   safe_restart_service ssh "sshd -t"
   safe_restart_service stunnel4 \
-    "openssl x509 -in /etc/xray/xray.crt -noout && test -s /etc/stunnel/hextunnel.conf"
+    "openssl x509 -in /etc/xray/xray.crt -noout && test -s /etc/stunnel/nexora-tunnel.conf"
   local port
   for port in 25 2082 2086 10080; do
     safe_restart_service "ws-proxy@$port"
@@ -337,23 +337,23 @@ ssh_uninstall() {
   for port in 25 2082 2086 10080; do
     safe_stop_disable_service "ws-proxy@$port"
   done
-  safe_stop_disable_service hextunnel-ssh-limit.timer
+  safe_stop_disable_service nexora-tunnel-ssh-limit.timer
   safe_stop_disable_service fail2ban
   safe_stop_disable_service stunnel4
-  safe_stop_disable_service hextunnel-sslh
+  safe_stop_disable_service nexora-tunnel-sslh
   for path in \
-    /etc/ssh/sshd_config.d/90-hextunnel.conf \
-    /etc/stunnel/hextunnel.conf \
+    /etc/ssh/sshd_config.d/90-nexora-tunnel.conf \
+    /etc/stunnel/nexora-tunnel.conf \
     /etc/default/stunnel4 \
-    /etc/sslh/hextunnel.cfg \
-    /usr/local/sbin/hextunnel-sslh \
-    /etc/systemd/system/hextunnel-sslh.service \
+    /etc/sslh/nexora-tunnel.cfg \
+    /usr/local/sbin/nexora-tunnel-sslh \
+    /etc/systemd/system/nexora-tunnel-sslh.service \
     /etc/systemd/system/ws-proxy@.service \
     /etc/socksproxy/proxy.js \
-    /etc/fail2ban/jail.d/hextunnel-sshd.local \
-    /usr/local/sbin/hextunnel-ssh-limit \
-    /etc/systemd/system/hextunnel-ssh-limit.service \
-    /etc/systemd/system/hextunnel-ssh-limit.timer; do
+    /etc/fail2ban/jail.d/nexora-tunnel-sshd.local \
+    /usr/local/sbin/nexora-tunnel-ssh-limit \
+    /etc/systemd/system/nexora-tunnel-ssh-limit.service \
+    /etc/systemd/system/nexora-tunnel-ssh-limit.timer; do
     backup_path "$path"
     run_cmd rm -f "$path"
   done
@@ -368,23 +368,23 @@ ssh_uninstall() {
 ssh_validate() {
   ssh_prepare_runtime
   command_exists sshd && sshd -t
-  [[ ! -f /etc/stunnel/hextunnel.conf ]] || test -s /etc/xray/xray.key
-  [[ -s /etc/sslh/hextunnel.cfg && -x /usr/local/sbin/hextunnel-sslh ]]
-  runuser -u sslh -- test -r /etc/sslh/hextunnel.cfg
-  systemctl is-active --quiet hextunnel-sslh
-  [[ ! -f /etc/fail2ban/jail.d/hextunnel-sshd.local ]] || fail2ban-client -t >/dev/null
+  [[ ! -f /etc/stunnel/nexora-tunnel.conf ]] || test -s /etc/xray/xray.key
+  [[ -s /etc/sslh/nexora-tunnel.cfg && -x /usr/local/sbin/nexora-tunnel-sslh ]]
+  runuser -u sslh -- test -r /etc/sslh/nexora-tunnel.cfg
+  systemctl is-active --quiet nexora-tunnel-sslh
+  [[ ! -f /etc/fail2ban/jail.d/nexora-tunnel-sshd.local ]] || fail2ban-client -t >/dev/null
 }
 
 ssh_doctor() {
   local failed=0 port
   printf 'ssh=%s sslh=%s stunnel=%s fail2ban=%s limiter=%s ports=' \
     "$(systemctl is-active ssh 2>/dev/null || true)" \
-    "$(systemctl is-active hextunnel-sslh 2>/dev/null || true)" \
+    "$(systemctl is-active nexora-tunnel-sslh 2>/dev/null || true)" \
     "$(systemctl is-active stunnel4 2>/dev/null || true)" \
     "$(systemctl is-active fail2ban 2>/dev/null || true)" \
-    "$(systemctl is-active hextunnel-ssh-limit.timer 2>/dev/null || true)"
+    "$(systemctl is-active nexora-tunnel-ssh-limit.timer 2>/dev/null || true)"
   systemctl is-active --quiet ssh || failed=1
-  systemctl is-active --quiet hextunnel-sslh || failed=1
+  systemctl is-active --quiet nexora-tunnel-sslh || failed=1
   systemctl is-active --quiet stunnel4 || failed=1
   ssh_prepare_runtime
   sshd -t >/dev/null 2>&1 || failed=1

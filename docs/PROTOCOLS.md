@@ -10,8 +10,8 @@
 Servidor únicamente; la app Nexora Tunnel se mejora después. Puertos nuevos:
 TCP 8443 (Reality), TCP+UDP 8388 (Shadowsocks 2022), TCP+UDP 8389
 (Shadowsocks legacy). El coordinador los añade a la lista del firewall
-en `legacy/modules/40-base.sh` (`_hextunnel_fw_tcp_ports` /
-`_hextunnel_fw_udp_ports`); sin ellos el firewall con política DROP los
+en `legacy/modules/40-base.sh` (`_nexora_tunnel_fw_tcp_ports` /
+`_nexora_tunnel_fw_udp_ports`); sin ellos el firewall con política DROP los
 tira en silencio, igual que pasó con los puertos NTLS 80/8080/8880.
 
 ### VLESS + Reality (puerto 8443)
@@ -108,7 +108,7 @@ exactamente una ocurrencia de la URL del .deb en todo el instalador).
 - **UDP 443** (`$TUIC_PORT`, definido en `legacy/modules/30-prompts.sh`).
   El **TCP 443 sigue siendo de Xray**: TCP y UDP son espacios distintos
   y no chocan; TUIC es UDP puro por diseño QUIC. El firewall
-  (`legacy/modules/40-base.sh`, `_hextunnel_fw_udp_ports`) lleva
+  (`legacy/modules/40-base.sh`, `_nexora_tunnel_fw_udp_ports`) lleva
   `"$TUIC_PORT"`, y el módulo añade la regla idempotente en la caja
   (mismo patrón que Hysteria 2).
 
@@ -143,7 +143,7 @@ v1; no hay recarga en vivo).
   también. Valida con `sing-box check` antes de instalar; si falla, no
   toca la configuración activa.
 - Límite de conexiones por defecto: 1 (registro
-  `/etc/hextunnel/tuic-limits.tsv`, mismo patrón que el resto de
+  `/etc/nexora-tunnel/tuic-limits.tsv`, mismo patrón que el resto de
   protocolos; el monitor lo leerá cuando se integre TUIC en él).
 - Las contraseñas se muestran siempre visibles en el menú (regla de
   Pedro 2026-12-01): se escriben viendo lo que se teclea y se
@@ -175,7 +175,7 @@ que ampliarlo a 00..12 (ver MANIFEST.md del trabajo TUIC).
 
 TUIC NO es un componente nuevo del actualizador: usa el binario del
 componente `sing-box` que ya existe (`lib/versions.sh`,
-`HEXTUNNEL_UPDATE_COMPONENTS`). Solo se añade `tuic` al mapa
+`NEXORA_TUNNEL_UPDATE_COMPONENTS`). Solo se añade `tuic` al mapa
 `versions_component_for_module` (→ `sing-box`) para que el actualizador
 lo trate como ese componente.
 
@@ -432,7 +432,7 @@ puerto con regla idempotente, como hace Hysteria 2).
   zivpn-exp). NaïveProxy y Brook no tienen su cron todavía: sus
   expiraciones se registran y se muestran, pero nadie las aplica.
 - **Límites de conexión:** los TSV de límites por protocolo
-  (`/etc/hextunnel/*-limits.tsv`) no tienen entradas nicho; el monitor
+  (`/etc/nexora-tunnel/*-limits.tsv`) no tienen entradas nicho; el monitor
   muestra los cuatro servicios como una línea de estado
   (activo/inactivo), como SlowDNS/UDP Custom/SlipStream.
 - **NaïveProxy en ARM64:** sin artefacto precompilado verificado

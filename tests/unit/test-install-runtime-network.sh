@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-TMP="$(mktemp -d /tmp/hextunnel-install-runtime-test.XXXXXX)"
+TMP="$(mktemp -d /tmp/nexora-tunnel-install-runtime-test.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 command_exists() { command -v "$1" >/dev/null 2>&1; }
@@ -13,8 +13,8 @@ log_success() { :; }
 log_debug() { :; }
 log_dry() { :; }
 
-export HEXTUNNEL_ARTIFACT_CACHE_DIR="$TMP/cache"
-export HEXTUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_ARTIFACT_CACHE_DIR="$TMP/cache"
+export NEXORA_TUNNEL_DRY_RUN=0
 
 # shellcheck disable=SC1091
 source "$ROOT/lib/install-runtime.sh"
@@ -35,15 +35,15 @@ if ipv6_ssh_session_active; then
   exit 1
 fi
 
-HEXTUNNEL_DRY_RUN=1
-HEXTUNNEL_PREFETCH_STARTED=0
+NEXORA_TUNNEL_DRY_RUN=1
+NEXORA_TUNNEL_PREFETCH_STARTED=0
 artifact_prefetch_xray() {
   printf 'unexpected\n' > "$TMP/dry-run-prefetch-called"
 }
 artifact_prefetch_selected_modules xray
-[[ "$HEXTUNNEL_PREFETCH_STARTED" == 0 ]]
+[[ "$NEXORA_TUNNEL_PREFETCH_STARTED" == 0 ]]
 [[ ! -e "$TMP/dry-run-prefetch-called" ]]
-HEXTUNNEL_DRY_RUN=0
+NEXORA_TUNNEL_DRY_RUN=0
 
 printf 'verified parallel artifact\n' > "$TMP/source.bin"
 expected="$(sha256sum "$TMP/source.bin" | awk '{print $1}')"
@@ -61,7 +61,7 @@ cmp -s "$TMP/source.bin" "$shared_tmp/materialized.bin"
 [[ "$(stat -c '%a' "$shared_tmp")" == 1777 ]]
 artifact_cache_validate "$key"
 
-printf 'corrupt\n' > "$HEXTUNNEL_ARTIFACT_CACHE_DIR/$key"
+printf 'corrupt\n' > "$NEXORA_TUNNEL_ARTIFACT_CACHE_DIR/$key"
 if artifact_cache_validate "$key"; then
   echo 'corrupt cached artifact was accepted' >&2
   exit 1

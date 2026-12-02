@@ -14,7 +14,7 @@ SLOWDNS_NS="${2:-}"
 [[ "$SLOWDNS_NS" =~ ^[A-Za-z0-9.-]+$ ]] || compat_error "Nameserver SlowDNS inválido."
 [[ "$DOMAIN" != "$SLOWDNS_NS" ]] || compat_error "Los dominios de SlowDNS y SlipStream deben ser diferentes."
 
-ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
+ROOT="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}"
 [[ -f "$ROOT/lib/common.sh" ]] || ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 for file in common logging backup rollback systemd firewall nat secrets validation modules framework; do
   # shellcheck disable=SC1090
@@ -22,16 +22,16 @@ for file in common logging backup rollback systemd firewall nat secrets validati
 done
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
 
-HEXTUNNEL_SLIPSTREAM_DOMAIN="$DOMAIN"
-HEXTUNNEL_SLOWDNS_NS="$SLOWDNS_NS"
-HEXTUNNEL_NON_INTERACTIVE=1
-HEXTUNNEL_NO_REBOOT=1
-HEXTUNNEL_FORCE=1
-export HEXTUNNEL_SLIPSTREAM_DOMAIN HEXTUNNEL_SLOWDNS_NS
-export HEXTUNNEL_NON_INTERACTIVE HEXTUNNEL_NO_REBOOT HEXTUNNEL_FORCE
+NEXORA_TUNNEL_SLIPSTREAM_DOMAIN="$DOMAIN"
+NEXORA_TUNNEL_SLOWDNS_NS="$SLOWDNS_NS"
+NEXORA_TUNNEL_NON_INTERACTIVE=1
+NEXORA_TUNNEL_NO_REBOOT=1
+NEXORA_TUNNEL_FORCE=1
+export NEXORA_TUNNEL_SLIPSTREAM_DOMAIN NEXORA_TUNNEL_SLOWDNS_NS
+export NEXORA_TUNNEL_NON_INTERACTIVE NEXORA_TUNNEL_NO_REBOOT NEXORA_TUNNEL_FORCE
 
 validate_operating_system
 validate_architecture

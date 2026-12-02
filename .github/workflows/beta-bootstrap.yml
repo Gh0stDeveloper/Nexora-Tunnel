@@ -20,7 +20,7 @@ jobs:
       - name: Verify pinned beta archive and entrypoint
         run: |
           sudo env \
-            HEXTUNNEL_BETA_ACK=ACEPTO_BETA_PRIVADA \
-            HEXTUNNEL_BETA_REF="$BETA_SOURCE_SHA" \
-            HEXTUNNEL_BETA_VERIFY_ONLY=1 \
+            NEXORA_TUNNEL_BETA_ACK=ACEPTO_BETA_PRIVADA \
+            NEXORA_TUNNEL_BETA_REF="$BETA_SOURCE_SHA" \
+            NEXORA_TUNNEL_BETA_VERIFY_ONLY=1 \
             bash ./beta-install.sh

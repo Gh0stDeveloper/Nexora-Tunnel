@@ -24,7 +24,7 @@ jobs:
       - name: Check private license entrypoints
         run: |
           shellcheck --severity=error \
-            bin/hextunnel-license \
-            bin/hextunnel-install-license-runtime \
-            bin/hextunnel-private-install \
-            bin/hextunnel-private-upgrade
+            bin/nexora-tunnel-license \
+            bin/nexora-tunnel-install-license-runtime \
+            bin/nexora-tunnel-private-install \
+            bin/nexora-tunnel-private-upgrade

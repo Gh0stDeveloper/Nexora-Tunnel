@@ -1,13 +1,13 @@
 #!/bin/bash
 # GENERATED FILE: edit src/modules/*.sh and run python3 tools/build.py
 # Runtime safety controls. These checks fail before the installer modifies the VPS.
-HEXTUNNEL_NO_REBOOT="${HEXTUNNEL_NO_REBOOT:-0}"
-for _hextunnel_arg in "$@"; do
-  case "$_hextunnel_arg" in
-    --no-reboot) HEXTUNNEL_NO_REBOOT=1 ;;
+NEXORA_TUNNEL_NO_REBOOT="${NEXORA_TUNNEL_NO_REBOOT:-0}"
+for _nexora_tunnel_arg in "$@"; do
+  case "$_nexora_tunnel_arg" in
+    --no-reboot) NEXORA_TUNNEL_NO_REBOOT=1 ;;
   esac
 done
-unset _hextunnel_arg
+unset _nexora_tunnel_arg
 
 if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
   echo "ERROR: Nexora Tunnel debe ejecutarse como root." >&2
@@ -22,11 +22,11 @@ if ! command -v systemctl >/dev/null 2>&1; then
   exit 1
 fi
 
-_hextunnel_free_kb="$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}')"
-if [[ "$_hextunnel_free_kb" =~ ^[0-9]+$ ]] && (( _hextunnel_free_kb < 1048576 )); then
+_nexora_tunnel_free_kb="$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}')"
+if [[ "$_nexora_tunnel_free_kb" =~ ^[0-9]+$ ]] && (( _nexora_tunnel_free_kb < 1048576 )); then
   echo "ADVERTENCIA: hay menos de 1 GiB libre en la partición raíz." >&2
 fi
-unset _hextunnel_free_kb
+unset _nexora_tunnel_free_kb
 #
 # Copyright (c) 2026 Hex Applications. Todos los derechos reservados.
 # Uso permitido según LICENSE. Prohibida la copia, modificación o
@@ -38,7 +38,7 @@ clear
 
 export DEBIAN_FRONTEND=noninteractive
 source /etc/os-release
-LOG_FILE="/var/log/hextunnel_install.log"
+LOG_FILE="/var/log/nexora-tunnel_install.log"
 : > "$LOG_FILE" 2>/dev/null || true
 # The install log can contain credentials and tokens; keep it root-only.
 chmod 600 "$LOG_FILE" 2>/dev/null || true
@@ -49,8 +49,8 @@ chmod 600 "$LOG_FILE" 2>/dev/null || true
 # explícita antes de "# Finishing" y trampa EXIT para salidas por error).
 # El log es un archivo, no una pantalla del menú: esto no oculta nada en
 # el menú/panel (las contraseñas ahí siempre se muestran, regla de Pedro).
-_hextunnel_mask_literal() {
-  # _hextunnel_mask_literal <valor> — reemplaza TODAS las ocurrencias
+_nexora_tunnel_mask_literal() {
+  # _nexora_tunnel_mask_literal <valor> — reemplaza TODAS las ocurrencias
   # literales de <valor> en stdin por [REDACTED] (sin regex, así que
   # valen caracteres especiales). Si no hay valor, pasa el texto tal cual.
   local _secret="$1"
@@ -67,22 +67,22 @@ _hextunnel_mask_literal() {
     }
   '
 }
-_hextunnel_mask_chain() {
+_nexora_tunnel_mask_chain() {
   # Aplica el enmascarado literal de cada variable secreta conocida del
   # instalador, en cadena, sobre stdin. Sin valores definidos, no cambia nada.
   local _tmp _next _v
-  _tmp=$(mktemp /tmp/hextunnel-mask.XXXXXX) || { cat; return 0; }
-  _next=$(mktemp /tmp/hextunnel-mask.XXXXXX) || { rm -f "$_tmp"; cat; return 0; }
+  _tmp=$(mktemp /tmp/nexora-tunnel-mask.XXXXXX) || { cat; return 0; }
+  _next=$(mktemp /tmp/nexora-tunnel-mask.XXXXXX) || { rm -f "$_tmp"; cat; return 0; }
   cat > "$_tmp"
   for _v in "${PASSWORD:-}" "${OBFS:-}" "${KEY:-}" "${MYID:-}" "${HYST2_INITIAL_TOKEN:-}" "${_default_password:-}" "${_default_obfs:-}"; do
     [[ -n "$_v" ]] || continue
-    _hextunnel_mask_literal "$_v" < "$_tmp" > "$_next" || true
+    _nexora_tunnel_mask_literal "$_v" < "$_tmp" > "$_next" || true
     mv "$_next" "$_tmp" 2>/dev/null || true
   done
   cat "$_tmp"
   rm -f "$_tmp" "$_next"
 }
-hextunnel_mask_stream() {
+nexora_tunnel_mask_stream() {
   # Lee stdin, enmascara secretos conocidos y escribe a stdout: bloques
   # de clave privada PEM, tokens de Telegram, UUIDs, pares clave=valor
   # (password/token/secret/auth) y Authorization, más los valores
@@ -104,7 +104,7 @@ hextunnel_mask_stream() {
     -e 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/[UUID]/g' \
     -e 's/(password|passwd|token|secret|auth_str|obfs-password)(["=: ]+)[^[:space:],}]*/\1\2[REDACTED]/Ig' \
     -e 's/(Authorization:[[:space:]]*(Bearer|Basic)[[:space:]]+)[^[:space:]]+/\1[REDACTED]/Ig' \
-  | _hextunnel_mask_chain
+  | _nexora_tunnel_mask_chain
 }
 mask_install_log() {
   # Enmascara los secretos del log de instalación, in situ y atómicamente
@@ -112,8 +112,8 @@ mask_install_log() {
   # instalador si el log no existe o no se puede escribir.
   [[ -s "${LOG_FILE:-}" ]] || return 0
   local _tmp
-  _tmp=$(mktemp /var/log/hextunnel_install.log.mask.XXXXXX) || return 0
-  if hextunnel_mask_stream < "$LOG_FILE" > "$_tmp" 2>/dev/null; then
+  _tmp=$(mktemp /var/log/nexora-tunnel_install.log.mask.XXXXXX) || return 0
+  if nexora_tunnel_mask_stream < "$LOG_FILE" > "$_tmp" 2>/dev/null; then
     mv "$_tmp" "$LOG_FILE" 2>/dev/null || rm -f "$_tmp"
     chmod 600 "$LOG_FILE" 2>/dev/null || true
   else
@@ -181,7 +181,7 @@ ofus() {
     echo "$txtofus" | rev
 }
 
-validar_key_hextunnel() {
+validar_key_nexora_tunnel() {
     local keyuser prefijo resto keyraw ip_port valuekey miip resp tmpfile
     local intentos=0 max_intentos=5
     miip="$(wget -qO- --timeout=5 https://ipv4.icanhazip.com)"
@@ -249,7 +249,7 @@ validar_key_hextunnel() {
     done
 }
 
-validar_key_hextunnel
+validar_key_nexora_tunnel
 clear
 
 read -p "Ingresa tu Dominio/Subdominio para Xray (o presiona enter para usar la IP): " -e -i "$(curl -4 -s --max-time 2 https://ipv4.icanhazip.com || hostname -I | awk '{print $1}')" DOMAIN
@@ -359,7 +359,7 @@ UDP_CUSTOM_PORT="36717"
 ZIVPN_PORT="5667"
 TUIC_PORT="443"
 # No published default: generate a random per-VPS obfs/password so a fresh
-# install never ships the well-known "HexTunnel" credential. The operator
+# install never ships the well-known "NexoraTunnel" credential. The operator
 # may override both at the prompts below; the chosen values are printed
 # once in the install summary.
 if command -v openssl >/dev/null 2>&1; then
@@ -392,33 +392,33 @@ MyVPS_Time='Africa/Accra'
 
 # Telegram notification credentials are loaded from environment variables or
 # a local secrets file. config/secrets.env is intentionally ignored by Git.
-HEXTUNNEL_SECRETS_FILE="${HEXTUNNEL_SECRETS_FILE:-/etc/hextunnel/secrets.env}"
-if [[ ! -f "$HEXTUNNEL_SECRETS_FILE" && -n "${BASH_SOURCE[0]:-}" ]]; then
-  _hextunnel_source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P || true)"
-  if [[ -n "$_hextunnel_source_dir" && -f "$_hextunnel_source_dir/config/secrets.env" ]]; then
-    HEXTUNNEL_SECRETS_FILE="$_hextunnel_source_dir/config/secrets.env"
+NEXORA_TUNNEL_SECRETS_FILE="${NEXORA_TUNNEL_SECRETS_FILE:-/etc/nexora-tunnel/secrets.env}"
+if [[ ! -f "$NEXORA_TUNNEL_SECRETS_FILE" && -n "${BASH_SOURCE[0]:-}" ]]; then
+  _nexora_tunnel_source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P || true)"
+  if [[ -n "$_nexora_tunnel_source_dir" && -f "$_nexora_tunnel_source_dir/config/secrets.env" ]]; then
+    NEXORA_TUNNEL_SECRETS_FILE="$_nexora_tunnel_source_dir/config/secrets.env"
   fi
 fi
-if [[ -f "$HEXTUNNEL_SECRETS_FILE" ]]; then
+if [[ -f "$NEXORA_TUNNEL_SECRETS_FILE" ]]; then
   # shellcheck disable=SC1090
-  source "$HEXTUNNEL_SECRETS_FILE"
+  source "$NEXORA_TUNNEL_SECRETS_FILE"
 fi
-My_Chat_ID="${HEXTUNNEL_TELEGRAM_CHAT_ID:-}"
-My_Bot_Key="${HEXTUNNEL_TELEGRAM_BOT_TOKEN:-}"
-unset _hextunnel_source_dir
+My_Chat_ID="${NEXORA_TUNNEL_TELEGRAM_CHAT_ID:-}"
+My_Bot_Key="${NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN:-}"
+unset _nexora_tunnel_source_dir
 
 # INF-C4: persist the Telegram credentials for the health checker in a
 # root-only secrets file (never embedded in the checker script itself).
 # Only written when the operator supplied both values and no secrets file
 # exists yet, so an existing file (e.g. managed by the modern framework)
 # is never clobbered.
-if [[ -n "$My_Chat_ID" && -n "$My_Bot_Key" && ! -f /etc/hextunnel/secrets.env ]]; then
-  install -d -m 700 /etc/hextunnel
-  install -m 600 /dev/null /etc/hextunnel/secrets.env
+if [[ -n "$My_Chat_ID" && -n "$My_Bot_Key" && ! -f /etc/nexora-tunnel/secrets.env ]]; then
+  install -d -m 700 /etc/nexora-tunnel
+  install -m 600 /dev/null /etc/nexora-tunnel/secrets.env
   {
-    printf 'HEXTUNNEL_TELEGRAM_CHAT_ID=%q\n' "$My_Chat_ID"
-    printf 'HEXTUNNEL_TELEGRAM_BOT_TOKEN=%q\n' "$My_Bot_Key"
-  } > /etc/hextunnel/secrets.env
+    printf 'NEXORA_TUNNEL_TELEGRAM_CHAT_ID=%q\n' "$My_Chat_ID"
+    printf 'NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN=%q\n' "$My_Bot_Key"
+  } > /etc/nexora-tunnel/secrets.env
 fi
 
 function ip_address(){
@@ -439,13 +439,13 @@ systemctl disable systemd-resolved 2>/dev/null
 
 SSH_SERVICE="ssh"; STUNNEL_SERVICE="stunnel4"; SQUID_SERVICE="squid"; SSLH_SERVICE="sslh"; NGINX_SERVICE="nginx"; SFTP_SUBSYSTEM="internal-sftp"
 
-mkdir -p /etc/stunnel /etc/nginx/conf.d /etc/deekayvpn /var/run/sslh /etc/xray
-echo "$DOMAIN" > /etc/deekayvpn/domain.txt
-echo "$SlipstreamDomain" > /etc/deekayvpn/slipstream_domain.txt
+mkdir -p /etc/stunnel /etc/nginx/conf.d /etc/nexora-tunnel/deekayvpn /var/run/sslh /etc/xray
+echo "$DOMAIN" > /etc/nexora-tunnel/deekayvpn/domain.txt
+echo "$SlipstreamDomain" > /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt
 # INF-M15: persist the SlowDNS nameserver so the beta finalizer can find it
 # even if the systemd unit is later replaced.
-echo "$Nameserver" > /etc/deekayvpn/slowdns_ns.txt
-chmod 600 /etc/deekayvpn/slowdns_ns.txt
+echo "$Nameserver" > /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt
+chmod 600 /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt
 ssh-keygen -A >/dev/null 2>&1 || true
 
 command -v ss >/dev/null 2>&1 || apt-get install -y iproute2
@@ -487,12 +487,12 @@ fi
 
 SSH_CLIENT_IP="$(echo "${SSH_CONNECTION:-}" | awk '{print $1}')"
 # INF-M3: record the pre-install IPv6 state so uninstall can restore it.
-mkdir -p /etc/deekayvpn
+mkdir -p /etc/nexora-tunnel/deekayvpn
 {
   printf 'all=%s\n' "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 0)"
   printf 'default=%s\n' "$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6 2>/dev/null || echo 0)"
-} > /etc/deekayvpn/ipv6-state.env
-chmod 600 /etc/deekayvpn/ipv6-state.env
+} > /etc/nexora-tunnel/deekayvpn/ipv6-state.env
+chmod 600 /etc/nexora-tunnel/deekayvpn/ipv6-state.env
 if [[ "$SSH_CLIENT_IP" == *:* ]]; then
     echo "Tu sesion SSH actual usa IPv6 ($SSH_CLIENT_IP) - se omite deshabilitar IPv6 para no cortar la conexion."
 else
@@ -519,30 +519,30 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y "${AVAILABLE_PACKAGES[@]}"
 # the current SSH session is never cut, and only if every accept succeeds.
 # Ports come from this installer's own variables; the rules are added
 # idempotently (iptables -C first) so re-runs do not duplicate them.
-_hextunnel_fw_ok=1
-_hextunnel_fw_add() { iptables -C "$@" 2>/dev/null || iptables -A "$@" || _hextunnel_fw_ok=0; }
+_nexora_tunnel_fw_ok=1
+_nexora_tunnel_fw_add() { iptables -C "$@" 2>/dev/null || iptables -A "$@" || _nexora_tunnel_fw_ok=0; }
 # 80/8080/8880: Xray NTLS (vless-plain-public) — sin ellos las cuentas
 # VMess/VLESS sin TLS agotan el tiempo tras el DROP por defecto.
-_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880 8443 8388 8389 1194 8447 8444 8445 8446 9999)
-_hextunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" "$TUIC_PORT" 53 8388 8389 51820 1194 500 4500 9999)
-_hextunnel_fw_add INPUT -i lo -j ACCEPT
-_hextunnel_fw_add INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-for _fw_port in "${_hextunnel_fw_tcp_ports[@]}"; do
-  _hextunnel_fw_add INPUT -p tcp --dport "$_fw_port" -j ACCEPT
+_nexora_tunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880 8443 8388 8389 1194 8447 8444 8445 8446 9999)
+_nexora_tunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" "$TUIC_PORT" 53 8388 8389 51820 1194 500 4500 9999)
+_nexora_tunnel_fw_add INPUT -i lo -j ACCEPT
+_nexora_tunnel_fw_add INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+for _fw_port in "${_nexora_tunnel_fw_tcp_ports[@]}"; do
+  _nexora_tunnel_fw_add INPUT -p tcp --dport "$_fw_port" -j ACCEPT
 done
-for _fw_port in "${_hextunnel_fw_udp_ports[@]}"; do
-  _hextunnel_fw_add INPUT -p udp --dport "$_fw_port" -j ACCEPT
+for _fw_port in "${_nexora_tunnel_fw_udp_ports[@]}"; do
+  _nexora_tunnel_fw_add INPUT -p udp --dport "$_fw_port" -j ACCEPT
 done
 unset _fw_port
-if [[ "$_hextunnel_fw_ok" == 1 ]]; then
+if [[ "$_nexora_tunnel_fw_ok" == 1 ]]; then
   iptables -P INPUT DROP || true
   netfilter-persistent save >/dev/null 2>&1 || iptables-save > /etc/iptables/rules.v4 2>/dev/null || true
   echo "Firewall con política por defecto DENY aplicado y persistido."
 else
   echo "ADVERTENCIA: no se pudieron aplicar todas las reglas de firewall; se conserva la política anterior." >&2
 fi
-unset _hextunnel_fw_ok _hextunnel_fw_tcp_ports _hextunnel_fw_udp_ports
-unset -f _hextunnel_fw_add
+unset _nexora_tunnel_fw_ok _nexora_tunnel_fw_tcp_ports _nexora_tunnel_fw_udp_ports
+unset -f _nexora_tunnel_fw_add
 
 systemctl enable "$SSH_SERVICE" || { echo "ERROR: no se pudo habilitar SSH." >&2; exit 1; }
 systemctl enable rsyslog || echo "ADVERTENCIA: no se pudo habilitar rsyslog." >&2
@@ -559,7 +559,7 @@ rm -rf webmin_2.111_all.deb
 # INF-H9: the ssl=0 downgrade was removed; Webmin keeps TLS enabled.
 systemctl restart webmin || true
 
-cat <<'deekay77' > /etc/nexora-tunnel-banner
+cat <<'nexora77' > /etc/nexora-tunnel-banner
 <br><font color="#C12267">NEXORA TUNNEL | VPN | SERVICE<br></font><br>
 <font color="#b3b300"> x No DDOS<br></font>
 <font color="#00cc00"> x No Torrent<br></font>
@@ -567,7 +567,7 @@ cat <<'deekay77' > /etc/nexora-tunnel-banner
 <font color="blue"> x No Phishing<br></font>
 <font color="#A810FF"> x No Hacking<br></font><br>
 <font color="red">• BROUGHT TO YOU BY <br></font><font color="#00cccc">https://t.me/RequestLab_X_Canal !<br></font>
-deekay77
+nexora77
 
 
 # OpenSSH
@@ -1224,18 +1224,18 @@ echo "0 0 * * * root /usr/local/bin/exp-check >/dev/null 2>&1" > /etc/cron.d/xra
 # Acción manual: Gestión Xray → Eliminar Cuenta (del_xray).
 cat <<'EOF_XRAY_LIMIT' > /usr/local/bin/xray-limit-check
 #!/bin/bash
-# Verificador de límites Xray: lee /etc/hextunnel/xray-limits.tsv
+# Verificador de límites Xray: lee /etc/nexora-tunnel/xray-limits.tsv
 # (usuario<TAB>máximo) y cuenta las conexiones vistas en los últimos
 # 15 min en /var/log/xray/access.log con EL MISMO programa awk que el
 # monitor (marca XRAY-COUNT-AWK). Solo registra en syslog; nunca elimina
 # ni suspende cuentas.
 set -o pipefail
 umask 077
-DB="/etc/hextunnel/xray-limits.tsv"
+DB="/etc/nexora-tunnel/xray-limits.tsv"
 LOG="/var/log/xray/access.log"
 [ -s "$DB" ] || exit 0
 [ -f "$LOG" ] || exit 0
-exec 9>/run/lock/hextunnel-xray-limit.lock 2>/dev/null || exit 0
+exec 9>/run/lock/nexora-tunnel-xray-limit.lock 2>/dev/null || exit 0
 flock -n 9 || exit 0
 # XRAY-COUNT-AWK-BEGIN
 XRAY_COUNT_AWK='
@@ -1410,20 +1410,20 @@ sed -i "s|IP-ADDRESS|$IPADDR|g" /etc/squid/squid.conf; sed -i "s|Squid_Port1|$Sq
 systemctl restart "$SQUID_SERVICE" || { echo "ERROR: no se pudo reiniciar Squid." >&2; exit 1; }
 
 # Health Checks
-mkdir -p /etc/deekayvpn/health
-cat <<'ServiceChecker' > /etc/deekayvpn/service_checker.sh
+mkdir -p /etc/nexora-tunnel/deekayvpn/health
+cat <<'ServiceChecker' > /etc/nexora-tunnel/deekayvpn/service_checker.sh
 #!/bin/bash
-# Telegram credentials come from /etc/hextunnel/secrets.env (mode 600);
+# Telegram credentials come from /etc/nexora-tunnel/secrets.env (mode 600);
 # the token is never embedded in this script.
-if [[ -r /etc/hextunnel/secrets.env ]]; then
+if [[ -r /etc/nexora-tunnel/secrets.env ]]; then
   # shellcheck disable=SC1091
-  source /etc/hextunnel/secrets.env
+  source /etc/nexora-tunnel/secrets.env
 fi
-MYID="${HEXTUNNEL_TELEGRAM_CHAT_ID:-}"; KEY="${HEXTUNNEL_TELEGRAM_BOT_TOKEN:-}"
+MYID="${NEXORA_TUNNEL_TELEGRAM_CHAT_ID:-}"; KEY="${NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN:-}"
 URL="https://api.telegram.org/bot${KEY}/sendMessage"
 send_telegram_message() { [[ -n "$KEY" && -n "$MYID" ]] || return 0; curl -s --max-time 10 --retry 5 --retry-delay 2 --retry-max-time 10 -d "chat_id=${MYID}&text=$1&disable_web_page_preview=true&parse_mode=markdown" "${URL}" >/dev/null 2>&1; }
 server_ip="IPADDRESS"; datenow=$(date +"%Y-%m-%d %T"); IPCOUNTRY=$(curl -s "https://freeipapi.com/api/json/${server_ip}" | jq -r '.countryName')
-STATE_DIR="/etc/deekayvpn/health"
+STATE_DIR="/etc/nexora-tunnel/deekayvpn/health"
 check_port() { ss -lnt | awk '{print $4}' | grep -q ":$1$"; }
 mark_fail() { local f="$STATE_DIR/$1.fail"; local n=0; [ -f "$f" ] && n=$(cat "$f"); n=$((n+1)); echo "$n" > "$f"; echo "$n"; }
 clear_fail() { rm -f "$STATE_DIR/$1.fail"; }
@@ -1445,31 +1445,31 @@ if check_port 443 && systemctl is-active --quiet xray; then clear_fail xray; els
 if systemctl is-active --quiet hysteria-server; then clear_fail hysteria-server; else restart_after_3_fails hysteria-server hysteria-server "UDP"; fi
 ServiceChecker
 
-chmod 700 /etc/deekayvpn/service_checker.sh
-sed -i "s|IPADDRESS|$IPADDR|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|STUNNELPORT|$Stunnel_Port_Num|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|SSLHPORT|$MainPort|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|SQUIDPORT1|$Squid_Port1|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|SQUIDPORT2|$Squid_Port2|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|NGINXPORT|$Nginx_Port|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|SSHPORT1|$SSH_Port1|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|SSHPORT2|$SSH_Port2|g" /etc/deekayvpn/service_checker.sh
+chmod 700 /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|IPADDRESS|$IPADDR|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|STUNNELPORT|$Stunnel_Port_Num|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|SSLHPORT|$MainPort|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|SQUIDPORT1|$Squid_Port1|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|SQUIDPORT2|$Squid_Port2|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|NGINXPORT|$Nginx_Port|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|SSHPORT1|$SSH_Port1|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|SSHPORT2|$SSH_Port2|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
 
-echo "*/3 * * * * root /bin/bash /etc/deekayvpn/service_checker.sh >/dev/null 2>&1" > /etc/cron.d/service-checker
+echo "*/3 * * * * root /bin/bash /etc/nexora-tunnel/deekayvpn/service_checker.sh >/dev/null 2>&1" > /etc/cron.d/service-checker
 
-mkdir -p /etc/deekayvpn 2>/dev/null
-touch /etc/deekayvpn/ssh_limits.txt
-cat <<'SSHLimitChecker' > /etc/deekayvpn/ssh_limit_checker.sh
+mkdir -p /etc/nexora-tunnel/deekayvpn 2>/dev/null
+touch /etc/nexora-tunnel/deekayvpn/ssh_limits.txt
+cat <<'SSHLimitChecker' > /etc/nexora-tunnel/deekayvpn/ssh_limit_checker.sh
 #!/bin/bash
 # Enforce per-user SSH session limits (ACC-M5). Canonical store:
-# /etc/hextunnel/ssh-limits.tsv (user<TAB>max_sessions; 0 = unlimited).
-# Falls back to the legacy /etc/deekayvpn/ssh_limits.txt (user limit) until
+# /etc/nexora-tunnel/ssh-limits.tsv (user<TAB>max_sessions; 0 = unlimited).
+# Falls back to the legacy /etc/nexora-tunnel/deekayvpn/ssh_limits.txt (user limit) until
 # the TSV exists. Excess OLDEST sessions are killed with TERM; the newest
 # session survives. Mirrors the modern limiter in modules/ssh.sh.
-DB="/etc/hextunnel/ssh-limits.tsv"
-[ -s "$DB" ] || DB="/etc/deekayvpn/ssh_limits.txt"
+DB="/etc/nexora-tunnel/ssh-limits.tsv"
+[ -s "$DB" ] || DB="/etc/nexora-tunnel/deekayvpn/ssh_limits.txt"
 [ -s "$DB" ] || exit 0
-exec 9>/run/lock/hextunnel-ssh-limit.lock 2>/dev/null || exit 0
+exec 9>/run/lock/nexora-tunnel-ssh-limit.lock 2>/dev/null || exit 0
 flock -n 9 || exit 0
 while IFS=$'\t ' read -r suser slimit _; do
   [ -n "$suser" ] || continue
@@ -1491,13 +1491,13 @@ while IFS=$'\t ' read -r suser slimit _; do
   done
 done < "$DB"
 SSHLimitChecker
-chmod 755 /etc/deekayvpn/ssh_limit_checker.sh
-echo "* * * * * root /bin/bash /etc/deekayvpn/ssh_limit_checker.sh >/dev/null 2>&1" > /etc/cron.d/ssh-limit-checker
+chmod 755 /etc/nexora-tunnel/deekayvpn/ssh_limit_checker.sh
+echo "* * * * * root /bin/bash /etc/nexora-tunnel/deekayvpn/ssh_limit_checker.sh >/dev/null 2>&1" > /etc/cron.d/ssh-limit-checker
 # INF-M4: keep the distro logrotate config (backed up once) instead of
 # deleting it, rotate more history, and drop the every-5-minutes forced run;
 # the daily config below is enough.
-if [[ -f /etc/logrotate.d/rsyslog && ! -f /etc/logrotate.d/rsyslog.hextunnel-orig ]]; then
-  cp -p /etc/logrotate.d/rsyslog /etc/logrotate.d/rsyslog.hextunnel-orig
+if [[ -f /etc/logrotate.d/rsyslog && ! -f /etc/logrotate.d/rsyslog.nexora-tunnel-orig ]]; then
+  cp -p /etc/logrotate.d/rsyslog /etc/logrotate.d/rsyslog.nexora-tunnel-orig
 fi
 cat <<'logrotate' > /etc/logrotate.d/rsyslog
 /var/log/syslog /var/log/kern.log /var/log/auth.log /var/log/xray/access.log /var/log/xray/error.log { rotate 14; daily; missingok; notifempty; compress; delaycompress; sharedscripts; postrotate; /usr/lib/rsyslog/rsyslog-rotate; endscript; }
@@ -1552,8 +1552,8 @@ LIMITS
 install -d -m 700 /etc/slowdns
 wget -q -O /etc/slowdns/sldns-server "https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/sldns-server"
 chmod 755 /etc/slowdns/sldns-server
-if [[ -n "${HEXTUNNEL_SLOWDNS_SHA256:-}" ]]; then
-  printf "%s  %s\n" "$HEXTUNNEL_SLOWDNS_SHA256" /etc/slowdns/sldns-server | sha256sum -c - || exit 1
+if [[ -n "${NEXORA_TUNNEL_SLOWDNS_SHA256:-}" ]]; then
+  printf "%s  %s\n" "$NEXORA_TUNNEL_SLOWDNS_SHA256" /etc/slowdns/sldns-server | sha256sum -c - || exit 1
 else
   echo "ADVERTENCIA: SlowDNS heredado se descargó sin checksum configurado."
 fi
@@ -1731,7 +1731,7 @@ if [[ -d /etc/hysteria && ! -e /etc/hysteria1/.migrated-from-legacy ]]; then
     fi
   done
   unset _hyst_file
-  mv /etc/hysteria /etc/hysteria.hextunnel-legacy 2>/dev/null || true
+  mv /etc/hysteria /etc/hysteria.nexora-tunnel-legacy 2>/dev/null || true
   touch /etc/hysteria1/.migrated-from-legacy
 fi
 HYST_PORT="${UDP_PORT##*:}"
@@ -1918,7 +1918,7 @@ if ! systemctl restart hysteria2-server.service; then
 fi
 
 # Creating startup script
-cat <<'deekayz' > /etc/deekaystartup
+cat <<'nexoraz' > /etc/nexora-tunnel-startup
 #!/bin/sh
 ln -fs /usr/share/zoneinfo/MyTimeZone /etc/localtime
 export DEBIAN_FRONTEND=noninteractive
@@ -1934,24 +1934,24 @@ iptables -C INPUT -p udp --dport 36713 -j ACCEPT 2>/dev/null || iptables -I INPU
 
 IFACE=$(ip -4 route ls|grep default|grep -Po '(?<=dev )(\S+)'|head -1)
 iptables -t nat -C PREROUTING -i "$IFACE" -p udp --dport 20000:50000 -j DNAT --to-destination :36712 2>/dev/null || iptables -t nat -A PREROUTING -i "$IFACE" -p udp --dport 20000:50000 -j DNAT --to-destination :36712
-deekayz
+nexoraz
 
-sed -i "s|MyTimeZone|$MyVPS_Time|g" /etc/deekaystartup
-sed -i "s|DNS1|$Dns_1|g" /etc/deekaystartup
-sed -i "s|DNS2|$Dns_2|g" /etc/deekaystartup
+sed -i "s|MyTimeZone|$MyVPS_Time|g" /etc/nexora-tunnel-startup
+sed -i "s|DNS1|$Dns_1|g" /etc/nexora-tunnel-startup
+sed -i "s|DNS2|$Dns_2|g" /etc/nexora-tunnel-startup
 
-cat <<'deekayx' > /etc/systemd/system/deekaystartup.service
+cat <<'nexorax' > /etc/systemd/system/nexora-tunnel-startup.service
 [Unit]
 Description=Custom startup script
-ConditionPathExists=/etc/deekaystartup
+ConditionPathExists=/etc/nexora-tunnel-startup
 [Service]
 Type=oneshot
-ExecStart=/etc/deekaystartup
+ExecStart=/etc/nexora-tunnel-startup
 RemainAfterExit=true
 [Install]
 WantedBy=multi-user.target
-deekayx
-chmod +x /etc/deekaystartup; systemctl enable deekaystartup
+nexorax
+chmod +x /etc/nexora-tunnel-startup; systemctl enable nexora-tunnel-startup
 
 # BadVPN Binary (Provides 127.0.0.1:7300 upstream for UDP Custom)
 if [ "$(getconf LONG_BIT)" == "64" ]; then
@@ -2136,7 +2136,7 @@ umask 077
 TUIC_SYNC_USER_DB="/etc/tuic/users.txt"
 TUIC_SYNC_CONFIG="/etc/tuic/config.json"
 TUIC_SYNC_PORT="${TUIC_PORT:-443}"
-TUIC_SYNC_DOMAIN="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || true)"
+TUIC_SYNC_DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || true)"
 [ -f "$TUIC_SYNC_USER_DB" ] || { echo "tuic-sync-config: no existe $TUIC_SYNC_USER_DB" >&2; exit 1; }
 TUIC_SYNC_TMP="$(mktemp "${TUIC_SYNC_CONFIG}.XXXXXX.json")" || exit 1
 jq -Rn --argjson port "$TUIC_SYNC_PORT" --arg domain "$TUIC_SYNC_DOMAIN" '
@@ -2190,7 +2190,7 @@ ss -ulnH 2>/dev/null | awk '$4 ~ /:443$/ {found=1} END {exit !found}' \
   || echo "ADVERTENCIA: no se ve escucha en UDP 443 tras iniciar TUIC; revisa 'systemctl status tuic-server'." >&2
 
 # Firewall: UDP 443 idempotente (mismo patrón que 64-hysteria2.sh). La
-# lista de 40-base.sh (_hextunnel_fw_udp_ports) también debe llevar
+# lista de 40-base.sh (_nexora_tunnel_fw_udp_ports) también debe llevar
 # "$TUIC_PORT" para que el DROP por defecto no lo tire en instalaciones
 # limpias; esta regla cubre además las cajas ya instaladas.
 iptables -C INPUT -p udp --dport "$TUIC_PORT" -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport "$TUIC_PORT" -j ACCEPT
@@ -2563,7 +2563,7 @@ CLIENTS_DIR="/etc/openvpn/clients"
 [ -r /etc/openvpn/ports.env ] && . /etc/openvpn/ports.env
 OVPN_TCP_PORT="${OVPN_TCP_PORT:-1194}"
 OVPN_UDP_PORT="${OVPN_UDP_PORT:-1194}"
-DOMAIN="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
 [ -d "$EASYRSA_DIR/pki" ] || { echo "ovpn-make-client: no existe la PKI." >&2; exit 1; }
 cd "$EASYRSA_DIR" || exit 1
 export EASYRSA_BATCH=1
@@ -2692,7 +2692,7 @@ chmod 600 "$IKEV2_USER_DB"
 
 # CA propia + certificado de servidor (SAN = dominio del VPS).
 # Las claves privadas quedan en modo 600.
-DOMAIN_CERT="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+DOMAIN_CERT="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
 if [[ ! -s /etc/ipsec.d/cacerts/ca-cert.pem ]]; then
   (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/ca-key.pem) || { echo "ERROR: no se pudo generar la clave de la CA IKEv2." >&2; exit 1; }
   chmod 600 /etc/ipsec.d/private/ca-key.pem
@@ -3434,13 +3434,13 @@ echo "Contraseña Brook (visible): $(awk 'NR==1{print $2}' /etc/brook/users.txt)
 /usr/local/bin/brook link --server "${DOMAIN}:${BROOK_PORT}" --password "$(awk 'NR==1{print $2}' /etc/brook/users.txt)" --name 'NexoraTunnel-Brook' 2>/dev/null || true
 echo "Brook usa una sola contraseña compartida: no hay cuentas por usuario en un puerto."
 # MENU CREATION - FULL AND UNCOMPRESSED
-# El menú generado lleva el marcador de versión "# hextunnel-version:
+# El menú generado lleva el marcador de versión "# nexora-tunnel-version:
 # X.Y.Z" (leído por lib/versions.sh para detectar la versión del menú
 # instalado). Al subir VERSION, actualiza el marcador en la misma
 # revisión: el saneador (scripts/prepare-legacy-runtime.sh) no casa esta
 # línea, pero CI verifica que coincida con VERSION (tests/unit/test-migrate.sh).
 mkdir -p /usr/local/bin
-cp "$HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh" /usr/local/bin/menu
+cp "$NEXORA_TUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh" /usr/local/bin/menu
 
 sed -i "s|DOMAIN_PLACEHOLDER|$DOMAIN|g" /usr/local/bin/menu
 chmod +x /usr/local/bin/menu
@@ -3450,7 +3450,7 @@ cp /usr/local/bin/menu /usr/bin/Menu
 # LET'S ENCRYPT RENEWAL HOOK (solo si se usó Let's Encrypt)
 if [ "$USE_LETSENCRYPT" = true ]; then
     mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-    cat <<'EOF_RENEW' > /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
+    cat <<'EOF_RENEW' > /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh
 #!/bin/bash
 set -e
 for domain in $RENEWED_DOMAINS; do
@@ -3463,8 +3463,8 @@ for domain in $RENEWED_DOMAINS; do
     break
 done
 EOF_RENEW
-    chmod +x /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
-    echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh" > /etc/cron.d/certbot-renew
+    chmod +x /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh
+    echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh" > /etc/cron.d/certbot-renew
 fi
 
 # INF-L9: enmascarar los secretos del log de instalación antes de terminar.
@@ -3483,8 +3483,8 @@ if [[ -n "${OBFS:-}" ]]; then
 fi
 echo "       ¡Instalación Completa! El sistema necesita reiniciarse para aplicar todos los cambios! "
 history -c; rm /root/full.sh 2>/dev/null || true
-if [[ "$HEXTUNNEL_NO_REBOOT" == "1" ]]; then
-  echo "Reinicio automático omitido (--no-reboot / HEXTUNNEL_NO_REBOOT=1)."
+if [[ "$NEXORA_TUNNEL_NO_REBOOT" == "1" ]]; then
+  echo "Reinicio automático omitido (--no-reboot / NEXORA_TUNNEL_NO_REBOOT=1)."
 else
   echo "           ¡El servidor se reiniciará en 10 segundos! "
   sleep 10

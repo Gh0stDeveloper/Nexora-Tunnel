@@ -21,7 +21,7 @@
 # Clasificación Fase 4 (verificada contra scripts/prepare-legacy-runtime.sh):
 #   10-logmask.sh: CON ANCLAS (os_gate:1 — la puerta de SO vive en este
 #     módulo, no en 40-base.sh). 20-license.sh: CON ANCLAS (license:1 — la
-#     invocación `validar_key_hextunnel`).
+#     invocación `validar_key_nexora_tunnel`).
 #   Fase 6: las 3 líneas dpkg de sing-box (63-hysteria.sh) pasaron de
 #     reescrituras no contadas a contadores (dpkg-singbox:1,
 #     hold-singbox:1, rm-singbox-deb:1); el awk las exige == 1.

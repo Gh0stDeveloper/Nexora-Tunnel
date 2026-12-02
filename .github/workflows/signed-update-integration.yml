@@ -4,8 +4,8 @@ on:
     branches: [feat/transactional-architecture, instalacion-sin-licencia]
     paths:
       - install.sh
-      - bin/hextunnel
-      - bin/hextunnel-update
+      - bin/nexora-tunnel
+      - bin/nexora-tunnel-update
       - lib/update.sh
       - lib/update-run.sh
       - lib/versions.sh
@@ -21,8 +21,8 @@ on:
   pull_request:
     paths:
       - install.sh
-      - bin/hextunnel
-      - bin/hextunnel-update
+      - bin/nexora-tunnel
+      - bin/nexora-tunnel-update
       - lib/update.sh
       - lib/update-run.sh
       - lib/versions.sh
@@ -52,16 +52,16 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          sudo install -d -m 700 /etc/hextunnel
-          sudo tee /etc/hextunnel/hextunnel.env >/dev/null <<'EOF'
-          HEXTUNNEL_ALLOW_ROOT_PASSWORD=0
-          HEXTUNNEL_ADMIN_IP=127.0.0.1/32
+          sudo install -d -m 700 /etc/nexora-tunnel
+          sudo tee /etc/nexora-tunnel/nexora-tunnel.env >/dev/null <<'EOF'
+          NEXORA_TUNNEL_ALLOW_ROOT_PASSWORD=0
+          NEXORA_TUNNEL_ADMIN_IP=127.0.0.1/32
           EOF
-          sudo tee /etc/hextunnel/secrets.env >/dev/null <<'EOF'
-          HEXTUNNEL_TELEGRAM_CHAT_ID=""
-          HEXTUNNEL_TELEGRAM_BOT_TOKEN=""
+          sudo tee /etc/nexora-tunnel/secrets.env >/dev/null <<'EOF'
+          NEXORA_TUNNEL_TELEGRAM_CHAT_ID=""
+          NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN=""
           EOF
-          sudo chmod 600 /etc/hextunnel/hextunnel.env /etc/hextunnel/secrets.env
+          sudo chmod 600 /etc/nexora-tunnel/nexora-tunnel.env /etc/nexora-tunnel/secrets.env
           sudo -E bash ./install.sh install ssh \
             --non-interactive --no-reboot --force \
             2>&1 | tee /tmp/signed-update-install.log
@@ -74,32 +74,32 @@ jobs:
           sudo apt-get install -y busybox-static jq openssl
           work=/tmp/update-server
           rm -rf "$work" /tmp/framework-signed-test
-          mkdir -p "$work" /tmp/framework-signed-test/hextunnel-framework
+          mkdir -p "$work" /tmp/framework-signed-test/nexora-tunnel-framework
           tar -C "$PWD" --exclude=.git -cf - . \
-            | tar -C /tmp/framework-signed-test/hextunnel-framework -xf -
-          printf 'signed-update-v2\n' > /tmp/framework-signed-test/hextunnel-framework/SIGNED-UPDATE-VERSION
-          tar -C /tmp/framework-signed-test -czf "$work/framework.tar.gz" hextunnel-framework
+            | tar -C /tmp/framework-signed-test/nexora-tunnel-framework -xf -
+          printf 'signed-update-v2\n' > /tmp/framework-signed-test/nexora-tunnel-framework/SIGNED-UPDATE-VERSION
+          tar -C /tmp/framework-signed-test -czf "$work/framework.tar.gz" nexora-tunnel-framework
           sha="$(sha256sum "$work/framework.tar.gz" | awk '{print tolower($1)}')"
           # MEN-H7: instalador stub para la integración. Registra la
-          # invocación y la versión esperada, y deja /opt/hextunnel/VERSION
+          # invocación y la versión esperada, y deja /opt/nexora-tunnel/VERSION
           # con esa versión para que la verificación posterior la compare.
           # No instala nada real: solo prueba la cadena manifiesto firmado
           # -> descarga -> SHA-256 -> bash -n -> ejecución -> verificación.
           cat > "$work/install.sh" <<'STUB'
           #!/usr/bin/env bash
           set -Eeuo pipefail
-          marker="${HEXTUNNEL_INSTALLER_MARKER:-/tmp/installer-upgrade.marker}"
+          marker="${NEXORA_TUNNEL_INSTALLER_MARKER:-/tmp/installer-upgrade.marker}"
           printf 'upgrade-args:%s\n' "$*" >> "$marker"
-          printf 'expected-version:%s\n' "${HEXTUNNEL_UPGRADE_EXPECTED_VERSION:-}" >> "$marker"
-          install_dir="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
+          printf 'expected-version:%s\n' "${NEXORA_TUNNEL_UPGRADE_EXPECTED_VERSION:-}" >> "$marker"
+          install_dir="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}"
           mkdir -p "$install_dir"
-          printf '%s\n' "${HEXTUNNEL_UPGRADE_EXPECTED_VERSION:-}" > "$install_dir/VERSION"
+          printf '%s\n' "${NEXORA_TUNNEL_UPGRADE_EXPECTED_VERSION:-}" > "$install_dir/VERSION"
           STUB
           chmod 700 "$work/install.sh"
           installer_sha="$(sha256sum "$work/install.sh" | awk '{print tolower($1)}')"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /tmp/update-private.pem
           openssl pkey -in /tmp/update-private.pem -pubout -out /tmp/update-public.pem
-          sudo install -m 600 -o root -g root /tmp/update-public.pem /etc/hextunnel/update-public.pem
+          sudo install -m 600 -o root -g root /tmp/update-public.pem /etc/nexora-tunnel/update-public.pem
           jq -n --arg sha "$sha" --arg installer_sha "$installer_sha" '{
             channel: "stable",
             released_at: "2026-07-26T00:00:00Z",
@@ -140,10 +140,10 @@ jobs:
             curl -fsS http://127.0.0.1:18080/manifest.json >/dev/null && break
             sleep 1
           done
-          sudo tee -a /etc/hextunnel/hextunnel.env >/dev/null <<'EOF'
-          HEXTUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:18080/manifest.json"
-          HEXTUNNEL_UPDATE_PUBLIC_KEY="/etc/hextunnel/update-public.pem"
-          HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
+          sudo tee -a /etc/nexora-tunnel/nexora-tunnel.env >/dev/null <<'EOF'
+          NEXORA_TUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:18080/manifest.json"
+          NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="/etc/nexora-tunnel/update-public.pem"
+          NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
           EOF
 
       - name: Verify, apply, and rollback signed framework
@@ -153,19 +153,19 @@ jobs:
           # El check emite JSON (--json) para que jq pueda afirmar la
           # versión del framework; la tabla legible sigue siendo la
           # salida por defecto de `check` sin --json.
-          sudo hextunnel-update check --channel stable --json > /tmp/update-check.json
+          sudo nexora-tunnel-update check --channel stable --json > /tmp/update-check.json
           jq -e '.components.framework.version == "signed-update-v2"' /tmp/update-check.json
-          before="$(sudo readlink -f /var/lib/hextunnel/last-successful 2>/dev/null || true)"
-          sudo hextunnel-update apply framework --channel stable \
+          before="$(sudo readlink -f /var/lib/nexora-tunnel/last-successful 2>/dev/null || true)"
+          sudo nexora-tunnel-update apply framework --channel stable \
             2>&1 | tee /tmp/update-apply.log
-          sudo test -s /opt/hextunnel/SIGNED-UPDATE-VERSION
-          transaction="$(sudo readlink -f /var/lib/hextunnel/last-successful)"
+          sudo test -s /opt/nexora-tunnel/SIGNED-UPDATE-VERSION
+          transaction="$(sudo readlink -f /var/lib/nexora-tunnel/last-successful)"
           [[ "$transaction" != "$before" ]]
           [[ "$(sudo cat "$transaction/status")" == COMMITTED ]]
-          sudo hextunnel rollback "$(basename "$transaction")" --force \
+          sudo nexora-tunnel rollback "$(basename "$transaction")" --force \
             2>&1 | tee /tmp/update-rollback.log
-          sudo test ! -e /opt/hextunnel/SIGNED-UPDATE-VERSION
-          sudo test -x /opt/hextunnel/install.sh
+          sudo test ! -e /opt/nexora-tunnel/SIGNED-UPDATE-VERSION
+          sudo test -x /opt/nexora-tunnel/install.sh
           [[ "$(sudo cat "$transaction/status")" == ROLLED_BACK ]]
 
       - name: Apply ssh per component via the orchestrator
@@ -178,20 +178,20 @@ jobs:
           # re-ejecuta (drop-ins + validación) sin reiniciar sshd. La
           # corrida va en primer plano (--foreground) para que el paso
           # espere a que termine. La versión vieja se lee del repo, no
-          # se fija a 1.0.0: tras el bump a 1.1.0 el registro es 1.1.0.
+          # se fija a 1.0.0: tras el bump a 1.2.0 el registro es 1.2.0.
           repo_version="$(tr -d '\r\n' < VERSION)"
-          sudo hextunnel-update apply --only ssh --foreground --channel stable \
+          sudo nexora-tunnel-update apply --only ssh --foreground --channel stable \
             2>&1 | tee /tmp/update-apply-ssh.log
-          sudo hextunnel-update status > /tmp/update-status-ssh.out 2>&1
+          sudo nexora-tunnel-update status > /tmp/update-status-ssh.out 2>&1
           grep -q 'Estado: terminada' /tmp/update-status-ssh.out
           grep -q "ssh $repo_version -> signed-update-v2 done" /tmp/update-status-ssh.out
-          sudo hextunnel-update check --channel stable > /tmp/update-check-ssh.out 2>&1
+          sudo nexora-tunnel-update check --channel stable > /tmp/update-check-ssh.out 2>&1
           grep -q '^ssh | signed-update-v2 | signed-update-v2 | al día$' /tmp/update-check-ssh.out
           # Rollback del componente (COMMITTED exige --force) y el registro
           # vuelve a la versión del repo, así que el check lo marca pendiente otra vez.
-          sudo hextunnel-update rollback --component ssh --force \
+          sudo nexora-tunnel-update rollback --component ssh --force \
             2>&1 | tee /tmp/update-rollback-ssh.log
-          sudo hextunnel-update check --channel stable > /tmp/update-check-ssh-rolled-back.out 2>&1
+          sudo nexora-tunnel-update check --channel stable > /tmp/update-check-ssh-rolled-back.out 2>&1
           grep -q "^ssh | $repo_version | signed-update-v2 | actualizar$" /tmp/update-check-ssh-rolled-back.out
 
       - name: Reject a tampered signed manifest
@@ -203,7 +203,7 @@ jobs:
           cp "$work/manifest.json.sig" /tmp/manifest.valid.sig
           jq '.released_at="tampered"' "$work/manifest.json" > "$work/manifest.tampered"
           mv "$work/manifest.tampered" "$work/manifest.json"
-          if sudo hextunnel-update check --channel stable > /tmp/tampered.out 2>&1; then
+          if sudo nexora-tunnel-update check --channel stable > /tmp/tampered.out 2>&1; then
             echo 'tampered manifest was accepted' >&2
             exit 1
           fi
@@ -221,15 +221,15 @@ jobs:
           mv "$work/manifest.bad" "$work/manifest.json"
           openssl dgst -sha256 -sign /tmp/update-private.pem \
             -out "$work/manifest.json.sig" "$work/manifest.json"
-          if sudo hextunnel-update apply framework --channel stable > /tmp/bad-digest.out 2>&1; then
+          if sudo nexora-tunnel-update apply framework --channel stable > /tmp/bad-digest.out 2>&1; then
             echo 'bad artifact digest was accepted' >&2
             exit 1
           fi
           grep -q 'SHA-256 del componente framework no coincide' /tmp/bad-digest.out
-          latest="$(sudo find /var/lib/hextunnel/transactions -mindepth 1 -maxdepth 1 -type d -name '*update-framework-bad-digest*' | sort | tail -n1)"
+          latest="$(sudo find /var/lib/nexora-tunnel/transactions -mindepth 1 -maxdepth 1 -type d -name '*update-framework-bad-digest*' | sort | tail -n1)"
           [[ -n "$latest" ]]
           [[ "$(sudo cat "$latest/status")" == ROLLED_BACK ]]
-          sudo test ! -e /opt/hextunnel/SIGNED-UPDATE-VERSION
+          sudo test ! -e /opt/nexora-tunnel/SIGNED-UPDATE-VERSION
 
       - name: Verify installer artifact from signed manifest
         shell: bash
@@ -242,12 +242,12 @@ jobs:
           # puede borrarlo en /tmp (sticky bit). Sin sudo, `rm -f`
           # falla y el paso muere aunque el apply haya ido bien.
           sudo rm -f /tmp/installer-upgrade.marker
-          sudo hextunnel-update apply installer --channel stable \
+          sudo nexora-tunnel-update apply installer --channel stable \
             2>&1 | tee /tmp/update-installer.log
           grep -q 'upgrade-args:upgrade' /tmp/installer-upgrade.marker
           grep -q 'expected-version:signed-update-v2' /tmp/installer-upgrade.marker
-          [[ "$(sudo cat /opt/hextunnel/VERSION)" == signed-update-v2 ]]
-          sudo hextunnel-update check --channel stable --json > /tmp/update-check-installer.json
+          [[ "$(sudo cat /opt/nexora-tunnel/VERSION)" == signed-update-v2 ]]
+          sudo nexora-tunnel-update check --channel stable --json > /tmp/update-check-installer.json
           jq -e '.components.installer.version == "signed-update-v2"' /tmp/update-check-installer.json
 
       - name: Reject installer with an incorrect digest
@@ -265,7 +265,7 @@ jobs:
           # falla y el paso muere aunque el apply haya rechazado bien
           # el digest (fallo visto en a3d64696, run 46614966052).
           sudo rm -f /tmp/installer-upgrade.marker
-          if sudo hextunnel-update apply installer --channel stable > /tmp/bad-installer.out 2>&1; then
+          if sudo nexora-tunnel-update apply installer --channel stable > /tmp/bad-installer.out 2>&1; then
             echo 'bad installer digest was accepted' >&2
             exit 1
           fi
@@ -282,7 +282,7 @@ jobs:
           kill "$(cat /tmp/update-http.pid 2>/dev/null)" 2>/dev/null || true
           {
             echo '=== transactions ==='
-            sudo find /var/lib/hextunnel/transactions -mindepth 1 -maxdepth 1 -type d -printf '%f ' -exec cat '{}/status' \;
+            sudo find /var/lib/nexora-tunnel/transactions -mindepth 1 -maxdepth 1 -type d -printf '%f ' -exec cat '{}/status' \;
             echo
             echo '=== update check ==='
             cat /tmp/update-check.json
@@ -346,9 +346,9 @@ jobs:
           set -Eeuo pipefail
           sudo apt-get update
           sudo apt-get install -y shellcheck jq
-          bash -n lib/update-run.sh lib/update.sh lib/versions.sh install.sh bin/hextunnel-update
+          bash -n lib/update-run.sh lib/update.sh lib/versions.sh install.sh bin/nexora-tunnel-update
           bash -n tests/unit/test-update-run.sh tests/unit/test-versions.sh tests/integration/test-updater-hup.sh
-          shellcheck -S warning lib/update-run.sh lib/update.sh lib/versions.sh install.sh bin/hextunnel-update tests/unit/test-update-run.sh tests/unit/test-versions.sh tests/integration/test-updater-hup.sh
+          shellcheck -S warning lib/update-run.sh lib/update.sh lib/versions.sh install.sh bin/nexora-tunnel-update tests/unit/test-update-run.sh tests/unit/test-versions.sh tests/integration/test-updater-hup.sh
 
       - name: Run orchestrator unit and HUP tests
         shell: bash

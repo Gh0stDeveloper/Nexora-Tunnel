@@ -52,7 +52,7 @@ private_install_error() {
 run_hidden_phase() {
   local current="$1" total="$2" label="$3" output status
   shift 3
-  output="$(mktemp /tmp/hextunnel-phase.XXXXXX.log)"
+  output="$(mktemp /tmp/nexora-tunnel-phase.XXXXXX.log)"
   private_ui_phase "$current" "$total" "$label"
   if "$@" >"$output" 2>&1; then
     private_ui_ok "$label"
@@ -70,14 +70,14 @@ run_hidden_phase() {
 prepare_visual_runtime_env() {
   local destination="$1"
   cat > "$destination" <<'RUNTIME_ENV'
-if [[ "${HEXTUNNEL_VISUAL_MODE:-0}" == 1 ]]; then
-  HEXTUNNEL_RUNTIME_LOG="${HEXTUNNEL_RUNTIME_LOG:-/var/log/hextunnel_install.log}"
-  install -d -m 750 "$(dirname "$HEXTUNNEL_RUNTIME_LOG")"
-  touch "$HEXTUNNEL_RUNTIME_LOG"
-  chmod 640 "$HEXTUNNEL_RUNTIME_LOG" 2>/dev/null || true
+if [[ "${NEXORA_TUNNEL_VISUAL_MODE:-0}" == 1 ]]; then
+  NEXORA_TUNNEL_RUNTIME_LOG="${NEXORA_TUNNEL_RUNTIME_LOG:-/var/log/nexora-tunnel_install.log}"
+  install -d -m 750 "$(dirname "$NEXORA_TUNNEL_RUNTIME_LOG")"
+  touch "$NEXORA_TUNNEL_RUNTIME_LOG"
+  chmod 640 "$NEXORA_TUNNEL_RUNTIME_LOG" 2>/dev/null || true
 
   exec 9>&2
-  exec 1>>"$HEXTUNNEL_RUNTIME_LOG"
+  exec 1>>"$NEXORA_TUNNEL_RUNTIME_LOG"
 
   export DEBIAN_FRONTEND=noninteractive
   export APT_LISTCHANGES_FRONTEND=none
@@ -107,7 +107,7 @@ if [[ "${HEXTUNNEL_VISUAL_MODE:-0}" == 1 ]]; then
   apt-get() {
     local status
     _hex_runtime_step "Procesando paquetes del sistema"
-    command apt-get -o Dpkg::Use-Pty=0 "$@" >>"$HEXTUNNEL_RUNTIME_LOG" 2>&1
+    command apt-get -o Dpkg::Use-Pty=0 "$@" >>"$NEXORA_TUNNEL_RUNTIME_LOG" 2>&1
     status=$?
     if ((status == 0)); then
       _hex_runtime_ok "Paquetes del sistema procesados"
@@ -120,7 +120,7 @@ if [[ "${HEXTUNNEL_VISUAL_MODE:-0}" == 1 ]]; then
   apt() {
     local status
     _hex_runtime_step "Procesando paquetes del sistema"
-    command apt -o Dpkg::Use-Pty=0 "$@" >>"$HEXTUNNEL_RUNTIME_LOG" 2>&1
+    command apt -o Dpkg::Use-Pty=0 "$@" >>"$NEXORA_TUNNEL_RUNTIME_LOG" 2>&1
     status=$?
     if ((status == 0)); then
       _hex_runtime_ok "Paquetes del sistema procesados"
@@ -133,7 +133,7 @@ if [[ "${HEXTUNNEL_VISUAL_MODE:-0}" == 1 ]]; then
   dpkg() {
     local status
     _hex_runtime_step "Configurando paquetes instalados"
-    command dpkg "$@" >>"$HEXTUNNEL_RUNTIME_LOG" 2>&1
+    command dpkg "$@" >>"$NEXORA_TUNNEL_RUNTIME_LOG" 2>&1
     status=$?
     ((status == 0)) || _hex_runtime_fail "DPKG finalizó con código $status"
     return "$status"
@@ -179,7 +179,7 @@ if [[ "${HEXTUNNEL_VISUAL_MODE:-0}" == 1 ]]; then
     local action="${1:-}" status
     if [[ "$action" == clone || "$action" == fetch || "$action" == pull ]]; then
       _hex_runtime_step "Descargando componente verificado"
-      command git "$@" >>"$HEXTUNNEL_RUNTIME_LOG" 2>&1
+      command git "$@" >>"$NEXORA_TUNNEL_RUNTIME_LOG" 2>&1
       status=$?
       ((status == 0)) || _hex_runtime_fail "Git finalizó con código $status"
       return "$status"
@@ -192,17 +192,17 @@ RUNTIME_ENV
 }
 
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || private_install_error "La instalación privada debe ejecutarse como root."
-[[ "${HEXTUNNEL_LICENSE_PREVALIDATED:-0}" == 1 ]] \
+[[ "${NEXORA_TUNNEL_LICENSE_PREVALIDATED:-0}" == 1 ]] \
   || private_install_error "El paquete privado solo puede ejecutarse después de validar la licencia."
 
-ROOT="${HEXTUNNEL_PRIVATE_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
+ROOT="${NEXORA_TUNNEL_PRIVATE_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 
 private_ui_header
 private_ui_step "Iniciando instalación"
 private_ui_step "Paquete autorizado y firma verificadas"
 
-if [[ "${HEXTUNNEL_OPERATION:-install}" == upgrade ]]; then
-  private_updater="$ROOT/bin/hextunnel-private-upgrade"
+if [[ "${NEXORA_TUNNEL_OPERATION:-install}" == upgrade ]]; then
+  private_updater="$ROOT/bin/nexora-tunnel-private-upgrade"
   [[ -f "$private_updater" && -r "$private_updater" ]] \
     || private_install_error "El paquete no contiene un actualizador privado legible."
   chmod 0700 "$private_updater" \
@@ -216,13 +216,13 @@ case "$architecture" in
   aarch64|arm64)
     private_ui_step "Arquitectura ARM64 detectada"
     [[ -f "$ROOT/install.sh" ]] || private_install_error "El paquete no contiene el instalador modular."
-    [[ -f "$ROOT/bin/hextunnel-arm64-menu" ]] || private_install_error "El paquete no contiene el menú ARM64."
-    [[ -f "$ROOT/bin/hextunnel-install-license-runtime" ]] \
+    [[ -f "$ROOT/bin/nexora-tunnel-arm64-menu" ]] || private_install_error "El paquete no contiene el menú ARM64."
+    [[ -f "$ROOT/bin/nexora-tunnel-install-license-runtime" ]] \
       || private_install_error "El paquete no contiene el runtime de licencia."
 
-    export HEXTUNNEL_PACKAGE_ROOT="$ROOT"
-    export HEXTUNNEL_PRIVATE_PACKAGE_ROOT="$ROOT"
-    export HEXTUNNEL_NO_REBOOT=1
+    export NEXORA_TUNNEL_PACKAGE_ROOT="$ROOT"
+    export NEXORA_TUNNEL_PRIVATE_PACKAGE_ROOT="$ROOT"
+    export NEXORA_TUNNEL_NO_REBOOT=1
 
     run_hidden_phase 1 3 "Revisando puertos e instalando módulos ARM64" \
       bash "$ROOT/install.sh" install \
@@ -231,16 +231,16 @@ case "$architecture" in
         --no-reboot
 
     private_ui_phase 2 3 "Instalando panel y activación"
-    install -m 0755 "$ROOT/bin/hextunnel-arm64-menu" /usr/local/bin/menu
-    bash "$ROOT/bin/hextunnel-install-license-runtime"
+    install -m 0755 "$ROOT/bin/nexora-tunnel-arm64-menu" /usr/local/bin/menu
+    bash "$ROOT/bin/nexora-tunnel-install-license-runtime"
     private_ui_ok "Panel y activación instalados"
 
     private_ui_phase 3 3 "Finalizando"
     private_ui_ok "Instalación ARM64 completada"
     printf '\n%sPanel:%s sudo menu\n' "$P_WHITE" "$P_RESET"
-    printf '%sEstado:%s sudo hextunnel status\n' "$P_WHITE" "$P_RESET"
-    printf '%sActivación:%s sudo hextunnel-license status\n' "$P_WHITE" "$P_RESET"
-    printf '%sActualización:%s sudo hextunnel-upgrade\n' "$P_WHITE" "$P_RESET"
+    printf '%sEstado:%s sudo nexora-tunnel status\n' "$P_WHITE" "$P_RESET"
+    printf '%sActivación:%s sudo nexora-tunnel-license status\n' "$P_WHITE" "$P_RESET"
+    printf '%sActualización:%s sudo nexora-tunnel-upgrade\n' "$P_WHITE" "$P_RESET"
     exit 0
     ;;
   x86_64|amd64)
@@ -252,24 +252,24 @@ esac
 
 LEGACY_INSTALLER="$ROOT/legacy/install-all.sh"
 LEGACY_MENU="$ROOT/legacy/menu/menu.sh"
-PREFLIGHT="$ROOT/bin/hextunnel-legacy-preflight"
-FINALIZER="$ROOT/bin/hextunnel-finalize-install"
+PREFLIGHT="$ROOT/bin/nexora-tunnel-legacy-preflight"
+FINALIZER="$ROOT/bin/nexora-tunnel-finalize-install"
 PREPARER="$ROOT/scripts/prepare-legacy-runtime.sh"
-LICENSE_RUNTIME="$ROOT/bin/hextunnel-install-license-runtime"
+LICENSE_RUNTIME="$ROOT/bin/nexora-tunnel-install-license-runtime"
 [[ -f "$LEGACY_INSTALLER" && -f "$LEGACY_MENU" ]] || private_install_error "No se encontró el instalador original completo."
 [[ -f "$PREFLIGHT" && -f "$FINALIZER" && -f "$PREPARER" && -f "$LICENSE_RUNTIME" ]] \
   || private_install_error "El paquete privado no contiene las fases protegidas requeridas."
 
-export HEXTUNNEL_PACKAGE_ROOT="$ROOT"
+export NEXORA_TUNNEL_PACKAGE_ROOT="$ROOT"
 run_hidden_phase 1 6 "Revisando sistema y puertos" bash "$PREFLIGHT"
 
-runtime_installer="$(mktemp /tmp/hextunnel-original.XXXXXX.sh)"
-runtime_env="$(mktemp /tmp/hextunnel-runtime-env.XXXXXX.sh)"
-runtime_menu="$(mktemp /tmp/hextunnel-menu.XXXXXX.sh)"
+runtime_installer="$(mktemp /tmp/nexora-tunnel-original.XXXXXX.sh)"
+runtime_env="$(mktemp /tmp/nexora-tunnel-runtime-env.XXXXXX.sh)"
+runtime_menu="$(mktemp /tmp/nexora-tunnel-menu.XXXXXX.sh)"
 trap 'rm -f "${runtime_installer:-}" "${runtime_env:-}" "${runtime_menu:-}"' EXIT
 prepare_visual_runtime_env "$runtime_env"
 # Fase 2: el menú es un archivo real y el instalador lo copia desde el
-# paquete ($HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh), así que el menú
+# paquete ($NEXORA_TUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh), así que el menú
 # saneado debe estar en el paquete antes de ejecutar el instalador (que
 # corre desde /tmp). Se instala sobre el archivo del paquete, como ya
 # hace resolve-component-lock.sh con config/component-lock.env.
@@ -278,17 +278,17 @@ run_hidden_phase 2 6 "Preparando componentes verificados" \
     "$LEGACY_MENU" "$runtime_menu"
 install -m 644 "$runtime_menu" "$LEGACY_MENU"
 
-unset HEXTUNNEL_LICENSE_KEY
-export HEXTUNNEL_NO_REBOOT=1
-export HEXTUNNEL_VISUAL_MODE=1
+unset NEXORA_TUNNEL_LICENSE_KEY
+export NEXORA_TUNNEL_NO_REBOOT=1
+export NEXORA_TUNNEL_VISUAL_MODE=1
 private_ui_phase 3 6 "Instalando servicios y configuraciones"
-if BASH_ENV="$runtime_env" HEXTUNNEL_RUNTIME_LOG=/var/log/hextunnel_install.log \
+if BASH_ENV="$runtime_env" NEXORA_TUNNEL_RUNTIME_LOG=/var/log/nexora-tunnel_install.log \
   bash "$runtime_installer" "$@"; then
   private_ui_ok "Servicios y configuraciones instalados"
 else
   status=$?
   private_ui_fail "Falló la instalación de servicios y configuraciones"
-  private_show_error_file /var/log/hextunnel_install.log
+  private_show_error_file /var/log/nexora-tunnel_install.log
   exit "$status"
 fi
 
@@ -303,9 +303,9 @@ rm -f "$runtime_installer" "$runtime_env"
 if [[ -x /usr/local/bin/menu ]]; then
   private_ui_ok "Nexora Tunnel quedó instalado correctamente"
   printf '%s[•]%s Panel: sudo menu\n' "$P_CYAN" "$P_RESET"
-  printf '%s[•]%s Estado: sudo hextunnel status\n' "$P_CYAN" "$P_RESET"
-  printf '%s[•]%s Activación: sudo hextunnel-license status\n' "$P_CYAN" "$P_RESET"
-  printf '%s[•]%s Actualización: sudo hextunnel-upgrade\n' "$P_CYAN" "$P_RESET"
+  printf '%s[•]%s Estado: sudo nexora-tunnel status\n' "$P_CYAN" "$P_RESET"
+  printf '%s[•]%s Activación: sudo nexora-tunnel-license status\n' "$P_CYAN" "$P_RESET"
+  printf '%s[•]%s Actualización: sudo nexora-tunnel-upgrade\n' "$P_CYAN" "$P_RESET"
   if [[ -t 0 && -t 1 ]]; then
     exec /usr/local/bin/menu
   fi

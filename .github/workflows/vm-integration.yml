@@ -38,17 +38,17 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          sudo install -d -m 700 /etc/hextunnel
-          sudo tee /etc/hextunnel/hextunnel.env >/dev/null <<'EOF'
-          HEXTUNNEL_ALLOW_ROOT_PASSWORD=0
-          HEXTUNNEL_WEBMIN_PUBLIC=0
-          HEXTUNNEL_ADMIN_IP=127.0.0.1/32
+          sudo install -d -m 700 /etc/nexora-tunnel
+          sudo tee /etc/nexora-tunnel/nexora-tunnel.env >/dev/null <<'EOF'
+          NEXORA_TUNNEL_ALLOW_ROOT_PASSWORD=0
+          NEXORA_TUNNEL_WEBMIN_PUBLIC=0
+          NEXORA_TUNNEL_ADMIN_IP=127.0.0.1/32
           EOF
-          sudo tee /etc/hextunnel/secrets.env >/dev/null <<'EOF'
-          HEXTUNNEL_TELEGRAM_CHAT_ID=""
-          HEXTUNNEL_TELEGRAM_BOT_TOKEN=""
+          sudo tee /etc/nexora-tunnel/secrets.env >/dev/null <<'EOF'
+          NEXORA_TUNNEL_TELEGRAM_CHAT_ID=""
+          NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN=""
           EOF
-          sudo chmod 600 /etc/hextunnel/hextunnel.env /etc/hextunnel/secrets.env
+          sudo chmod 600 /etc/nexora-tunnel/nexora-tunnel.env /etc/nexora-tunnel/secrets.env
 
       - name: Install maintained core modules
         shell: bash
@@ -56,7 +56,7 @@ jobs:
           set -Eeuo pipefail
           sudo -E bash ./install.sh install ssh xray hysteria2 \
             --non-interactive --no-reboot --force \
-            2>&1 | tee /tmp/hextunnel-install.log
+            2>&1 | tee /tmp/nexora-tunnel-install.log
 
       - name: Validate services and configurations
         shell: bash
@@ -64,54 +64,54 @@ jobs:
           set -Eeuo pipefail
           sudo systemctl is-active --quiet ssh
           sudo systemctl is-active --quiet stunnel4
-          sudo systemctl is-active --quiet hextunnel-sslh
+          sudo systemctl is-active --quiet nexora-tunnel-sslh
           ! sudo systemctl is-active --quiet sslh
           sudo systemctl is-active --quiet xray
-          sudo systemctl is-active --quiet hextunnel-haproxy
+          sudo systemctl is-active --quiet nexora-tunnel-haproxy
           sudo systemctl is-active --quiet hysteria2
           sudo sshd -t
           sudo ss -H -ltn 'sport = :22' | grep -q .
           sudo ss -H -ltn 'sport = :299' | grep -q .
           sudo /usr/local/bin/xray run -test -config /etc/xray/config.json
-          sudo haproxy -c -f /etc/hextunnel/haproxy-xray.cfg
-          sudo runuser -u sslh -- test -r /etc/sslh/hextunnel.cfg
-          sudo runuser -u hextunnel-hysteria2 -- test -r /etc/hysteria2/server.key
+          sudo haproxy -c -f /etc/nexora-tunnel/haproxy-xray.cfg
+          sudo runuser -u sslh -- test -r /etc/sslh/nexora-tunnel.cfg
+          sudo runuser -u nexora-tunnel-hysteria2 -- test -r /etc/hysteria2/server.key
 
       - name: Exercise account lifecycle
         shell: bash
         run: |
           set -Eeuo pipefail
           expires="$(date -d '+7 days' +%Y-%m-%d)"
-          sudo hextunnel-account create hysteria2 ciuser "$expires" > /tmp/account-create.txt
-          sudo hextunnel-account suspend hysteria2 ciuser
-          sudo hextunnel-account resume hysteria2 ciuser
-          sudo hextunnel-account renew hysteria2 ciuser "$(date -d '+14 days' +%Y-%m-%d)"
-          sudo hextunnel-account delete hysteria2 ciuser
-          ! sudo hextunnel-account list | grep -q $'hysteria2\tciuser'
+          sudo nexora-tunnel-account create hysteria2 ciuser "$expires" > /tmp/account-create.txt
+          sudo nexora-tunnel-account suspend hysteria2 ciuser
+          sudo nexora-tunnel-account resume hysteria2 ciuser
+          sudo nexora-tunnel-account renew hysteria2 ciuser "$(date -d '+14 days' +%Y-%m-%d)"
+          sudo nexora-tunnel-account delete hysteria2 ciuser
+          ! sudo nexora-tunnel-account list | grep -q $'hysteria2\tciuser'
 
       - name: Run sanitized diagnostics
         shell: bash
         run: |
           set -Eeuo pipefail
-          sudo hextunnel doctor --report /tmp/hextunnel-doctor.txt
-          sudo test -s /tmp/hextunnel-doctor.txt
-          ! sudo grep -Eq -- '-----BEGIN .*PRIVATE KEY-----|[0-9]{8,12}:[A-Za-z0-9_-]{20,}' /tmp/hextunnel-doctor.txt
+          sudo nexora-tunnel doctor --report /tmp/nexora-tunnel-doctor.txt
+          sudo test -s /tmp/nexora-tunnel-doctor.txt
+          ! sudo grep -Eq -- '-----BEGIN .*PRIVATE KEY-----|[0-9]{8,12}:[A-Za-z0-9_-]{20,}' /tmp/nexora-tunnel-doctor.txt
 
       - name: Uninstall selected modules
         shell: bash
         run: |
           set -Eeuo pipefail
           {
-            sudo hextunnel uninstall hysteria2 xray ssh
+            sudo nexora-tunnel uninstall hysteria2 xray ssh
             test ! -e /etc/systemd/system/hysteria2.service
             test ! -e /etc/systemd/system/xray.service
-            test ! -e /etc/systemd/system/hextunnel-sslh.service
-            test ! -e /etc/ssh/sshd_config.d/90-hextunnel.conf
-            test ! -e /var/lib/hextunnel/modules/hysteria2
-            test ! -e /var/lib/hextunnel/modules/xray
-            test ! -e /var/lib/hextunnel/modules/ssh
+            test ! -e /etc/systemd/system/nexora-tunnel-sslh.service
+            test ! -e /etc/ssh/sshd_config.d/90-nexora-tunnel.conf
+            test ! -e /var/lib/nexora-tunnel/modules/hysteria2
+            test ! -e /var/lib/nexora-tunnel/modules/xray
+            test ! -e /var/lib/nexora-tunnel/modules/ssh
             sudo ss -H -ltn 'sport = :22' | grep -q .
-          } 2>&1 | tee /tmp/hextunnel-uninstall.log
+          } 2>&1 | tee /tmp/nexora-tunnel-uninstall.log
 
       - name: Collect service diagnostics
         if: always()
@@ -121,17 +121,17 @@ jobs:
           {
             echo '=== systemctl failed ==='
             sudo systemctl --failed --no-pager
-            for unit in ssh ssh.socket stunnel4 sslh hextunnel-sslh fail2ban xray hextunnel-haproxy hysteria2; do
+            for unit in ssh ssh.socket stunnel4 sslh nexora-tunnel-sslh fail2ban xray nexora-tunnel-haproxy hysteria2; do
               echo
               echo "=== $unit ==="
               sudo systemctl status "$unit" --no-pager -l
               sudo journalctl -u "$unit" -n 120 --no-pager
             done
           } > /tmp/vm-integration.log 2>&1
-          sudo chmod 644 /tmp/hextunnel-doctor.txt 2>/dev/null || true
+          sudo chmod 644 /tmp/nexora-tunnel-doctor.txt 2>/dev/null || true
           sudo chmod 644 /tmp/account-create.txt 2>/dev/null || true
-          sudo chmod 644 /tmp/hextunnel-install.log 2>/dev/null || true
-          sudo chmod 644 /tmp/hextunnel-uninstall.log 2>/dev/null || true
+          sudo chmod 644 /tmp/nexora-tunnel-install.log 2>/dev/null || true
+          sudo chmod 644 /tmp/nexora-tunnel-uninstall.log 2>/dev/null || true
 
       - name: Upload integration diagnostics
         if: always()
@@ -140,9 +140,9 @@ jobs:
           name: vm-integration-${{ matrix.runner }}-${{ github.run_id }}
           path: |
             /tmp/vm-integration.log
-            /tmp/hextunnel-install.log
-            /tmp/hextunnel-uninstall.log
-            /tmp/hextunnel-doctor.txt
+            /tmp/nexora-tunnel-install.log
+            /tmp/nexora-tunnel-uninstall.log
+            /tmp/nexora-tunnel-doctor.txt
             /tmp/account-create.txt
           if-no-files-found: warn
           retention-days: 7

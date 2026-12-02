@@ -3,26 +3,26 @@ set -Eeuo pipefail
 umask 077
 
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || { echo "ERROR: se requiere root." >&2; exit 1; }
-ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
-[[ -x "$ROOT/bin/hextunnel-license" ]] || {
-  SOURCE_ROOT="${HEXTUNNEL_PRIVATE_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
-  [[ -x "$SOURCE_ROOT/bin/hextunnel-license" ]] || { echo "ERROR: falta hextunnel-license." >&2; exit 1; }
+ROOT="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}"
+[[ -x "$ROOT/bin/nexora-tunnel-license" ]] || {
+  SOURCE_ROOT="${NEXORA_TUNNEL_PRIVATE_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
+  [[ -x "$SOURCE_ROOT/bin/nexora-tunnel-license" ]] || { echo "ERROR: falta nexora-tunnel-license." >&2; exit 1; }
   ROOT="$SOURCE_ROOT"
 }
 
-install -d -m 0755 /usr/local/bin /usr/local/lib/hextunnel
-ln -sfn "$ROOT/bin/hextunnel-license" /usr/local/bin/hextunnel-license
+install -d -m 0755 /usr/local/bin /usr/local/lib/nexora-tunnel
+ln -sfn "$ROOT/bin/nexora-tunnel-license" /usr/local/bin/nexora-tunnel-license
 
 # MEN-H7: clave pública del manifiesto firmado. Se instala solo si el paquete
 # la trae (config/update-public.pem) y todavía no existe una instalada: una
 # clave ya instalada nunca se sustituye en silencio (la rotación es manual y
-# se documenta en docs/BETA.md). Sin clave, hextunnel-upgrade falla cerrado.
+# se documenta en docs/BETA.md). Sin clave, nexora-tunnel-upgrade falla cerrado.
 if [[ -f "$ROOT/config/update-public.pem" ]]; then
   if openssl pkey -pubin -in "$ROOT/config/update-public.pem" -noout >/dev/null 2>&1; then
-    if [[ ! -f /etc/hextunnel/update-public.pem ]]; then
-      install -d -m 0700 /etc/hextunnel
-      install -m 0600 "$ROOT/config/update-public.pem" /etc/hextunnel/update-public.pem
-      printf 'Clave pública de actualización instalada en /etc/hextunnel/update-public.pem.\n'
+    if [[ ! -f /etc/nexora-tunnel/update-public.pem ]]; then
+      install -d -m 0700 /etc/nexora-tunnel
+      install -m 0600 "$ROOT/config/update-public.pem" /etc/nexora-tunnel/update-public.pem
+      printf 'Clave pública de actualización instalada en /etc/nexora-tunnel/update-public.pem.\n'
     fi
   else
     echo "ERROR: config/update-public.pem no es una clave pública válida." >&2
@@ -30,39 +30,39 @@ if [[ -f "$ROOT/config/update-public.pem" ]]; then
   fi
 fi
 
-cat > /usr/local/bin/hextunnel-upgrade <<'SCRIPT'
+cat > /usr/local/bin/nexora-tunnel-upgrade <<'SCRIPT'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-[[ "${EUID:-$(id -u)}" -eq 0 ]] || { echo "ERROR: usa sudo hextunnel-upgrade." >&2; exit 1; }
+[[ "${EUID:-$(id -u)}" -eq 0 ]] || { echo "ERROR: usa sudo nexora-tunnel-upgrade." >&2; exit 1; }
 command -v curl >/dev/null 2>&1 || {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -y
   apt-get install -y --no-install-recommends curl ca-certificates
 }
 for dep in jq openssl; do command -v "$dep" >/dev/null 2>&1 || { echo "ERROR: falta $dep para verificar la actualización." >&2; exit 1; }; done
-work="$(mktemp -d /tmp/hextunnel-upgrade.XXXXXX)"
+work="$(mktemp -d /tmp/nexora-tunnel-upgrade.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 # MEN-H7: la URL del manifiesto puede venir del entorno o de
-# /etc/hextunnel/hextunnel.env (lo escribe install.sh desde
-# config/hextunnel.env.example). Si no está en ningún sitio, se usa la URL
+# /etc/nexora-tunnel/nexora-tunnel.env (lo escribe install.sh desde
+# config/nexora-tunnel.env.example). Si no está en ningún sitio, se usa la URL
 # estable por defecto: el manifest.json del último release no preliminar en
-# GitHub. Mismo literal que en lib/update.sh y config/hextunnel.env.example.
-if [[ -r /etc/hextunnel/hextunnel.env ]]; then
+# GitHub. Mismo literal que en lib/update.sh y config/nexora-tunnel.env.example.
+if [[ -r /etc/nexora-tunnel/nexora-tunnel.env ]]; then
   # shellcheck disable=SC1091
-  source /etc/hextunnel/hextunnel.env
+  source /etc/nexora-tunnel/nexora-tunnel.env
 fi
-manifest_url="${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Nexora-Tunnel/releases/latest/download/manifest.json}"
-[[ -n "$manifest_url" ]] || { echo "ERROR: HEXTUNNEL_STABLE_MANIFEST_URL no está definido; no se puede verificar la actualización." >&2; exit 1; }
-valid_manifest_url() { [[ "$1" == https://* ]] || { [[ "${HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK:-0}" == 1 ]] && [[ "$1" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?/ ]]; }; }
-valid_manifest_url "$manifest_url" || { echo "ERROR: la URL del manifiesto debe ser https (o http loopback con HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1)." >&2; exit 1; }
-pubkey="${HEXTUNNEL_UPDATE_PUBLIC_KEY:-/etc/hextunnel/update-public.pem}"
+manifest_url="${NEXORA_TUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Nexora-Tunnel/releases/latest/download/manifest.json}"
+[[ -n "$manifest_url" ]] || { echo "ERROR: NEXORA_TUNNEL_STABLE_MANIFEST_URL no está definido; no se puede verificar la actualización." >&2; exit 1; }
+valid_manifest_url() { [[ "$1" == https://* ]] || { [[ "${NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK:-0}" == 1 ]] && [[ "$1" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?/ ]]; }; }
+valid_manifest_url "$manifest_url" || { echo "ERROR: la URL del manifiesto debe ser https (o http loopback con NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1)." >&2; exit 1; }
+pubkey="${NEXORA_TUNNEL_UPDATE_PUBLIC_KEY:-/etc/nexora-tunnel/update-public.pem}"
 [[ -f "$pubkey" ]] || { echo "ERROR: no existe la clave pública de actualización: $pubkey" >&2; exit 1; }
 openssl pkey -pubin -in "$pubkey" -noout >/dev/null 2>&1 || { echo "ERROR: la clave pública de actualización no es válida." >&2; exit 1; }
 curl -fsSL --retry 2 --connect-timeout 8 --max-time 60 -o "$work/manifest.json" "$manifest_url" || { echo "ERROR: no se pudo descargar el manifiesto de actualización." >&2; exit 1; }
 curl -fsSL --retry 2 --connect-timeout 8 --max-time 60 -o "$work/manifest.json.sig" "${manifest_url}.sig" || { echo "ERROR: no se pudo descargar la firma del manifiesto." >&2; exit 1; }
 openssl dgst -sha256 -verify "$pubkey" -signature "$work/manifest.json.sig" "$work/manifest.json" >/dev/null || { echo "ERROR: la firma del manifiesto de actualización no es válida." >&2; exit 1; }
 jq -e '(.channel | type == "string") and (.components | type == "object")' "$work/manifest.json" >/dev/null || { echo "ERROR: el manifiesto de actualización no tiene el formato esperado." >&2; exit 1; }
-arch="${HEXTUNNEL_ARCH:-$(uname -m)}"
+arch="${NEXORA_TUNNEL_ARCH:-$(uname -m)}"
 artifact="$(jq -r --arg component installer --arg arch "$arch" '.components[$component].artifacts[$arch] // .components[$component].artifacts.all // empty | [.url, .sha256] | @tsv' "$work/manifest.json")"
 installer_url="${artifact%%$'\t'*}"
 installer_sha="${artifact#*$'\t'}"
@@ -78,46 +78,46 @@ bash -n "$work/install.sh"
 chmod 700 "$work/install.sh"
 installer_version="$(jq -r '.components.installer.version // empty' "$work/manifest.json")"
 [[ -n "$installer_version" ]] || { echo "ERROR: el manifiesto firmado no indica la versión del instalador." >&2; exit 1; }
-export HEXTUNNEL_UPGRADE_MANIFEST_URL="$manifest_url"
-export HEXTUNNEL_UPGRADE_EXPECTED_VERSION="$installer_version"
+export NEXORA_TUNNEL_UPGRADE_MANIFEST_URL="$manifest_url"
+export NEXORA_TUNNEL_UPGRADE_EXPECTED_VERSION="$installer_version"
 exec bash "$work/install.sh" upgrade "$@"
 SCRIPT
-chmod 0755 /usr/local/bin/hextunnel-upgrade
+chmod 0755 /usr/local/bin/nexora-tunnel-upgrade
 
 architecture="$(uname -m)"
 case "$architecture" in
   aarch64|arm64)
-    [[ -x "$ROOT/bin/hextunnel-arm64-menu" ]] \
+    [[ -x "$ROOT/bin/nexora-tunnel-arm64-menu" ]] \
       || { echo "ERROR: falta el menú ARM64 en $ROOT." >&2; exit 1; }
-    install -m 0755 "$ROOT/bin/hextunnel-arm64-menu" /usr/local/bin/menu.new
+    install -m 0755 "$ROOT/bin/nexora-tunnel-arm64-menu" /usr/local/bin/menu.new
     mv -f /usr/local/bin/menu.new /usr/local/bin/menu
     ;;
   x86_64|amd64)
     if [[ -x /usr/local/bin/menu ]] \
-      && ! grep -q 'HEXTUNNEL_BRANDED_MENU=1' /usr/local/bin/menu 2>/dev/null; then
-      if [[ ! -x /usr/local/lib/hextunnel/menu-original ]]; then
-        mv /usr/local/bin/menu /usr/local/lib/hextunnel/menu-original
+      && ! grep -q 'NEXORA_TUNNEL_BRANDED_MENU=1' /usr/local/bin/menu 2>/dev/null; then
+      if [[ ! -x /usr/local/lib/nexora-tunnel/menu-original ]]; then
+        mv /usr/local/bin/menu /usr/local/lib/nexora-tunnel/menu-original
       else
         rm -f /usr/local/bin/menu
       fi
     fi
 
-    if [[ -x /usr/local/lib/hextunnel/menu-original ]]; then
+    if [[ -x /usr/local/lib/nexora-tunnel/menu-original ]]; then
       cat > /usr/local/bin/menu.new <<'SCRIPT'
 #!/usr/bin/env bash
-# HEXTUNNEL_BRANDED_MENU=1
+# NEXORA_TUNNEL_BRANDED_MENU=1
 set -Eeuo pipefail
 command -v clear >/dev/null 2>&1 && clear || true
 printf '\033[1;36m============================================================\033[0m\n'
 printf '\033[1;37m                       NEXORA TUNNEL\033[0m\n'
 printf '\033[0;36m          @Gh0stDeveloper  ·  @Jotchua_DevzZ\033[0m\n'
-if [[ -x /usr/local/bin/hextunnel-license ]]; then
+if [[ -x /usr/local/bin/nexora-tunnel-license ]]; then
   printf '\033[0;32mActivación: permanente\033[0m\n'
   printf '\033[0;36mReseller: %s\033[0m\n' \
-    "$(/usr/local/bin/hextunnel-license reseller 2>/dev/null || printf 'Nexora Tunnel Bot Gen')"
+    "$(/usr/local/bin/nexora-tunnel-license reseller 2>/dev/null || printf 'Nexora Tunnel Bot Gen')"
 fi
 printf '\033[1;36m============================================================\033[0m\n\n'
-exec /usr/local/lib/hextunnel/menu-original "$@"
+exec /usr/local/lib/nexora-tunnel/menu-original "$@"
 SCRIPT
       chmod 0755 /usr/local/bin/menu.new
       mv -f /usr/local/bin/menu.new /usr/local/bin/menu
@@ -129,7 +129,7 @@ SCRIPT
     ;;
 esac
 
-cat > /etc/systemd/system/hextunnel-license-renew.service <<'UNIT'
+cat > /etc/systemd/system/nexora-tunnel-license-renew.service <<'UNIT'
 [Unit]
 Description=Renovar autorización firmada de Nexora Tunnel
 After=network-online.target
@@ -137,19 +137,19 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/hextunnel-license renew --quiet
+ExecStart=/usr/local/bin/nexora-tunnel-license renew --quiet
 User=root
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=full
-ReadOnlyPaths=/opt/hextunnel
-ReadWritePaths=/etc/hextunnel
+ReadOnlyPaths=/opt/nexora-tunnel
+ReadWritePaths=/etc/nexora-tunnel
 LockPersonality=true
 RestrictSUIDSGID=true
 UNIT
 
-cat > /etc/systemd/system/hextunnel-license-renew.timer <<'UNIT'
+cat > /etc/systemd/system/nexora-tunnel-license-renew.timer <<'UNIT'
 [Unit]
 Description=Renovación periódica de la activación Nexora Tunnel
 
@@ -164,4 +164,4 @@ WantedBy=timers.target
 UNIT
 
 systemctl daemon-reload
-systemctl enable --now hextunnel-license-renew.timer >/dev/null
+systemctl enable --now nexora-tunnel-license-renew.timer >/dev/null

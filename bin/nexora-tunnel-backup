@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
-ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
+ROOT="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}"
 [[ -f "$ROOT/lib/common.sh" ]] || ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 for file in common logging backup rollback systemd firewall secrets validation modules; do
   # shellcheck disable=SC1090
@@ -9,22 +9,22 @@ for file in common logging backup rollback systemd firewall secrets validation m
 done
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
 
 usage() {
   cat <<'EOF'
-hextunnel-backup create [--output archivo.tar.gz] [--age-recipient RECIPIENT]
-hextunnel-backup verify <archivo.tar.gz|archivo.tar.gz.age> [--identity clave-age]
-hextunnel-backup list <archivo.tar.gz|archivo.tar.gz.age> [--identity clave-age]
-hextunnel-backup restore <archivo.tar.gz|archivo.tar.gz.age> --confirm-host HOST [--identity clave-age] [--dry-run]
+nexora-tunnel-backup create [--output archivo.tar.gz] [--age-recipient RECIPIENT]
+nexora-tunnel-backup verify <archivo.tar.gz|archivo.tar.gz.age> [--identity clave-age]
+nexora-tunnel-backup list <archivo.tar.gz|archivo.tar.gz.age> [--identity clave-age]
+nexora-tunnel-backup restore <archivo.tar.gz|archivo.tar.gz.age> --confirm-host HOST [--identity clave-age] [--dry-run]
 EOF
 }
 
 backup_paths_list() {
   cat <<'EOF'
-etc/hextunnel
-etc/deekayvpn
+etc/nexora-tunnel
+etc/nexora-tunnel/deekayvpn
 etc/xray
 etc/hysteria
 etc/hysteria1
@@ -44,17 +44,17 @@ etc/letsencrypt/archive
 etc/letsencrypt/renewal
 etc/letsencrypt/renewal-hooks
 etc/ssh/sshd_config
-etc/ssh/sshd_config.d/90-hextunnel.conf
+etc/ssh/sshd_config.d/90-nexora-tunnel.conf
 etc/pam.d/common-password
 etc/shells
 etc/stunnel
-etc/default/hextunnel-slowdns
+etc/default/nexora-tunnel-slowdns
 etc/default/stunnel4
 etc/default/sslh
 etc/dnsdist/dnsdist.conf
 etc/danted.conf
-etc/fail2ban/jail.d/hextunnel-sshd.local
-etc/deekaystartup
+etc/fail2ban/jail.d/nexora-tunnel-sshd.local
+etc/nexora-tunnel-startup
 etc/nexora-tunnel-banner
 etc/cron.d/service-checker
 etc/cron.d/logrotate
@@ -75,7 +75,7 @@ etc/systemd/system/hysteria-nat.service
 etc/systemd/system/hysteria2-server.service
 etc/systemd/system/zivpn.service
 etc/systemd/system/zivpn-nat.service
-etc/systemd/system/deekaystartup.service
+etc/systemd/system/nexora-tunnel-startup.service
 root/udp
 home/vps/public_html
 usr/local/bin/menu
@@ -83,18 +83,18 @@ usr/local/bin/xray
 usr/local/bin/hysteria2
 usr/local/bin/zivpn
 usr/local/bin/sldns-server
-usr/local/bin/sing-box-hextunnel
+usr/local/bin/sing-box-nexora-tunnel
 usr/local/bin/udp-custom
 usr/local/sbin/xray-install-version
 usr/local/libexec/hysteria2-auth
-usr/local/libexec/hextunnel
-usr/local/libexec/hextunnel-badvpn-udpgw
+usr/local/libexec/nexora-tunnel
+usr/local/libexec/nexora-tunnel-badvpn-udpgw
 usr/bin/menu
 usr/bin/Menu
 usr/bin/badvpn-udpgw
 opt/slipstream-rust
-var/lib/hextunnel
-opt/hextunnel
+var/lib/nexora-tunnel
+opt/nexora-tunnel
 EOF
 }
 
@@ -102,7 +102,7 @@ backup_allowed_entry() {
   local entry="${1#./}" allowed
   entry="${entry%/}"
   [[ -n "$entry" ]] || return 0
-  [[ "$entry" != var/lib/hextunnel/operation.lock ]] || return 1
+  [[ "$entry" != var/lib/nexora-tunnel/operation.lock ]] || return 1
   while IFS= read -r allowed; do
     [[ "$entry" == "$allowed" || "$entry" == "$allowed/"* ]] && return 0
   done < <(backup_paths_list)
@@ -153,9 +153,9 @@ backup_create() {
     esac
     shift
   done
-  ensure_dir 700 /var/backups/hextunnel
-  output="${output:-/var/backups/hextunnel/hextunnel-$(date +%Y%m%d-%H%M%S).tar.gz}"
-  work="$(mktemp -d /tmp/hextunnel-export.XXXXXX)"
+  ensure_dir 700 /var/backups/nexora-tunnel
+  output="${output:-/var/backups/nexora-tunnel/nexora-tunnel-$(date +%Y%m%d-%H%M%S).tar.gz}"
+  work="$(mktemp -d /tmp/nexora-tunnel-export.XXXXXX)"
   trap 'rm -rf "${work:-}"' RETURN
   manifest="$work/paths.txt"
   while IFS= read -r path; do
@@ -164,7 +164,7 @@ backup_create() {
   [[ -s "$manifest" ]] || die "No se encontraron rutas administradas para respaldar."
   archive="$work/backup.tar.gz"
   tar --acls --xattrs --numeric-owner --one-file-system \
-    --exclude=var/lib/hextunnel/operation.lock \
+    --exclude=var/lib/nexora-tunnel/operation.lock \
     -C / -czf "$archive" -T "$manifest"
   backup_verify_plain "$archive"
   install -d -m 700 "$(dirname "$output")"
@@ -200,7 +200,7 @@ backup_parse_read_options() {
 backup_verify() {
   local work plain
   backup_parse_read_options "$@"
-  work="$(mktemp -d /tmp/hextunnel-backup-verify.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-backup-verify.XXXXXX)"
   trap 'rm -rf "${work:-}"' RETURN
   plain="$work/backup.tar.gz"
   backup_materialize_plain "$BACKUP_ARCHIVE" "$BACKUP_IDENTITY" "$plain"
@@ -210,7 +210,7 @@ backup_verify() {
 backup_list() {
   local work plain
   backup_parse_read_options "$@"
-  work="$(mktemp -d /tmp/hextunnel-backup-list.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-backup-list.XXXXXX)"
   trap 'rm -rf "${work:-}"' RETURN
   plain="$work/backup.tar.gz"
   backup_materialize_plain "$BACKUP_ARCHIVE" "$BACKUP_IDENTITY" "$plain"
@@ -236,12 +236,12 @@ backup_restore_services() {
   local unit
   systemctl daemon-reload
   for unit in \
-    ssh.service sshd.service stunnel4.service sslh.service hextunnel-sslh.service \
-    nginx.service squid.service xray.service hextunnel-xray-grpc.service \
+    ssh.service sshd.service stunnel4.service sslh.service nexora-tunnel-sslh.service \
+    nginx.service squid.service xray.service nexora-tunnel-xray-grpc.service \
     hysteria-server.service hysteria1.service hysteria2-server.service hysteria2.service \
     udp-custom.service badvpn.service badvpn-udpgw.service server-sldns.service slowdns.service \
     slipstream.service slipstream-server.service dnsdist.service danted.service \
-    zivpn.service webmin.service fail2ban.service deekaystartup.service hextunnel-health.timer; do
+    zivpn.service webmin.service fail2ban.service nexora-tunnel-startup.service nexora-tunnel-health.timer; do
     backup_restart_unit "$unit"
   done
   while IFS= read -r unit; do
@@ -268,14 +268,14 @@ backup_restore() {
   [[ -n "$confirm_host" && "$confirm_host" == "$current_host" ]] \
     || die "Confirma el VPS con --confirm-host $current_host"
   command_exists flock || die "flock es obligatorio para restaurar."
-  lock_file="$HEXTUNNEL_OPERATION_LOCK_FILE"
+  lock_file="$NEXORA_TUNNEL_OPERATION_LOCK_FILE"
   install -d -m 755 "$(dirname "$lock_file")"
   exec 9>>"$lock_file"
   flock -n 9 || die "Otra operación de Nexora Tunnel está en curso."
   printf 'pid=%s\noperation=restore\nstarted_at=%s\n' "$$" "$(date -Is)" > "$lock_file"
   chmod 600 "$lock_file"
 
-  work="$(mktemp -d /tmp/hextunnel-restore.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-restore.XXXXXX)"
   trap 'rm -rf "${work:-}"' RETURN
   plain="$work/backup.tar.gz"
   stage="$work/stage"
@@ -290,21 +290,21 @@ backup_restore() {
     return 0
   fi
 
-  prebackup="/var/backups/hextunnel/pre-restore-$(date +%Y%m%d-%H%M%S).tar.gz"
+  prebackup="/var/backups/nexora-tunnel/pre-restore-$(date +%Y%m%d-%H%M%S).tar.gz"
   backup_create --output "$prebackup"
   printf 'Respaldo preventivo creado: %s\n' "$prebackup"
 
   tar -C "$stage" --acls --xattrs --numeric-owner -cf - . \
     | tar -C / --acls --xattrs --numeric-owner --overwrite -xf -
   backup_restore_services
-  install -d -m 700 "$HEXTUNNEL_STATE"
-  cat > "$HEXTUNNEL_STATE/last-restore.env" <<EOF
-HEXTUNNEL_RESTORED_AT=$(printf '%q' "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
-HEXTUNNEL_RESTORED_FROM=$(printf '%q' "$archive")
-HEXTUNNEL_PRE_RESTORE_BACKUP=$(printf '%q' "$prebackup")
+  install -d -m 700 "$NEXORA_TUNNEL_STATE"
+  cat > "$NEXORA_TUNNEL_STATE/last-restore.env" <<EOF
+NEXORA_TUNNEL_RESTORED_AT=$(printf '%q' "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+NEXORA_TUNNEL_RESTORED_FROM=$(printf '%q' "$archive")
+NEXORA_TUNNEL_PRE_RESTORE_BACKUP=$(printf '%q' "$prebackup")
 EOF
-  chmod 600 "$HEXTUNNEL_STATE/last-restore.env"
-  printf 'Restauración aplicada. Ejecuta: sudo hextunnel doctor\n'
+  chmod 600 "$NEXORA_TUNNEL_STATE/last-restore.env"
+  printf 'Restauración aplicada. Ejecuta: sudo nexora-tunnel doctor\n'
 }
 
 case "${1:-help}" in

@@ -17,12 +17,12 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          bash -x tests/security/test-hardening.sh 2>&1 | tee /tmp/hextunnel-hardening.log
+          bash -x tests/security/test-hardening.sh 2>&1 | tee /tmp/nexora-tunnel-hardening.log
       - name: Upload hardening diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: hardening-diagnostics-${{ github.run_id }}
-          path: /tmp/hextunnel-hardening.log
+          path: /tmp/nexora-tunnel-hardening.log
           if-no-files-found: error
           retention-days: 7

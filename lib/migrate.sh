@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# lib/migrate.sh — `hextunnel update migrate` (Fase 4, PLAN.md §5).
+# lib/migrate.sh — `nexora-tunnel update migrate` (Fase 4, PLAN.md §5).
 #
 # Migración de la caja legacy real al modelo moderno SIN reinstalar:
 # solo lectura del sistema vivo + escritura de registros. No reinicia
 # ningún servicio, no toca ninguna config, cuenta ni binario.
 #
 # Pasos (PLAN.md §5.1), en orden:
-#   1. Respaldo previo obligatorio con `hextunnel-backup create` (vía
+#   1. Respaldo previo obligatorio con `nexora-tunnel-backup create` (vía
 #      update_run_backup, lib/update-run.sh). Si falla, se aborta.
 #   2. Inventario en vivo (solo lectura): servicios (systemctl is-active),
 #      binarios + versiones, configs presentes, cuentas.
-#   3. Backfill de /etc/deekayvpn/ssh_accounts.txt desde los usuarios del
+#   3. Backfill de /etc/nexora-tunnel/deekayvpn/ssh_accounts.txt desde los usuarios del
 #      sistema (UID >= 1000, con expiración o límite registrado), excluyendo
 #      ubuntu, root y $SUDO_USER (misma regla que el monitor corregido).
 #   4. Estado moderno (solo registros): marcador
-#      /var/lib/hextunnel/modules/<módulo> (installed_at = fecha de
+#      /var/lib/nexora-tunnel/modules/<módulo> (installed_at = fecha de
 #      migración, version = detectada, origin=legacy-adopt) y registro
-#      /etc/hextunnel/versions/<componente> (versión + SHA +
+#      /etc/nexora-tunnel/versions/<componente> (versión + SHA +
 #      adopted_from=legacy). Reutiliza record_installed_version
 #      (lib/versions.sh) y legacy_all_adopt (modules/legacy-all.sh).
 #   5. Rutas legacy adoptadas en su sitio: se registra la ruta real
@@ -32,8 +32,17 @@
 #   8. El menú se queda como gestor de cuentas. Solo se le añade el
 #      marcador de versión en el menú generado (legacy/install-all.sh);
 #      si el menú vivo no lo lleva (instalado antes de la Fase 4), migrate
-#      escribe /etc/hextunnel/menu-version indicando que la versión del
+#      escribe /etc/nexora-tunnel/menu-version indicando que la versión del
 #      menú es desconocida hasta que el legacy lo regenere.
+#
+# Fase 10: antes del inventario, `migrate` mueve el estado del framework
+# ANTERIOR (nombres hextunnel) a los nombres nuevos (ver
+# migrate_legacy_paths_inventory / migrate_move_legacy_framework_paths
+# más abajo). Este archivo es el ÚNICO del código que conoce las rutas
+# viejas, y solo como origen; ese conocimiento se elimina en la release
+# siguiente a la migración (DESIGN.md §2). El inventario legacy (paso 2)
+# detecta el sistema vivo por los nombres VIEJOS y los NUEVOS (la caja
+# vieja aún corre con los viejos cuando migrate empieza).
 #
 # Modos de fallo (PLAN.md §5.2): si un protocolo instalado no se detecta
 # (servicio activo sin binario, config presente sin binario ni servicio,
@@ -57,19 +66,19 @@
 #
 # Dependencias: lib/versions.sh (detección y registro), lib/update-run.sh
 # (update_run_backup, update_status), modules/legacy-all.sh
-# (legacy_all_adopt). bin/hextunnel-update las carga antes que este archivo.
+# (legacy_all_adopt). bin/nexora-tunnel-update las carga antes que este archivo.
 #
 # Overrides para tests (nunca en producción):
-#   HEXTUNNEL_MIGRATE_ROOT     raíz ficticia del sistema inventariado
+#   NEXORA_TUNNEL_MIGRATE_ROOT     raíz ficticia del sistema inventariado
 #                              (defecto: vacío, el sistema real).
-#   HEXTUNNEL_MIGRATION_DIR    directorio de informes de migración
-#                              (defecto: $HEXTUNNEL_STATE/migrations).
-#   HEXTUNNEL_MIGRATE_HEXTUNNEL_CMD  comando `hextunnel` para doctor/status
-#                              (defecto: $HEXTUNNEL_ROOT/bin/hextunnel).
-#   HEXTUNNEL_MIGRATE_CHECK_CMD      comando `hextunnel-update` para check
-#                              (defecto: $HEXTUNNEL_ROOT/bin/hextunnel-update).
-[[ -n "${HEXTUNNEL_MIGRATE_LOADED:-}" ]] && return 0
-HEXTUNNEL_MIGRATE_LOADED=1
+#   NEXORA_TUNNEL_MIGRATION_DIR    directorio de informes de migración
+#                              (defecto: $NEXORA_TUNNEL_STATE/migrations).
+#   NEXORA_TUNNEL_MIGRATE_NEXORA_TUNNEL_CMD  comando `nexora-tunnel` para doctor/status
+#                              (defecto: $NEXORA_TUNNEL_ROOT/bin/nexora-tunnel).
+#   NEXORA_TUNNEL_MIGRATE_CHECK_CMD      comando `nexora-tunnel-update` para check
+#                              (defecto: $NEXORA_TUNNEL_ROOT/bin/nexora-tunnel-update).
+[[ -n "${NEXORA_TUNNEL_MIGRATE_LOADED:-}" ]] && return 0
+NEXORA_TUNNEL_MIGRATE_LOADED=1
 
 # Servicios legacy que solo se inventarían (sin módulo moderno que
 # adoptarlos): se registran en el informe, no se adoptan ni abortan.
@@ -115,15 +124,15 @@ migrate_dry() {
 # migrate_path <ruta absoluta>: la ruta dentro de la raíz inventariada
 # (vacía en producción: el sistema real).
 migrate_path() {
-  printf '%s%s' "${HEXTUNNEL_MIGRATE_ROOT:-}" "$1"
+  printf '%s%s' "${NEXORA_TUNNEL_MIGRATE_ROOT:-}" "$1"
 }
 
 migrate_migrations_dir() {
-  printf '%s' "${HEXTUNNEL_MIGRATION_DIR:-${HEXTUNNEL_STATE:-/var/lib/hextunnel}/migrations}"
+  printf '%s' "${NEXORA_TUNNEL_MIGRATION_DIR:-${NEXORA_TUNNEL_STATE:-/var/lib/nexora-tunnel}/migrations}"
 }
 
 migrate_ssh_registry() {
-  printf '%s' "${HEXTUNNEL_PANEL_SSH_REGISTRY:-/etc/deekayvpn/ssh_accounts.txt}"
+  printf '%s' "${NEXORA_TUNNEL_PANEL_SSH_REGISTRY:-/etc/nexora-tunnel/deekayvpn/ssh_accounts.txt}"
 }
 
 # migrate_report_line <línea>: acumula una línea del informe.
@@ -275,10 +284,10 @@ migrate_collect_protocol() {
     hysteria)
       while IFS=$'\t' read -r path identity; do
         ev_binaries+=("$path"); ev_identities+=("$identity")
-      done < <(migrate_scan_binaries sing-box /usr/local/bin/sing-box-hextunnel /usr/local/bin/sing-box /usr/bin/sing-box)
-      ev_service="$(migrate_active_unit hysteria-server hextunnel-hysteria)"
+      done < <(migrate_scan_binaries sing-box /usr/local/bin/sing-box-nexora-tunnel /usr/local/bin/sing-box-hextunnel /usr/local/bin/sing-box /usr/bin/sing-box)
+      ev_service="$(migrate_active_unit hysteria-server nexora-tunnel-hysteria hextunnel-hysteria)"
       ev_config="$(migrate_first_existing /etc/hysteria1/config.json)"
-      migrate_any_unit_exists hysteria-server hextunnel-hysteria && ev_unit_exists=1
+      migrate_any_unit_exists hysteria-server nexora-tunnel-hysteria hextunnel-hysteria && ev_unit_exists=1
       ;;
     hysteria2)
       while IFS=$'\t' read -r path identity; do
@@ -301,12 +310,16 @@ migrate_collect_protocol() {
         ev_binaries+=("$path"); ev_identities+=("$identity")
       done < <(migrate_scan_binaries slowdns /usr/local/bin/sldns-server /etc/slowdns/sldns-server)
       ev_service="$(migrate_active_unit server-sldns)"
-      ev_config="$(migrate_first_existing /etc/default/hextunnel-slowdns /etc/slowdns/server.key)"
+      ev_config="$(migrate_first_existing /etc/default/nexora-tunnel-slowdns /etc/default/hextunnel-slowdns /etc/slowdns/server.key)"
       migrate_any_unit_exists server-sldns && ev_unit_exists=1
       ;;
     slipstream)
       # Sin binario con flag: la evidencia es el repo git de build y la
       # unidad. El binario moderno también cuenta si está presente.
+      if [[ -x "$(migrate_path /usr/local/libexec/nexora-tunnel/slipstream-server)" ]]; then
+        ev_binaries+=("$(migrate_path /usr/local/libexec/nexora-tunnel/slipstream-server)")
+        ev_identities+=("")
+      fi
       if [[ -x "$(migrate_path /usr/local/libexec/hextunnel/slipstream-server)" ]]; then
         ev_binaries+=("$(migrate_path /usr/local/libexec/hextunnel/slipstream-server)")
         ev_identities+=("")
@@ -326,9 +339,9 @@ migrate_collect_protocol() {
     badvpn)
       while IFS=$'\t' read -r path identity; do
         ev_binaries+=("$path"); ev_identities+=("$identity")
-      done < <(migrate_scan_binaries badvpn /usr/local/libexec/hextunnel-badvpn-udpgw /usr/bin/badvpn-udpgw)
-      ev_service="$(migrate_active_unit badvpn hextunnel-badvpn)"
-      migrate_any_unit_exists badvpn hextunnel-badvpn && ev_unit_exists=1
+      done < <(migrate_scan_binaries badvpn /usr/local/libexec/nexora-tunnel-badvpn-udpgw /usr/local/libexec/hextunnel-badvpn-udpgw /usr/bin/badvpn-udpgw)
+      ev_service="$(migrate_active_unit badvpn nexora-tunnel-badvpn hextunnel-badvpn)"
+      migrate_any_unit_exists badvpn nexora-tunnel-badvpn hextunnel-badvpn && ev_unit_exists=1
       ;;
     ssh)
       if [[ -x "$(migrate_path /usr/sbin/sshd)" ]]; then
@@ -457,6 +470,8 @@ migrate_collect_protocol() {
   if [[ "$proto" == hysteria2 ]]; then
     if [[ -x "$(migrate_path /usr/local/libexec/hysteria2-auth)" ]]; then
       route+="auth_helper=/usr/local/libexec/hysteria2-auth"$'\n'
+    elif [[ -x "$(migrate_path /usr/local/libexec/nexora-tunnel-hysteria2-auth)" ]]; then
+      route+="auth_helper=/usr/local/libexec/nexora-tunnel-hysteria2-auth"$'\n'
     elif [[ -x "$(migrate_path /usr/local/libexec/hextunnel-hysteria2-auth)" ]]; then
       route+="auth_helper=/usr/local/libexec/hextunnel-hysteria2-auth"$'\n'
     fi
@@ -483,7 +498,7 @@ migrate_collect_inventory() {
     migrate_report_line "- servicio legacy $unit: $state (sin módulo moderno; no se adopta)"
   done
   # Menú legacy (módulo legacy-all).
-  local menu_file="${HEXTUNNEL_MENU_FILE:-/usr/local/bin/menu}"
+  local menu_file="${NEXORA_TUNNEL_MENU_FILE:-/usr/local/bin/menu}"
   if [[ -x "$menu_file" ]]; then
     MIGRATE_DETECTED_MODULE[legacy-all]=1
     migrate_report_line "- menu legacy: presente en $menu_file"
@@ -502,7 +517,7 @@ migrate_collect_inventory() {
       MIGRATE_SHA[framework]=""
       migrate_report_line "- framework: $fw_version"
     else
-      MIGRATE_ABORT_REASONS+=("framework: no se pudo determinar la versión instalada (/opt/hextunnel/VERSION).")
+      MIGRATE_ABORT_REASONS+=("framework: no se pudo determinar la versión instalada (/opt/nexora-tunnel/VERSION).")
     fi
   fi
   if ((${#MIGRATE_DETECTED_MODULE[@]} == 0)); then
@@ -527,11 +542,18 @@ migrate_ssh_expiry() {
 # migrate_ssh_limit <usuario>: límite de ssh-limits.tsv o ssh_limits.txt.
 migrate_ssh_limit() {
   local limits value=""
-  limits="${HEXTUNNEL_LIMITS_DIR:-/etc/hextunnel}/ssh-limits.tsv"
+  limits="${NEXORA_TUNNEL_LIMITS_DIR:-/etc/nexora-tunnel}/ssh-limits.tsv"
   if [[ -f "$limits" ]]; then
     value="$(awk -F '\t' -v user="$1" '$1 == user {print $2; exit}' "$limits" 2>/dev/null || true)"
   fi
   if [[ -z "$value" ]]; then
+    limits="$(migrate_path /etc/nexora-tunnel/deekayvpn/ssh_limits.txt)"
+    if [[ -f "$limits" ]]; then
+      value="$(awk -v user="$1" '$1 == user {print $2; exit}' "$limits" 2>/dev/null || true)"
+    fi
+  fi
+  if [[ -z "$value" ]]; then
+    # Origen legacy (Fase 10): el registro viejo aún no movido.
     limits="$(migrate_path /etc/deekayvpn/ssh_limits.txt)"
     if [[ -f "$limits" ]]; then
       value="$(awk -v user="$1" '$1 == user {print $2; exit}' "$limits" 2>/dev/null || true)"
@@ -605,14 +627,14 @@ migrate_backfill_ssh() {
   if ((${#to_add[@]} == 0)); then
     return 0
   fi
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     migrate_dry "añadir ${#to_add[@]} usuario(s) a $registry"
     return 0
   fi
   local dir tmp
   dir="$(dirname "$registry")"
   install -d -m 700 "$dir" || return 1
-  tmp="$(mktemp "$dir/.hextunnel-ssh-registry.XXXXXX")" || return 1
+  tmp="$(mktemp "$dir/.nexora-tunnel-ssh-registry.XXXXXX")" || return 1
   if [[ -f "$registry" ]]; then
     cat "$registry" > "$tmp"
   fi
@@ -623,7 +645,7 @@ migrate_backfill_ssh() {
   # monitor lee cada línea como usuario, así que no admite el marcador
   # dentro; queda en el archivo acompañante y en el informe.
   local migrated_file="${registry}.migrated_at"
-  tmp="$(mktemp "$dir/.hextunnel-ssh-migrated.XXXXXX")" || return 1
+  tmp="$(mktemp "$dir/.nexora-tunnel-ssh-migrated.XXXXXX")" || return 1
   if [[ -f "$migrated_file" ]]; then
     cat "$migrated_file" > "$tmp"
   fi
@@ -689,7 +711,7 @@ migrate_check_user_lists() {
 # --- Escritura del estado moderno (solo registros) -----------------------------
 
 migrate_module_state_dir() {
-  printf '%s' "${HEXTUNNEL_MODULE_STATE_DIR:-${HEXTUNNEL_STATE:-/var/lib/hextunnel}/modules}"
+  printf '%s' "${NEXORA_TUNNEL_MODULE_STATE_DIR:-${NEXORA_TUNNEL_STATE:-/var/lib/nexora-tunnel}/modules}"
 }
 
 # migrate_write_marker <módulo> <versión>: marcador con origin=legacy-adopt.
@@ -700,7 +722,7 @@ migrate_write_marker() {
   local module="$1" version="$2" dir marker tmp adopted_lines=""
   dir="$(migrate_module_state_dir)"
   marker="$dir/$module"
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     migrate_dry "escribir marcador $marker (version=$version, origin=legacy-adopt)"
     return 0
   fi
@@ -723,7 +745,7 @@ migrate_write_marker() {
 # registro del componente (tras record_installed_version).
 migrate_registry_append() {
   local component="$1" key="$2" value="$3" file
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     migrate_dry "registro $component: $key=$value"
     return 0
   fi
@@ -739,7 +761,7 @@ migrate_write_component_state() {
   version="${MIGRATE_VERSION[$component]:-}"
   sha="${MIGRATE_SHA[$component]:-}"
   [[ -n "$version" ]] || return 1
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     migrate_dry "registrar $component=$version (sha=${sha:-—}, adopted_from=legacy)"
     return 0
   fi
@@ -779,12 +801,12 @@ migrate_write_state() {
   fi
   # legacy-all: marcador + adopción (adopted_at + adopted_by).
   if [[ -n "${MIGRATE_DETECTED_MODULE[legacy-all]:-}" ]]; then
-    fw="${MIGRATE_VERSION[framework]:-${HEXTUNNEL_VERSION:-development}}"
+    fw="${MIGRATE_VERSION[framework]:-${NEXORA_TUNNEL_VERSION:-development}}"
     migrate_write_marker legacy-all "$fw" || return 1
     if declare -F legacy_all_adopt >/dev/null 2>&1; then
       legacy_all_adopt || return 1
     fi
-    migrate_report_line "- módulo legacy-all: adoptado (adopted_by=${HEXTUNNEL_VERSION:-development})"
+    migrate_report_line "- módulo legacy-all: adoptado (adopted_by=${NEXORA_TUNNEL_VERSION:-development})"
   fi
   # Menú: si lleva marcador de versión, se registra; si no, la versión es
   # desconocida hasta que el legacy lo regenere (informe + nota en disco).
@@ -796,16 +818,16 @@ migrate_write_state() {
     migrate_write_component_state menu || return 1
     migrate_report_line "- menú: versión $menu_version (marcador en el menú generado)"
   else
-    menu_note="${HEXTUNNEL_ETC:-/etc/hextunnel}/menu-version"
+    menu_note="${NEXORA_TUNNEL_ETC:-/etc/nexora-tunnel}/menu-version"
     migrate_report_line "- menú: versión desconocida (el menú instalado no lleva marcador; se conocerá cuando el instalador legacy lo regenere)"
-    if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
       migrate_dry "escribir $menu_note (versión desconocida)"
     else
       install -d -m 700 "$(dirname "$menu_note")" || return 1
       {
         printf 'menu-version: unknown\n'
         printf 'migrated_at=%s\n' "$(date -Is)"
-        printf 'note=el menú instalado no lleva el marcador # hextunnel-version; su versión se conocerá cuando el instalador legacy lo regenere.\n'
+        printf 'note=el menú instalado no lleva el marcador # nexora-tunnel-version; su versión se conocerá cuando el instalador legacy lo regenere.\n'
       } > "$menu_note"
       chmod 600 "$menu_note"
     fi
@@ -819,21 +841,21 @@ migrate_write_state() {
 # Captura la salida en el informe; si algo falla, avisa (no hace fallar la
 # migración: doctor refleja el estado previo del sistema).
 migrate_run_verification() {
-  local hextunnel_cmd check_cmd output rc
-  hextunnel_cmd="${HEXTUNNEL_MIGRATE_HEXTUNNEL_CMD:-${HEXTUNNEL_ROOT:-/opt/hextunnel}/bin/hextunnel}"
-  check_cmd="${HEXTUNNEL_MIGRATE_CHECK_CMD:-${HEXTUNNEL_ROOT:-/opt/hextunnel}/bin/hextunnel-update}"
+  local nexora_tunnel_cmd check_cmd output rc
+  nexora_tunnel_cmd="${NEXORA_TUNNEL_MIGRATE_NEXORA_TUNNEL_CMD:-${NEXORA_TUNNEL_ROOT:-/opt/nexora-tunnel}/bin/nexora-tunnel}"
+  check_cmd="${NEXORA_TUNNEL_MIGRATE_CHECK_CMD:-${NEXORA_TUNNEL_ROOT:-/opt/nexora-tunnel}/bin/nexora-tunnel-update}"
   migrate_report_section "Verificación (sin reiniciar nada)"
 
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
-    migrate_report_line "- (dry-run) se ejecutaría: $hextunnel_cmd doctor"
-    migrate_report_line "- (dry-run) se ejecutaría: $hextunnel_cmd status"
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    migrate_report_line "- (dry-run) se ejecutaría: $nexora_tunnel_cmd doctor"
+    migrate_report_line "- (dry-run) se ejecutaría: $nexora_tunnel_cmd status"
     migrate_report_line "- (dry-run) se ejecutaría: $check_cmd check"
-    migrate_dry "$hextunnel_cmd doctor; $hextunnel_cmd status; $check_cmd check"
+    migrate_dry "$nexora_tunnel_cmd doctor; $nexora_tunnel_cmd status; $check_cmd check"
     return 0
   fi
 
   output=""
-  if output="$("$hextunnel_cmd" doctor 2>&1)"; then
+  if output="$("$nexora_tunnel_cmd" doctor 2>&1)"; then
     rc=0
   else
     rc=$?
@@ -843,7 +865,7 @@ migrate_run_verification() {
   ((rc != 0)) && migrate_warn "doctor devolvió $rc tras la migración; revisa el informe."
 
   output=""
-  if output="$("$hextunnel_cmd" status 2>&1)"; then
+  if output="$("$nexora_tunnel_cmd" status 2>&1)"; then
     rc=0
   else
     rc=$?
@@ -861,9 +883,703 @@ migrate_run_verification() {
   migrate_report_line "- update check (salida $rc):"
   while IFS= read -r line; do migrate_report_line "  $line"; done <<< "$output"
   if ((rc != 0)); then
-    migrate_warn "update check no se pudo correr (red o manifiesto); reintenta con: sudo hextunnel update check"
-    migrate_report_line "  (reintenta con: sudo hextunnel update check)"
+    migrate_warn "update check no se pudo correr (red o manifiesto); reintenta con: sudo nexora-tunnel update check"
+    migrate_report_line "  (reintenta con: sudo nexora-tunnel update check)"
   fi
+  return 0
+}
+
+# --- Migración de identificadores del framework anterior (Fase 10) --------
+#
+# El framework anterior usaba los nombres `hextunnel` / `HEXTUNNEL_*` y el
+# registro SSH vivía en /etc/deekayvpn. ESTE ARCHIVO es el único lugar del
+# código que conoce esas rutas viejas, y solo como ORIGEN de la migración
+# (DESIGN.md §2): en la release siguiente a la migración este conocimiento
+# se elimina. Nada fuera de aquí (ni los tests, salvo los fixtures de
+# caja legacy de tests/unit/test-migrate.sh) menciona las rutas viejas.
+#
+# Qué mueve (DESIGN.md §4.1), en orden dentro de migrate_run (después del
+# respaldo y de los dos inventarios, antes del backfill):
+#   - /etc/hextunnel -> /etc/nexora-tunnel (fusión: la instalación nueva ya
+#     crea el directorio con nexora-tunnel.env y secrets.env de ejemplo;
+#     solo se sobrescriben si siguen idénticos al ejemplo; si el operador
+#     ya configuró el nuevo, se aborta),
+#   - /var/lib/hextunnel, /var/log/hextunnel, /var/backups/hextunnel ->
+#     sus homólogos nuevos (fusión por entrada),
+#   - /etc/deekayvpn -> /etc/nexora-tunnel/deekayvpn/ (subdirectorio),
+#   - /etc/deekaystartup -> /etc/nexora-tunnel-startup (y su unidad
+#     deekaystartup.service se reescribe como nexora-tunnel-startup.service
+#     con las rutas nuevas + enable),
+#   - secrets.env: claves HEXTUNNEL_* -> NEXORA_TUNNEL_* con los VALORES
+#     intactos (conteo antes/después verificado, valores comparados),
+#   - unidades hextunnel-* : stop + disable + rm + daemon-reload (las
+#     nuevas las instala la convergencia por componente; ver la nota de
+#     abajo),
+#   - binarios viejos /usr/local/bin/hextunnel* (+ sing-box-hextunnel),
+#     helpers /usr/local/libexec/hextunnel* y /etc/default/hextunnel-*:
+#     se eliminan (los nuevos los instala la convergencia por componente),
+#   - hook viejo hex-tunnel.sh: se elimina; la referencia en
+#     /etc/cron.d/certbot-renew se actualiza al nombre nuevo,
+#   - usuarios de sistema hextunnel-hysteria/hysteria2/udp -> sus
+#     homólogos nuevos (useradd + chown de sus rutas + userdel viejo).
+#
+# NOTA (alcance honesto): migrate NO genera las unidades nuevas ni
+# reinstala los módulos: la instalación del framework nuevo solo crea la
+# unidad de health, y las unidades de cada componente las instala su
+# módulo al converger. Entre migrate y esa convergencia los servicios
+# quedan parados: el runbook debe ejecutar `nexora-tunnel update apply`
+# (o la instalación de los módulos) inmediatamente después de migrate y
+# antes de verificar clientes. Lo mismo vale para las tablas nft viejas
+# (inet hextunnel / hextunnel_nat): nft no tiene renombrado de tabla; las
+# recrea el módulo de firewall/nat en la convergencia, y aquí solo se
+# dejan apuntadas en el informe. /opt/hextunnel NO se borra aquí: se
+# borra en la limpieza posterior a la verificación (DESIGN.md §4.2 paso 5).
+#
+# Fail-closed: el inventario (migrate_legacy_paths_inventory) es solo
+# lectura y cualquier cosa que no reconoce (entrada desconocida en los
+# directorios viejos, clave no HEXTUNNEL_* en secrets.env, unidad o
+# binario viejo desconocido, destino ya ocupado por algo que no es el
+# ejemplo, usuario nuevo ya existente) añade un motivo a
+# MIGRATE_ABORT_REASONS y migrate_run aborta SIN escribir nada. En
+# dry-run solo se imprime el plan (migrate_dry + informe).
+
+# Rutas del framework anterior (origen; se eliminan tras la migración).
+MIGRATE_LEGACY_ETC=/etc/hextunnel
+MIGRATE_LEGACY_STATE=/var/lib/hextunnel
+MIGRATE_LEGACY_LOG_DIR=/var/log/hextunnel
+MIGRATE_LEGACY_BACKUP_DIR=/var/backups/hextunnel
+MIGRATE_LEGACY_REGISTRY_DIR=/etc/deekayvpn
+MIGRATE_LEGACY_STARTUP_FILE=/etc/deekaystartup
+MIGRATE_LEGACY_HOOK_FILE=/etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
+MIGRATE_LEGACY_CRON_FILE=/etc/cron.d/certbot-renew
+
+# Unidades del framework anterior (17; INVENTORY-BY-CLASS.md §5).
+MIGRATE_LEGACY_UNITS=(hextunnel-badvpn.service hextunnel-haproxy.service hextunnel-health.service hextunnel-health.timer hextunnel-hysteria.service hextunnel-hysteria-nat.service hextunnel-hysteria2-limit.service hextunnel-hysteria2-limit.timer hextunnel-license-renew.service hextunnel-license-renew.timer hextunnel-ssh-limit.service hextunnel-ssh-limit.timer hextunnel-sslh.service hextunnel-xray-grpc.service hextunnel-xray-limit.service hextunnel-xray-limit.timer hextunnel-zivpn-nat.service)
+
+# Binarios del framework anterior en /usr/local/bin (21 del CLI + el
+# binario de componente sing-box-hextunnel).
+MIGRATE_LEGACY_BINARIES=(hextunnel hextunnel-account hextunnel-arm64-menu hextunnel-backup hextunnel-beta-install hextunnel-bot-install hextunnel-cloudflare-warp hextunnel-doctor hextunnel-finalize-install hextunnel-health hextunnel-install-license-runtime hextunnel-install-locked-component hextunnel-legacy-preflight hextunnel-license hextunnel-nat hextunnel-package-manager hextunnel-private-install hextunnel-private-upgrade hextunnel-recover-legacy-partial hextunnel-slipstream-compat hextunnel-update sing-box-hextunnel)
+
+# Helpers del framework anterior en /usr/local/libexec.
+MIGRATE_LEGACY_LIBEXEC=(hextunnel-badvpn-udpgw hextunnel-hysteria2-auth hextunnel)
+
+# Defaults del framework anterior en /etc/default.
+MIGRATE_LEGACY_DEFAULTS=(hextunnel-slowdns)
+
+# Usuarios de sistema del framework anterior.
+MIGRATE_LEGACY_USERS=(hextunnel-hysteria hextunnel-hysteria2 hextunnel-udp)
+
+# Entradas conocidas en los directorios viejos (todo lo demás aborta).
+MIGRATE_LEGACY_ETC_ENTRIES=(hextunnel.env secrets.env license.key license-state.env menu-version update-public.pem release.env versions)
+MIGRATE_LEGACY_STATE_ENTRIES=(modules migrations system-users transactions update-runs runs components.tsv rollback.log ipv6-state.env last-successful nat ssh-socket.state)
+MIGRATE_LEGACY_REGISTRY_ENTRIES=(ssh_accounts.txt ssh_accounts.txt.migrated_at domain.txt slipstream_domain.txt ssh_limits.txt slowdns_ns.txt ipv6-state.env health service_checker.sh)
+
+MIGRATE_LEGACY_ACTIONS=()
+MIGRATE_LEGACY_SECRETS_KEYS=0
+MIGRATE_LEGACY_WARNINGS=()
+
+# migrate_legacy_in <lista...>: 0 si el elemento está en la lista.
+migrate_legacy_in() {
+  local needle="$1" item
+  shift
+  for item in "$@"; do [[ "$item" == "$needle" ]] && return 0; done
+  return 1
+}
+
+# migrate_legacy_new_unit <unidad vieja>: nombre de la unidad nueva.
+migrate_legacy_new_unit() {
+  printf '%s' "${1/hextunnel-/nexora-tunnel-}"
+}
+
+# migrate_legacy_new_user <usuario viejo>: nombre del usuario nuevo.
+migrate_legacy_new_user() {
+  printf '%s' "${1/hextunnel-/nexora-tunnel-}"
+}
+
+# migrate_legacy_user_paths <usuario viejo>: rutas cuyo grupo se transfiere
+# al usuario nuevo (las mismas que chown root:<usuario> en los módulos).
+migrate_legacy_user_paths() {
+  case "$1" in
+    hextunnel-hysteria) printf '%s\n' /etc/hysteria1 ;;
+    hextunnel-hysteria2) printf '%s\n' /etc/hysteria2 /usr/local/libexec/nexora-tunnel-hysteria2-auth ;;
+    hextunnel-udp) printf '%s\n' /etc/udp-custom ;;
+  esac
+}
+
+# migrate_legacy_unit_file <unidad>: ruta del archivo de unidad bajo la
+# raíz inventariada, o vacío.
+migrate_legacy_unit_file() {
+  local unit="$1" dir
+  for dir in /etc/systemd/system /usr/lib/systemd/system; do
+    if [[ -e "$(migrate_path "$dir/$unit")" ]]; then
+      printf '%s' "$(migrate_path "$dir/$unit")"
+      return 0
+    fi
+  done
+  return 0
+}
+
+# migrate_legacy_example_file <nuevo>: ruta del ejemplo del repo para un
+# archivo nuevo (nexora-tunnel.env / secrets.env), o vacío.
+migrate_legacy_example_file() {
+  case "$1" in
+    /etc/nexora-tunnel/nexora-tunnel.env) printf '%s' "${NEXORA_TUNNEL_ROOT:-/opt/nexora-tunnel}/config/nexora-tunnel.env.example" ;;
+    /etc/nexora-tunnel/secrets.env) printf '%s' "${NEXORA_TUNNEL_ROOT:-/opt/nexora-tunnel}/config/secrets.env.example" ;;
+  esac
+}
+
+# migrate_legacy_check_unknown <dir> <conocidas...>: cada entrada del
+# directorio viejo que no esté en la lista conocida es un motivo de aborto.
+migrate_legacy_check_unknown() {
+  local dir="$1" real entry base
+  shift
+  real="$(migrate_path "$dir")"
+  [[ -d "$real" ]] || return 0
+  shopt -s nullglob dotglob
+  for entry in "$real"/*; do
+    base="$(basename -- "$entry")"
+    migrate_legacy_in "$base" "$@" || MIGRATE_ABORT_REASONS+=("ruta anterior $dir: entrada no reconocida: $base (no se migra nada hasta clasificarla).")
+  done
+  shopt -u nullglob dotglob
+}
+
+# migrate_legacy_check_secrets: valida el secrets.env viejo (todas las
+# claves deben ser HEXTUNNEL_*) y cuenta sus claves. El destino nuevo, si
+# existe, debe ser idéntico al ejemplo (si no, aborta: sobrescribirlo
+# perdería valores del operador).
+migrate_legacy_check_secrets() {
+  local old new example line key count=0
+  old="$(migrate_path "$MIGRATE_LEGACY_ETC/secrets.env")"
+  new="$(migrate_path /etc/nexora-tunnel/secrets.env)"
+  [[ -f "$old" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    case "$line" in
+      ''|'#'*) continue ;;
+      HEXTUNNEL_[A-Z0-9_]*=*) count=$((count + 1)) ;;
+      *) MIGRATE_ABORT_REASONS+=("secrets anterior: clave no reconocida (no es HEXTUNNEL_*): ${line%%=*}.") ;;
+    esac
+  done < "$old"
+  MIGRATE_LEGACY_SECRETS_KEYS="$count"
+  if [[ -f "$new" ]]; then
+    example="$(migrate_legacy_example_file /etc/nexora-tunnel/secrets.env)"
+    if [[ -n "$example" && -f "$example" ]] && cmp -s "$new" "$example"; then
+      MIGRATE_LEGACY_ACTIONS+=("- secrets.env: el destino nuevo es el ejemplo sin configurar; se sustituye por el anterior renombrado ($count clave(s))")
+    else
+      MIGRATE_ABORT_REASONS+=("secrets nuevo (/etc/nexora-tunnel/secrets.env) ya existe y no es el ejemplo sin configurar; no se sobrescribe.")
+    fi
+  else
+    MIGRATE_LEGACY_ACTIONS+=("- secrets.env: se mueve y se renombran sus $count clave(s) HEXTUNNEL_* -> NEXORA_TUNNEL_* (valores intactos)")
+  fi
+}
+
+# migrate_legacy_check_env: lo mismo para hextunnel.env -> nexora-tunnel.env.
+migrate_legacy_check_env() {
+  local old new example
+  old="$(migrate_path "$MIGRATE_LEGACY_ETC/hextunnel.env")"
+  new="$(migrate_path /etc/nexora-tunnel/nexora-tunnel.env)"
+  [[ -f "$old" ]] || return 0
+  if [[ -f "$new" ]]; then
+    example="$(migrate_legacy_example_file /etc/nexora-tunnel/nexora-tunnel.env)"
+    if [[ -n "$example" && -f "$example" ]] && cmp -s "$new" "$example"; then
+      MIGRATE_LEGACY_ACTIONS+=("- hextunnel.env: el destino nuevo es el ejemplo sin configurar; se sustituye por el anterior")
+    else
+      MIGRATE_ABORT_REASONS+=("env nuevo (/etc/nexora-tunnel/nexora-tunnel.env) ya existe y no es el ejemplo sin configurar; no se sobrescribe.")
+    fi
+  else
+    MIGRATE_LEGACY_ACTIONS+=("- hextunnel.env -> /etc/nexora-tunnel/nexora-tunnel.env")
+  fi
+}
+
+# migrate_legacy_check_file_entries <dir viejo> <dir nuevo>: plan de fusión
+# por entrada (el destino no debe existir para ninguna entrada; si no
+# existe el directorio nuevo, se mueve entero).
+migrate_legacy_check_file_entries() {
+  local old_dir="$1" new_dir="$2" real entry base
+  real="$(migrate_path "$old_dir")"
+  [[ -d "$real" ]] || return 0
+  if [[ ! -d "$(migrate_path "$new_dir")" ]]; then
+    MIGRATE_LEGACY_ACTIONS+=("- $old_dir -> $new_dir (directorio completo)")
+    return 0
+  fi
+  shopt -s nullglob dotglob
+  for entry in "$real"/*; do
+    base="$(basename -- "$entry")"
+    if [[ -e "$(migrate_path "$new_dir/$base")" ]]; then
+      MIGRATE_ABORT_REASONS+=("destino nuevo ya ocupado: $new_dir/$base (colisión con $old_dir/$base).")
+    else
+      MIGRATE_LEGACY_ACTIONS+=("- $old_dir/$base -> $new_dir/$base")
+    fi
+  done
+  shopt -u nullglob dotglob
+}
+
+# migrate_legacy_paths_inventory: inventario (solo lectura) del estado del
+# framework anterior. Rellena MIGRATE_LEGACY_ACTIONS (plan) y, si algo no
+# se reconoce, MIGRATE_ABORT_REASONS. No escribe nada.
+migrate_legacy_paths_inventory() {
+  local unit new_unit entry base real found
+  MIGRATE_LEGACY_ACTIONS=()
+  MIGRATE_LEGACY_SECRETS_KEYS=0
+  MIGRATE_LEGACY_WARNINGS=()
+  migrate_report_section "Migración de identificadores (Fase 10)"
+
+  # Directorios viejos: tipo + entradas conocidas.
+  for dir in "$MIGRATE_LEGACY_ETC" "$MIGRATE_LEGACY_STATE" "$MIGRATE_LEGACY_LOG_DIR" "$MIGRATE_LEGACY_BACKUP_DIR"; do
+    real="$(migrate_path "$dir")"
+    if [[ -e "$real" && ! -d "$real" ]]; then
+      MIGRATE_ABORT_REASONS+=("ruta anterior $dir: existe pero no es un directorio.")
+    fi
+  done
+  migrate_legacy_check_unknown "$MIGRATE_LEGACY_ETC" "${MIGRATE_LEGACY_ETC_ENTRIES[@]}"
+  migrate_legacy_check_unknown "$MIGRATE_LEGACY_STATE" "${MIGRATE_LEGACY_STATE_ENTRIES[@]}"
+  migrate_legacy_check_unknown "$MIGRATE_LEGACY_REGISTRY_DIR" "${MIGRATE_LEGACY_REGISTRY_ENTRIES[@]}"
+  # Logs y respaldos: solo archivos regulares (nombres libres).
+  for dir in "$MIGRATE_LEGACY_LOG_DIR" "$MIGRATE_LEGACY_BACKUP_DIR"; do
+    real="$(migrate_path "$dir")"
+    [[ -d "$real" ]] || continue
+    shopt -s nullglob dotglob
+    for entry in "$real"/*; do
+      [[ -f "$entry" ]] || MIGRATE_ABORT_REASONS+=("ruta anterior $dir: entrada no reconocida (no es un archivo regular): $(basename -- "$entry").")
+    done
+    shopt -u nullglob dotglob
+  done
+  # Archivo de arranque viejo.
+  real="$(migrate_path "$MIGRATE_LEGACY_STARTUP_FILE")"
+  if [[ -e "$real" && ! -f "$real" ]]; then
+    MIGRATE_ABORT_REASONS+=("ruta anterior $MIGRATE_LEGACY_STARTUP_FILE: existe pero no es un archivo regular.")
+  fi
+
+  # Plan de fusión de directorios.
+  migrate_legacy_check_env
+  migrate_legacy_check_secrets
+  migrate_legacy_check_file_entries "$MIGRATE_LEGACY_STATE" /var/lib/nexora-tunnel
+  migrate_legacy_check_file_entries "$MIGRATE_LEGACY_LOG_DIR" /var/log/nexora-tunnel
+  migrate_legacy_check_file_entries "$MIGRATE_LEGACY_BACKUP_DIR" /var/backups/nexora-tunnel
+  if [[ -d "$(migrate_path "$MIGRATE_LEGACY_REGISTRY_DIR")" ]]; then
+    if [[ -e "$(migrate_path /etc/nexora-tunnel/deekayvpn)" ]]; then
+      MIGRATE_ABORT_REASONS+=("destino nuevo ya ocupado: /etc/nexora-tunnel/deekayvpn (colisión con $MIGRATE_LEGACY_REGISTRY_DIR).")
+    else
+      MIGRATE_LEGACY_ACTIONS+=("- $MIGRATE_LEGACY_REGISTRY_DIR -> /etc/nexora-tunnel/deekayvpn/ (subdirectorio, mismos archivos)")
+    fi
+  fi
+  if [[ -f "$(migrate_path "$MIGRATE_LEGACY_STARTUP_FILE")" ]]; then
+    if [[ -e "$(migrate_path /etc/nexora-tunnel-startup)" ]]; then
+      MIGRATE_ABORT_REASONS+=("destino nuevo ya ocupado: /etc/nexora-tunnel-startup (colisión con $MIGRATE_LEGACY_STARTUP_FILE).")
+    else
+      MIGRATE_LEGACY_ACTIONS+=("- $MIGRATE_LEGACY_STARTUP_FILE -> /etc/nexora-tunnel-startup")
+    fi
+  fi
+  # Resto de /etc/hextunnel (licencia, menu-version, update-public.pem,
+  # versions/): se mueven con sus nombres; el destino no debe existir.
+  # release.env viejo NO se mueve: describe la versión vieja y la
+  # instalación nueva ya escribió el suyo (se elimina en el move).
+  if [[ -d "$(migrate_path "$MIGRATE_LEGACY_ETC")" ]]; then
+    for base in license.key license-state.env menu-version update-public.pem versions; do
+      if [[ -e "$(migrate_path "$MIGRATE_LEGACY_ETC/$base")" ]]; then
+        if [[ -e "$(migrate_path "/etc/nexora-tunnel/$base")" ]]; then
+          MIGRATE_ABORT_REASONS+=("destino nuevo ya ocupado: /etc/nexora-tunnel/$base (colisión con $MIGRATE_LEGACY_ETC/$base).")
+        else
+          MIGRATE_LEGACY_ACTIONS+=("- $MIGRATE_LEGACY_ETC/$base -> /etc/nexora-tunnel/$base")
+        fi
+      fi
+    done
+    if [[ -e "$(migrate_path "$MIGRATE_LEGACY_ETC/release.env")" ]]; then
+      MIGRATE_LEGACY_ACTIONS+=("- $MIGRATE_LEGACY_ETC/release.env: se elimina (obsoleto; la instalación nueva ya escribió el suyo)")
+    fi
+  fi
+
+  # Unidades viejas: archivos en disco con nombre no reconocido abortan.
+  for dir in /etc/systemd/system /usr/lib/systemd/system; do
+    real="$(migrate_path "$dir")"
+    [[ -d "$real" ]] || continue
+    shopt -s nullglob
+    for entry in "$real"/hextunnel-*; do
+      base="$(basename -- "$entry")"
+      migrate_legacy_in "$base" "${MIGRATE_LEGACY_UNITS[@]}" || MIGRATE_ABORT_REASONS+=("unidad anterior no reconocida: $dir/$base.")
+    done
+    shopt -u nullglob
+  done
+  for unit in "${MIGRATE_LEGACY_UNITS[@]}"; do
+    found=0
+    [[ -n "$(migrate_legacy_unit_file "$unit")" ]] && found=1
+    migrate_unit_exists "$unit" && found=1
+    ((found == 0)) && continue
+    new_unit="$(migrate_legacy_new_unit "$unit")"
+    MIGRATE_LEGACY_ACTIONS+=("- unidad $unit: stop + disable + eliminar (la nueva $new_unit la instala la convergencia por componente)")
+    if [[ -z "$(migrate_legacy_unit_file "$new_unit")" ]]; then
+      MIGRATE_LEGACY_WARNINGS+=("la unidad nueva $new_unit aún no existe en disco; la instalará la convergencia por componente tras migrate.")
+    fi
+  done
+
+  # Binarios, helpers y defaults viejos: nombre no reconocido aborta.
+  real="$(migrate_path /usr/local/bin)"
+  if [[ -d "$real" ]]; then
+    shopt -s nullglob
+    for entry in "$real"/hextunnel* "$real"/sing-box-hextunnel; do
+      [[ -e "$entry" ]] || continue
+      base="$(basename -- "$entry")"
+      if migrate_legacy_in "$base" "${MIGRATE_LEGACY_BINARIES[@]}"; then
+        MIGRATE_LEGACY_ACTIONS+=("- binario viejo /usr/local/bin/$base: eliminar")
+      else
+        MIGRATE_ABORT_REASONS+=("binario anterior no reconocido: /usr/local/bin/$base.")
+      fi
+    done
+    shopt -u nullglob
+  fi
+  real="$(migrate_path /usr/local/libexec)"
+  if [[ -d "$real" ]]; then
+    shopt -s nullglob
+    for entry in "$real"/hextunnel*; do
+      [[ -e "$entry" ]] || continue
+      base="$(basename -- "$entry")"
+      if migrate_legacy_in "$base" "${MIGRATE_LEGACY_LIBEXEC[@]}"; then
+        MIGRATE_LEGACY_ACTIONS+=("- helper viejo /usr/local/libexec/$base: eliminar")
+      else
+        MIGRATE_ABORT_REASONS+=("helper anterior no reconocido: /usr/local/libexec/$base.")
+      fi
+    done
+    shopt -u nullglob
+  fi
+  real="$(migrate_path /etc/default)"
+  if [[ -d "$real" ]]; then
+    shopt -s nullglob
+    for entry in "$real"/hextunnel-*; do
+      [[ -e "$entry" ]] || continue
+      base="$(basename -- "$entry")"
+      if migrate_legacy_in "$base" "${MIGRATE_LEGACY_DEFAULTS[@]}"; then
+        MIGRATE_LEGACY_ACTIONS+=("- default viejo /etc/default/$base: eliminar")
+      else
+        MIGRATE_ABORT_REASONS+=("default anterior no reconocido: /etc/default/$base.")
+      fi
+    done
+    shopt -u nullglob
+  fi
+
+  # Hook certbot viejo + cron.
+  if [[ -e "$(migrate_path "$MIGRATE_LEGACY_HOOK_FILE")" ]]; then
+    MIGRATE_LEGACY_ACTIONS+=("- hook viejo $MIGRATE_LEGACY_HOOK_FILE: eliminar (el nuevo lo escribe el instalador/menú)")
+  fi
+  if [[ -f "$(migrate_path "$MIGRATE_LEGACY_CRON_FILE")" ]] && grep -q 'hex-tunnel\.sh' "$(migrate_path "$MIGRATE_LEGACY_CRON_FILE")" 2>/dev/null; then
+    MIGRATE_LEGACY_ACTIONS+=("- $MIGRATE_LEGACY_CRON_FILE: actualizar la referencia hex-tunnel.sh -> nexora-tunnel.sh")
+  fi
+
+  # Unidad de arranque legacy: se reescribe con las rutas nuevas.
+  if [[ -e "$(migrate_path /etc/systemd/system/deekaystartup.service)" ]]; then
+    if [[ -e "$(migrate_path /etc/systemd/system/nexora-tunnel-startup.service)" ]]; then
+      MIGRATE_ABORT_REASONS+=("destino nuevo ya ocupado: /etc/systemd/system/nexora-tunnel-startup.service (colisión con deekaystartup.service).")
+    else
+      MIGRATE_LEGACY_ACTIONS+=("- unidad deekaystartup.service: reescribir como nexora-tunnel-startup.service (rutas nuevas) + enable")
+    fi
+  fi
+
+  # Usuarios de sistema viejos.
+  for user in "${MIGRATE_LEGACY_USERS[@]}"; do
+    if id -u "$user" >/dev/null 2>&1; then
+      new_user="$(migrate_legacy_new_user "$user")"
+      if id -u "$new_user" >/dev/null 2>&1; then
+        MIGRATE_ABORT_REASONS+=("el usuario nuevo $new_user ya existe y también el viejo $user; no se sabe cuál conservar.")
+      else
+        MIGRATE_LEGACY_ACTIONS+=("- usuario $user -> $new_user (crear nuevo, transferir grupo, eliminar viejo)")
+      fi
+    fi
+  done
+
+  # Tablas nft viejas: no se renombran en caliente (nft no tiene rename
+  # de tabla); las recrea el módulo de firewall/nat en la convergencia.
+  # Solo se anota cuando hay estado anterior que migrar: sin estado, el
+  # informe debe decir "nada que mover" (y la re-ejecución es idempotente).
+  if ((${#MIGRATE_LEGACY_ACTIONS[@]} > 0)); then
+    MIGRATE_LEGACY_ACTIONS+=("- tablas nft inet hextunnel / hextunnel_nat: pendientes (las recrea firewall/nat como inet nexora_tunnel / nexora_tunnel_nat en la convergencia)")
+  fi
+
+  if ((${#MIGRATE_LEGACY_ACTIONS[@]} == 0)); then
+    migrate_report_line "- sin estado del framework anterior: nada que mover"
+  else
+    for line in "${MIGRATE_LEGACY_ACTIONS[@]}"; do
+      migrate_report_line "$line"
+    done
+  fi
+  if ((${#MIGRATE_LEGACY_WARNINGS[@]} > 0)); then
+    for line in "${MIGRATE_LEGACY_WARNINGS[@]}"; do
+      migrate_report_line "- aviso: $line"
+    done
+  fi
+  return 0
+}
+
+# migrate_legacy_merge_dir <viejo> <nuevo>: mueve un directorio viejo al
+# nuevo (entero si el nuevo no existe; por entrada si existe). En dry-run
+# solo informa. Devuelve 1 si una entrada colisiona.
+migrate_legacy_merge_dir() {
+  local old_dir="$1" new_dir="$2" real entry base
+  real="$(migrate_path "$old_dir")"
+  [[ -d "$real" ]] || return 0
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    migrate_dry "mover $old_dir -> $new_dir"
+    return 0
+  fi
+  if [[ ! -d "$(migrate_path "$new_dir")" ]]; then
+    if [[ ! -d "$(dirname "$(migrate_path "$new_dir")")" ]]; then
+      install -d -m 755 "$(dirname "$(migrate_path "$new_dir")")" || return 1
+    fi
+    mv -f "$real" "$(migrate_path "$new_dir")" || return 1
+    return 0
+  fi
+  shopt -s nullglob dotglob
+  for entry in "$real"/*; do
+    base="$(basename -- "$entry")"
+    [[ -e "$(migrate_path "$new_dir/$base")" ]] && return 1
+    mv -f "$entry" "$(migrate_path "$new_dir/$base")" || return 1
+  done
+  shopt -u nullglob dotglob
+  rmdir "$real" 2>/dev/null || true
+  return 0
+}
+
+# migrate_legacy_move_file <viejo> <nuevo>: mueve un archivo (con el
+# padre creado). En dry-run solo informa.
+migrate_legacy_move_file() {
+  local src="$1" dst="$2"
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    migrate_dry "mover $src -> $dst"
+    return 0
+  fi
+  [[ -e "$(migrate_path "$src")" ]] || return 0
+  if [[ ! -d "$(dirname "$(migrate_path "$dst")")" ]]; then
+    install -d -m 755 "$(dirname "$(migrate_path "$dst")")" || return 1
+  fi
+  mv -f "$(migrate_path "$src")" "$(migrate_path "$dst")" || return 1
+  return 0
+}
+
+# migrate_legacy_rename_secrets <archivo>: renombra las claves HEXTUNNEL_*
+# a NEXORA_TUNNEL_* conservando los valores byte a byte. Verifica el
+# conteo antes/después y que la lista ordenada de valores no cambia, y
+# que no queda ninguna clave vieja. Devuelve 1 si algo no cuadra.
+migrate_legacy_rename_secrets() {
+  local file="$1" tmp before after old_values new_values
+  before="$(grep -c '^HEXTUNNEL_[A-Z0-9_]*=' "$file" 2>/dev/null || true)"
+  [[ "$before" == "$MIGRATE_LEGACY_SECRETS_KEYS" ]] || return 1
+  old_values="$(grep '^HEXTUNNEL_[A-Z0-9_]*=' "$file" | sed 's/^[^=]*=//' | sort || true)"
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    migrate_dry "renombrar $before clave(s) HEXTUNNEL_* -> NEXORA_TUNNEL_* en $file (valores intactos)"
+    return 0
+  fi
+  tmp="$(mktemp "$(dirname "$file")/.nexora-tunnel-secrets.XXXXXX")" || return 1
+  sed 's/^HEXTUNNEL_/NEXORA_TUNNEL_/' "$file" > "$tmp" || { rm -f "$tmp"; return 1; }
+  after="$(grep -c '^NEXORA_TUNNEL_[A-Z0-9_]*=' "$tmp" 2>/dev/null || true)"
+  new_values="$(grep '^NEXORA_TUNNEL_[A-Z0-9_]*=' "$tmp" | sed 's/^[^=]*=//' | sort || true)"
+  if [[ "$after" != "$before" ]] || [[ "$old_values" != "$new_values" ]]; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if grep -q '^HEXTUNNEL_' "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$file"
+  return 0
+}
+
+# migrate_legacy_move_user <usuario viejo>: crea el usuario nuevo con los
+# mismos atributos, transfiere el grupo de sus rutas y elimina el viejo
+# (con su grupo si era propio). En dry-run solo informa.
+migrate_legacy_move_user() {
+  local old="$1" new="$2" path marker
+  new="$(migrate_legacy_new_user "$old")"
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    migrate_dry "crear usuario de sistema $new, transferir grupo de $old y eliminar $old"
+    return 0
+  fi
+  if ! getent group "$new" >/dev/null 2>&1; then
+    groupadd --system "$new" || return 1
+  fi
+  useradd --system --gid "$new" --home-dir /nonexistent --shell /usr/sbin/nologin "$new" || return 1
+  while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    path="$(migrate_path "$path")"
+    [[ -e "$path" ]] || continue
+    chgrp -R "$new" "$path" || return 1
+  done < <(migrate_legacy_user_paths "$old")
+  userdel "$old" >/dev/null 2>&1 || true
+  if getent group "$old" >/dev/null 2>&1; then
+    groupdel "$old" >/dev/null 2>&1 || true
+  fi
+  marker="$(migrate_path "$NEXORA_TUNNEL_STATE/system-users/$old")"
+  if [[ -f "$marker" ]]; then
+    mv -f "$marker" "$(migrate_path "$NEXORA_TUNNEL_STATE/system-users/$new")" || return 1
+  fi
+  return 0
+}
+
+# migrate_move_legacy_framework_paths: ejecuta el plan del inventario
+# (mover, renombrar secretos, unidades, binarios, hook, usuarios).
+# En dry-run no escribe nada. Devuelve 1 si algo falla a mitad (el
+# rollback es restaurar el respaldo previo + snapshot; ver DESIGN.md §4.2).
+migrate_move_legacy_framework_paths() {
+  local unit new_unit entry base real user new_user found
+  if ((${#MIGRATE_LEGACY_ACTIONS[@]} == 0)); then
+    return 0
+  fi
+  # 1. /etc/hextunnel -> /etc/nexora-tunnel (fusión por archivo).
+  if [[ -d "$(migrate_path "$MIGRATE_LEGACY_ETC")" ]]; then
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      migrate_dry "fusionar $MIGRATE_LEGACY_ETC -> /etc/nexora-tunnel"
+    elif [[ ! -d "$(migrate_path /etc/nexora-tunnel)" ]]; then
+      install -d -m 700 "$(migrate_path /etc/nexora-tunnel)" || return 1
+    fi
+    # hextunnel.env y secrets.env: solo se sobrescriben si el destino es
+    # el ejemplo (ya verificado en el inventario); el resto se mueve.
+    if [[ -f "$(migrate_path "$MIGRATE_LEGACY_ETC/hextunnel.env")" ]]; then
+      migrate_legacy_move_file "$MIGRATE_LEGACY_ETC/hextunnel.env" /etc/nexora-tunnel/nexora-tunnel.env || return 1
+    fi
+    if [[ -f "$(migrate_path "$MIGRATE_LEGACY_ETC/secrets.env")" ]]; then
+      migrate_legacy_move_file "$MIGRATE_LEGACY_ETC/secrets.env" /etc/nexora-tunnel/secrets.env || return 1
+    fi
+    for base in license.key license-state.env menu-version update-public.pem; do
+      migrate_legacy_move_file "$MIGRATE_LEGACY_ETC/$base" "/etc/nexora-tunnel/$base" || return 1
+    done
+    # release.env viejo: obsoleto (describe la versión vieja); la
+    # instalación nueva ya escribió el suyo. Se elimina, no se mueve.
+    if [[ -f "$(migrate_path "$MIGRATE_LEGACY_ETC/release.env")" ]]; then
+      if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+        migrate_dry "eliminar $MIGRATE_LEGACY_ETC/release.env (obsoleto; la instalación nueva ya escribió el suyo)"
+      else
+        rm -f "$(migrate_path "$MIGRATE_LEGACY_ETC/release.env")" || return 1
+      fi
+    fi
+    if [[ -d "$(migrate_path "$MIGRATE_LEGACY_ETC/versions")" ]]; then
+      migrate_legacy_merge_dir "$MIGRATE_LEGACY_ETC/versions" /etc/nexora-tunnel/versions || return 1
+    fi
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]]; then
+      rmdir "$(migrate_path "$MIGRATE_LEGACY_ETC")" 2>/dev/null || true
+    fi
+  fi
+  # 2. Secretos: renombrar claves con valores intactos (verificado).
+  # En dry-run el secrets.env viejo no se ha movido (el destino nuevo
+  # sigue siendo el ejemplo sin configurar, sin claves HEXTUNNEL_*), así
+  # que el renombre no puede verificarse contra el destino: solo se
+  # anuncia lo que se haría, sin escribir nada ni informar como hecho.
+  if [[ -f "$(migrate_path /etc/nexora-tunnel/secrets.env)" && "$MIGRATE_LEGACY_SECRETS_KEYS" -gt 0 ]]; then
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      migrate_dry "renombrar $MIGRATE_LEGACY_SECRETS_KEYS clave(s) HEXTUNNEL_* -> NEXORA_TUNNEL_* en /etc/nexora-tunnel/secrets.env (valores intactos)"
+    else
+      migrate_legacy_rename_secrets "$(migrate_path /etc/nexora-tunnel/secrets.env)" || return 1
+      migrate_report_line "- secretos: $MIGRATE_LEGACY_SECRETS_KEYS clave(s) renombradas HEXTUNNEL_* -> NEXORA_TUNNEL_* (valores intactos, conteo verificado)"
+    fi
+  fi
+  # 3. Estado, logs y respaldos (fusión por entrada).
+  migrate_legacy_merge_dir "$MIGRATE_LEGACY_STATE" /var/lib/nexora-tunnel || return 1
+  migrate_legacy_merge_dir "$MIGRATE_LEGACY_LOG_DIR" /var/log/nexora-tunnel || return 1
+  migrate_legacy_merge_dir "$MIGRATE_LEGACY_BACKUP_DIR" /var/backups/nexora-tunnel || return 1
+  # 4. Registro SSH y arranque legacy.
+  if [[ -d "$(migrate_path "$MIGRATE_LEGACY_REGISTRY_DIR")" && ! -d "$(migrate_path /etc/nexora-tunnel)" ]]; then
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      migrate_dry "crear /etc/nexora-tunnel (modo 700)"
+    else
+      install -d -m 700 "$(migrate_path /etc/nexora-tunnel)" || return 1
+    fi
+  fi
+  migrate_legacy_move_file "$MIGRATE_LEGACY_REGISTRY_DIR" /etc/nexora-tunnel/deekayvpn || return 1
+  migrate_legacy_move_file "$MIGRATE_LEGACY_STARTUP_FILE" /etc/nexora-tunnel-startup || return 1
+  # 5. Unidades viejas: stop + disable + rm + daemon-reload.
+  local removed=0
+  for unit in "${MIGRATE_LEGACY_UNITS[@]}"; do
+    found=0
+    [[ -n "$(migrate_legacy_unit_file "$unit")" ]] && found=1
+    migrate_unit_exists "$unit" && found=1
+    ((found == 0)) && continue
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      migrate_dry "deshabilitar y eliminar la unidad anterior $unit"
+      continue
+    fi
+    systemctl stop "$unit" >/dev/null 2>&1 || true
+    systemctl disable "$unit" >/dev/null 2>&1 || true
+    real="$(migrate_legacy_unit_file "$unit")"
+    [[ -n "$real" ]] && rm -f "$real"
+    removed=1
+  done
+  if ((removed == 1)); then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    migrate_report_line "- unidades viejas: stop + disable + eliminadas; daemon-reload ejecutado"
+  fi
+  # 5b. Unidad de arranque legacy: reescribir con rutas nuevas + enable.
+  if [[ -f "$(migrate_path /etc/systemd/system/deekaystartup.service)" ]]; then
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      migrate_dry "reescribir deekaystartup.service como nexora-tunnel-startup.service + enable"
+    else
+      local old_unit new_unit tmp_unit
+      old_unit="$(migrate_path /etc/systemd/system/deekaystartup.service)"
+      new_unit="$(migrate_path /etc/systemd/system/nexora-tunnel-startup.service)"
+      tmp_unit="$(mktemp "$(dirname "$new_unit")/.nexora-tunnel-startup.XXXXXX")" || return 1
+      sed 's|/etc/deekaystartup|/etc/nexora-tunnel-startup|g' "$old_unit" > "$tmp_unit" || { rm -f "$tmp_unit"; return 1; }
+      if grep -q 'deekaystartup' "$tmp_unit"; then
+        rm -f "$tmp_unit"
+        return 1
+      fi
+      chmod 644 "$tmp_unit"
+      mv -f "$tmp_unit" "$new_unit" || return 1
+      systemctl stop deekaystartup >/dev/null 2>&1 || true
+      systemctl disable deekaystartup >/dev/null 2>&1 || true
+      rm -f "$old_unit" || return 1
+      systemctl daemon-reload >/dev/null 2>&1 || true
+      systemctl enable nexora-tunnel-startup >/dev/null 2>&1 || true
+      migrate_report_line "- unidad deekaystartup.service -> nexora-tunnel-startup.service (reescrita + enable)"
+    fi
+  fi
+  # 6. Binarios, helpers y defaults viejos.
+  for base in "${MIGRATE_LEGACY_BINARIES[@]}"; do
+    real="$(migrate_path "/usr/local/bin/$base")"
+    [[ -e "$real" ]] || continue
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      migrate_dry "eliminar /usr/local/bin/$base"
+    else
+      rm -f "$real" || return 1
+    fi
+  done
+  for base in "${MIGRATE_LEGACY_LIBEXEC[@]}"; do
+    real="$(migrate_path "/usr/local/libexec/$base")"
+    [[ -e "$real" ]] || continue
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      migrate_dry "eliminar /usr/local/libexec/$base"
+    else
+      rm -rf "$real" || return 1
+    fi
+  done
+  for base in "${MIGRATE_LEGACY_DEFAULTS[@]}"; do
+    real="$(migrate_path "/etc/default/$base")"
+    [[ -e "$real" ]] || continue
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      migrate_dry "eliminar /etc/default/$base"
+    else
+      rm -f "$real" || return 1
+    fi
+  done
+  # 7. Hook viejo + referencia en cron.
+  if [[ -e "$(migrate_path "$MIGRATE_LEGACY_HOOK_FILE")" ]]; then
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      migrate_dry "eliminar $MIGRATE_LEGACY_HOOK_FILE"
+    else
+      rm -f "$(migrate_path "$MIGRATE_LEGACY_HOOK_FILE")" || return 1
+    fi
+  fi
+  if [[ -f "$(migrate_path "$MIGRATE_LEGACY_CRON_FILE")" ]] && grep -q 'hex-tunnel\.sh' "$(migrate_path "$MIGRATE_LEGACY_CRON_FILE")" 2>/dev/null; then
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      migrate_dry "actualizar la referencia hex-tunnel.sh -> nexora-tunnel.sh en $MIGRATE_LEGACY_CRON_FILE"
+    else
+      sed -i 's|hex-tunnel\.sh|nexora-tunnel.sh|g' "$(migrate_path "$MIGRATE_LEGACY_CRON_FILE")" || return 1
+    fi
+  fi
+  # 8. Usuarios de sistema viejos.
+  for user in "${MIGRATE_LEGACY_USERS[@]}"; do
+    if id -u "$user" >/dev/null 2>&1; then
+      new_user="$(migrate_legacy_new_user "$user")"
+      migrate_legacy_move_user "$user" || return 1
+      migrate_report_line "- usuario $user -> $new_user"
+    fi
+  done
+  migrate_report_line "- tras migrate, ejecuta \`nexora-tunnel update apply\` para instalar las unidades nuevas y converger los módulos; los servicios quedan parados hasta entonces."
   return 0
 }
 
@@ -882,8 +1598,8 @@ migrate_run() {
     shift
   done
   if ((dry_run == 1)); then
-    HEXTUNNEL_DRY_RUN=1
-    export HEXTUNNEL_DRY_RUN
+    NEXORA_TUNNEL_DRY_RUN=1
+    export NEXORA_TUNNEL_DRY_RUN
   fi
 
   # Contadores por corrida (no acumulativos: re-ejecutar la migración en
@@ -899,12 +1615,12 @@ migrate_run() {
 
   require_root
   id="$(date +%Y%m%d-%H%M%S)-$$"
-  MIGRATE_REPORT_TMP="$(mktemp /tmp/hextunnel-migrate-report.XXXXXX)"
-  migrate_report_line "# Migración legacy (hextunnel update migrate)"
+  MIGRATE_REPORT_TMP="$(mktemp /tmp/nexora-tunnel-migrate-report.XXXXXX)"
+  migrate_report_line "# Migración legacy (nexora-tunnel update migrate)"
   migrate_report_line ""
   migrate_report_line "- fecha: $(date -Is)"
   migrate_report_line "- migración: $id"
-  migrate_report_line "- actualizador: ${HEXTUNNEL_VERSION:-development}"
+  migrate_report_line "- actualizador: ${NEXORA_TUNNEL_VERSION:-development}"
 
   # 1. Respaldo previo obligatorio (en dry-run solo se registra).
   if declare -F update_run_backup >/dev/null 2>&1; then
@@ -913,9 +1629,13 @@ migrate_run() {
     die "update_run_backup no está cargado; no se puede migrar sin respaldo previo."
   fi
 
+  # 1b. Inventario de rutas del framework anterior (Fase 10, solo lectura).
+  migrate_legacy_paths_inventory
   # 2. Inventario en vivo (solo lectura). Cualquier motivo de aborto detiene
-  # la migración ANTES de escribir nada.
-  if ! migrate_collect_inventory; then
+  # la migración ANTES de escribir nada (los dos inventarios son de solo
+  # lectura; el move va después de este chequeo).
+  migrate_collect_inventory || true
+  if ((${#MIGRATE_ABORT_REASONS[@]} > 0)); then
     printf 'La migración ABORTA sin escribir nada. Motivos:\n' >&2
     for reason in "${MIGRATE_ABORT_REASONS[@]}"; do
       printf '  - %s\n' "$reason" >&2
@@ -923,6 +1643,9 @@ migrate_run() {
     rm -f "$MIGRATE_REPORT_TMP"
     return 1
   fi
+  # 2b. Mover el estado del framework anterior a los nombres nuevos
+  # (Fase 10). En dry-run solo se registra el plan, sin escribir nada.
+  migrate_move_legacy_framework_paths || die "No se pudo migrar el estado del framework anterior."
 
   # 3. Backfill del registro SSH.
   migrate_backfill_ssh || die "El backfill del registro SSH falló."

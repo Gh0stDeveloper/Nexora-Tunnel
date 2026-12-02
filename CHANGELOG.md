@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 — 2026-12-02
+
+- Migración de identificadores internos `hextunnel` → `nexora-tunnel` en todo el árbol: variables y claves `HEXTUNNEL_*` → `NEXORA_TUNNEL_*`, binarios `bin/hextunnel*` → `bin/nexora-tunnel*`, rutas `/etc/hextunnel`, `/var/lib/hextunnel`, `/var/log/hextunnel` y `/var/backups/hextunnel` → `/etc/nexora-tunnel`, `/var/lib/nexora-tunnel`, `/var/log/nexora-tunnel` y `/var/backups/nexora-tunnel`, unidades `hextunnel-*` → `nexora-tunnel-*`, usuarios de sistema `hextunnel-*` → `nexora-tunnel-*`, hook y cron `hex-tunnel.sh` → `nexora-tunnel.sh`, y tablas nft `inet hextunnel` / `inet hextunnel_nat` → `inet nexora_tunnel` / `inet nexora_tunnel_nat`.
+- El registro de cuentas SSH `/etc/deekayvpn` pasa a `/etc/nexora-tunnel/deekayvpn/` (subdirectorio, mismos archivos) y el arranque legacy `/etc/deekaystartup` a `/etc/nexora-tunnel-startup`, con su unidad reescrita como `nexora-tunnel-startup.service`.
+- Cambio limpio, sin alias: sin symlinks, sin variables viejas como fallback y sin `Alias=` en las unidades. El nuevo `nexora-tunnel update migrate` (con `--dry-run`) mueve el estado de la caja anterior: respaldo previo obligatorio, inventario que aborta sin escribir si algo no se reconoce, secretos renombrados con valores intactos y conteo verificado, unidades viejas con stop + disable + eliminación, e informe en `/var/lib/nexora-tunnel/migrations/<fecha>-<id>/report.md`.
+- El valor de protocolo de la licencia se queda en `hextunnel` (`LICENSE_PRODUCT_PROTOCOL`, una sola constante documentada): el servidor de licencias es externo y no está confirmado que acepte otro valor. El nombre del archivo de clave pública `hextunnel-license-public.pem` también se conserva.
+- El pin del runtime legacy `LEGACY_RUNTIME_SHA256` se recalcula con el saneador en modo `licensed` sobre el instalador saneado nuevo.
+- Las rutas de protocolo sin marca (`/etc/hysteria*`, `/etc/xray`, `/etc/zivpn`, `/etc/slowdns`, `/etc/udp-custom`, `/root/udp`, `/etc/letsencrypt/live/*`) no se mueven ni se renombran; el enlace externo del README.md al repositorio web queda para otra fase.
+
 ## 1.0.0-rc.18 — 2026-08-05
 
 - La instalación AMD64 retira y respalda configuraciones incompletas del repositorio de Cloudflare WARP antes de cualquier operación de APT.
@@ -19,7 +28,7 @@
 - SlowDNS deja de enlazarse a `0.0.0.0:53` y utiliza la IPv4 asignada a la interfaz de salida del VPS.
 - La configuración heredada de dnsdist adopta el mismo enlace por interfaz, permitiendo convivir con los stubs locales de Ubuntu.
 - `systemd-resolved` permanece activo y `/etc/resolv.conf` continúa administrado por el sistema.
-- La dirección DNS puede fijarse mediante `HEXTUNNEL_DNS_LISTEN_ADDRESS`, pero debe ser una IPv4 no-loopback asignada localmente.
+- La dirección DNS puede fijarse mediante `NEXORA_TUNNEL_DNS_LISTEN_ADDRESS`, pero debe ser una IPv4 no-loopback asignada localmente.
 - Se amplían las pruebas para cubrir listeners DNS válidos, wildcard, propietarios incorrectos y combinaciones mixtas, además del runtime saneado resultante.
 
 ## 1.0.0-rc.16 — 2026-08-04
@@ -28,7 +37,7 @@
 - Los procesos ajenos a OpenSSH continúan bloqueando la instalación y el error muestra la línea completa del listener responsable.
 - El instalador comercial adopta una interfaz decorativa con colores, estados `[•]`, `[✓]`, `[!]` y `[✗]`, y fases numeradas.
 - La revisión muestra cada puerto requerido como disponible, conservado o en conflicto.
-- La salida extensa de APT, DPKG, servicios y componentes se guarda en `/var/log/hextunnel_install.log` para mantener limpia la terminal.
+- La salida extensa de APT, DPKG, servicios y componentes se guarda en `/var/log/nexora-tunnel_install.log` para mantener limpia la terminal.
 - APT, systemd, Git y las reglas de firewall muestran avances resumidos, incluyendo `Abriendo puerto <puerto>`.
 - Cuando una fase falla, el instalador imprime el error completo y el contenido íntegro del registro técnico.
 - Se añade una prueba de regresión para listeners OpenSSH en TCP 22/299 y rechazos por propietario, puerto o protocolo incorrectos.
@@ -37,7 +46,7 @@
 ## 1.0.0-rc.15 — 2026-08-04
 
 - Las credenciales dejan de usar la IPv4 privada de la VPC como host público.
-- La detección prioriza `HEXTUNNEL_PUBLIC_IPV4`, la IP pública firmada en la licencia y servicios externos IPv4; se rechazan rangos privados, loopback, link-local, CGNAT y documentación.
+- La detección prioriza `NEXORA_TUNNEL_PUBLIC_IPV4`, la IP pública firmada en la licencia y servicios externos IPv4; se rechazan rangos privados, loopback, link-local, CGNAT y documentación.
 - Al crear una cuenta SSH desde el menú, el administrador introduce y confirma una contraseña visible en lugar de recibir una contraseña aleatoria obligatoria.
 - Las contraseñas SSH interactivas se validan antes de modificar usuarios y no se pasan como argumentos del proceso.
 - La entrega de credenciales adopta un bloque más legible con IPv4 pública, puertos, estado y conexiones compactas `HOST:PUERTO@USUARIO:CONTRASEÑA`.
@@ -48,10 +57,10 @@
 ## 1.0.0-rc.14 — 2026-08-04
 
 - La actualización privada distingue entre un archivo ausente y un archivo presente sin bit ejecutable.
-- `hextunnel-private-install` exige que el actualizador sea un archivo regular legible, restaura su modo `0700` y lo ejecuta mediante Bash.
+- `nexora-tunnel-private-install` exige que el actualizador sea un archivo regular legible, restaura su modo `0700` y lo ejecuta mediante Bash.
 - Se añade una prueba funcional que reproduce un actualizador empaquetado como `0600` y confirma su ejecución y reparación a `0700`.
 - El publicador de GhostDeveloperLicenseServer normaliza los modos del staging comercial y verifica los permisos ejecutables dentro del TAR.GZ antes de registrar la release.
-- `rc.13` permanece funcional para instalaciones nuevas, pero su paquete comercial no puede actualizar instalaciones existentes debido al modo perdido de `bin/hextunnel-private-upgrade`.
+- `rc.13` permanece funcional para instalaciones nuevas, pero su paquete comercial no puede actualizar instalaciones existentes debido al modo perdido de `bin/nexora-tunnel-private-upgrade`.
 
 ## 1.0.0-rc.13 — 2026-08-04
 
@@ -59,7 +68,7 @@
 - Se añaden submenús para SSH, VLESS, VMESS, Trojan, Hysteria v1, Hysteria 2 y ZiVPN.
 - Las cuentas pueden crearse, renovarse, eliminarse, listarse, suspenderse, reactivarse y consultarse sin abandonar el panel.
 - El panel incluye conexiones activas, control de servicios, respaldos, utilidades, configuración avanzada, licencia y actualización.
-- `hextunnel-account show` muestra credenciales y genera enlaces de cliente para los protocolos compatibles.
+- `nexora-tunnel-account show` muestra credenciales y genera enlaces de cliente para los protocolos compatibles.
 - Las operaciones de cuentas Xray validan archivos temporales con sufijo `.json`, evitando el error de detección de formato de Xray.
 - El gate de producción comprueba la presencia del menú, sus submenús, el comando `show` y las guardas de cuentas Xray.
 
@@ -118,7 +127,7 @@
 
 ## 1.0.0-rc.6 — 2026-08-03
 
-- `load_runtime_config` ya no intenta recrear ni cambiar permisos de `/etc/hextunnel` cuando el directorio existe.
+- `load_runtime_config` ya no intenta recrear ni cambiar permisos de `/etc/nexora-tunnel` cuando el directorio existe.
 - Los servicios systemd con `ProtectSystem=full` o `ProtectSystem=strict` pueden cargar configuración sin fallar por filesystem de solo lectura.
 - Se añade una prueba de regresión específica para carga de configuración en runtime confinado.
 - El rollback omite unidades eliminadas, limpia estados `failed/not-found` y evita advertencias falsas de restauración.
@@ -137,7 +146,7 @@
 - Las actualizaciones utilizan `activation.token`; la key original ya no se conserva ni se reutiliza.
 - El estado local registra activación permanente, fecha de activación y reseller firmado.
 - Los menús AMD64 y ARM64 muestran `Activación: permanente` y el reseller correspondiente.
-- `hextunnel-license status` distingue el vencimiento informativo de la key del estado permanente de la instalación.
+- `nexora-tunnel-license status` distingue el vencimiento informativo de la key del estado permanente de la instalación.
 - Las pruebas ejercitan una renovación real después de vencer artificialmente la key.
 
 ## 1.0.0-rc.3 — 2026-08-01
@@ -153,7 +162,7 @@
 - Distribución comercial protegida mediante key, autorización por IP, nonce y timestamp.
 - Descarga privada temporal, de un solo uso y verificada mediante firma RSA y SHA-256.
 - Runtime de licencia con `status`, `renew`, `remaining` y renovación periódica mediante systemd.
-- Actualización privada transaccional mediante `hextunnel-upgrade`.
+- Actualización privada transaccional mediante `nexora-tunnel-upgrade`.
 - Soporte de producción para `arm64/aarch64` en Debian 12 y Ubuntu 22.04/24.04.
 - Instalación ARM64 mediante perfil modular nativo en lugar del instalador heredado AMD64.
 - Perfil ARM64 con SSH/TLS, Xray, Hysteria v1, Hysteria 2, ZiVPN y Webmin.
@@ -176,7 +185,7 @@
 - Generación TLS compatible con hostnames largos y validación OpenSSH portable.
 - HAProxy gRPC con PID dentro de su `RuntimeDirectory` de systemd.
 - Hysteria 2 con usuario dedicado, TLS privado, validación temporal controlada y permisos de cuenta conservados.
-- Centro `hextunnel doctor`, `hextunnel preflight`, versionado central y monitor periódico sanitizado.
+- Centro `nexora-tunnel doctor`, `nexora-tunnel preflight`, versionado central y monitor periódico sanitizado.
 - Gestión centralizada de cuentas, expiración, suspensión, reanudación y auditoría.
 - Respaldo verificable, cifrado opcional con age, listado y restauración protegida por hostname.
 - Respaldo preventivo automático antes de restaurar.

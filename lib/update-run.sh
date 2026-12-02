@@ -2,7 +2,7 @@
 # lib/update-run.sh — orquestador del actualizador por componente (Fase 3).
 #
 # Flujo (PLAN.md §3.4):
-#   (a) fase de lectura: respaldo previo obligatorio con hextunnel-backup
+#   (a) fase de lectura: respaldo previo obligatorio con nexora-tunnel-backup
 #       create, descarga + verificación del manifiesto firmado, comparación
 #       con lo instalado; sin cambios -> "todo al día" y salida 0.
 #   (b) fase de prefetch: descarga + verificación de TODOS los artefactos
@@ -24,7 +24,7 @@
 #     update_component (*_validate + safe_restart_service), antes del
 #     commit. Un doctor que falla tras el commit no puede revertir la
 #     transacción sin --force, así que no bloquea la corrida.
-#   - El reinicio diferido de Xray se hace con HEXTUNNEL_UPDATE_DEFER_
+#   - El reinicio diferido de Xray se hace con NEXORA_TUNNEL_UPDATE_DEFER_
 #     XRAY_RESTART=1 (lib/update.sh salta su safe_restart_service y el
 #     orquestador reinicia Xray al final, tras avisar si la sesión pasa
 #     por el túnel).
@@ -32,7 +32,7 @@
 #     ese prefetch descarga desde las URLs fijadas de cada upstream, no
 #     desde el manifiesto firmado. El orquestador descarga desde el
 #     manifiesto con update_download_artifact (misma verificación SHA) y
-#     update_component reutiliza la copia vía HEXTUNNEL_UPDATE_PREFETCH_DIR.
+#     update_component reutiliza la copia vía NEXORA_TUNNEL_UPDATE_PREFETCH_DIR.
 #   - Sin cambios, el único efecto es el respaldo previo obligatorio: el
 #     plan lo exige antes de comparar. "No tocar nada" se entiende como
 #     no instalar, no registrar y no abrir transacciones.
@@ -43,16 +43,16 @@
 #     se añade udp-custom a la lista aunque su binario esté al día.
 #
 # Overrides para tests (nunca en producción):
-#   HEXTUNNEL_UPDATE_RUNS_DIR   directorio de corridas (defecto:
-#                               $HEXTUNNEL_STATE/update-runs).
-#   HEXTUNNEL_UPDATE_SELF       ruta de bin/hextunnel-update (desacoplo
+#   NEXORA_TUNNEL_UPDATE_RUNS_DIR   directorio de corridas (defecto:
+#                               $NEXORA_TUNNEL_STATE/update-runs).
+#   NEXORA_TUNNEL_UPDATE_SELF       ruta de bin/nexora-tunnel-update (desacoplo
 #                               y re-ejecución tras framework).
-#   HEXTUNNEL_UPDATE_NO_REEXEC  =1 omite la re-ejecución tras framework.
-#   HEXTUNNEL_BACKUP_CMD        comando de respaldo (defecto:
-#                               $HEXTUNNEL_ROOT/bin/hextunnel-backup).
-#   HEXTUNNEL_UPDATE_PUBLIC_IP  IP pública para el aviso del túnel.
-[[ -n "${HEXTUNNEL_UPDATE_RUN_LOADED:-}" ]] && return 0
-HEXTUNNEL_UPDATE_RUN_LOADED=1
+#   NEXORA_TUNNEL_UPDATE_NO_REEXEC  =1 omite la re-ejecución tras framework.
+#   NEXORA_TUNNEL_BACKUP_CMD        comando de respaldo (defecto:
+#                               $NEXORA_TUNNEL_ROOT/bin/nexora-tunnel-backup).
+#   NEXORA_TUNNEL_UPDATE_PUBLIC_IP  IP pública para el aviso del túnel.
+[[ -n "${NEXORA_TUNNEL_UPDATE_RUN_LOADED:-}" ]] && return 0
+NEXORA_TUNNEL_UPDATE_RUN_LOADED=1
 
 # Orden de aplicación (dependencias, PLAN.md §3.4). "hysteria" es el nombre
 # del módulo para el componente "sing-box" del manifiesto. legacy-runtime
@@ -81,11 +81,11 @@ update_apply_module() {
 }
 
 update_runs_dir() {
-  printf '%s' "${HEXTUNNEL_UPDATE_RUNS_DIR:-${HEXTUNNEL_STATE:-/var/lib/hextunnel}/update-runs}"
+  printf '%s' "${NEXORA_TUNNEL_UPDATE_RUNS_DIR:-${NEXORA_TUNNEL_STATE:-/var/lib/nexora-tunnel}/update-runs}"
 }
 
 update_run_log_path() {
-  local log_dir="${HEXTUNNEL_UPDATE_LOG_DIR:-${HEXTUNNEL_LOG_DIR:-/var/log/hextunnel}}"
+  local log_dir="${NEXORA_TUNNEL_UPDATE_LOG_DIR:-${NEXORA_TUNNEL_LOG_DIR:-/var/log/nexora-tunnel}}"
   printf '%s/update-%s.log' "$log_dir" "$(date +%Y%m%d-%H%M%S)"
 }
 
@@ -96,7 +96,7 @@ update_run_latest_dir() {
 }
 
 # update_run_begin <manifiesto>: crea el registro de corrida y deja
-# HEXTUNNEL_UPDATE_RUN_DIR / HEXTUNNEL_UPDATE_RUN_ID exportados.
+# NEXORA_TUNNEL_UPDATE_RUN_DIR / NEXORA_TUNNEL_UPDATE_RUN_ID exportados.
 update_run_begin() {
   local manifest="$1" id dir
   id="$(date +%Y%m%d-%H%M%S)-$$"
@@ -108,15 +108,15 @@ update_run_begin() {
   printf 'running\n' > "$dir/status"
   {
     printf 'started_at=%s\n' "$(date -Is)"
-    printf 'channel=%s\n' "${HEXTUNNEL_UPDATE_CHANNEL:-stable}"
+    printf 'channel=%s\n' "${NEXORA_TUNNEL_UPDATE_CHANNEL:-stable}"
   } > "$dir/run.env"
   : > "$dir/components.tsv"
-  if [[ -n "${HEXTUNNEL_UPDATE_LOG_FILE:-${HEXTUNNEL_LOG_FILE:-}}" ]]; then
-    printf '%s\n' "${HEXTUNNEL_UPDATE_LOG_FILE:-${HEXTUNNEL_LOG_FILE:-}}" > "$dir/log"
+  if [[ -n "${NEXORA_TUNNEL_UPDATE_LOG_FILE:-${NEXORA_TUNNEL_LOG_FILE:-}}" ]]; then
+    printf '%s\n' "${NEXORA_TUNNEL_UPDATE_LOG_FILE:-${NEXORA_TUNNEL_LOG_FILE:-}}" > "$dir/log"
   fi
-  HEXTUNNEL_UPDATE_RUN_DIR="$dir"
-  HEXTUNNEL_UPDATE_RUN_ID="$id"
-  export HEXTUNNEL_UPDATE_RUN_DIR HEXTUNNEL_UPDATE_RUN_ID
+  NEXORA_TUNNEL_UPDATE_RUN_DIR="$dir"
+  NEXORA_TUNNEL_UPDATE_RUN_ID="$id"
+  export NEXORA_TUNNEL_UPDATE_RUN_DIR NEXORA_TUNNEL_UPDATE_RUN_ID
   log_info "Corrida de actualización: $id"
 }
 
@@ -137,7 +137,7 @@ update_run_record_component() {
 }
 
 update_run_set_status() {
-  local dir="${HEXTUNNEL_UPDATE_RUN_DIR:-}" status="$1"
+  local dir="${NEXORA_TUNNEL_UPDATE_RUN_DIR:-}" status="$1"
   [[ -n "$dir" && -d "$dir" ]] || return 0
   printf '%s\n' "$status" > "$dir/status"
 }
@@ -145,7 +145,7 @@ update_run_set_status() {
 # update_run_mark_failed [motivo]: marca la corrida como fallida y, si hay
 # un componente en curso sin resultado registrado, lo marca failed.
 update_run_mark_failed() {
-  local dir="${HEXTUNNEL_UPDATE_RUN_DIR:-}" component="${HEXTUNNEL_UPDATE_CURRENT_COMPONENT:-}" reason="${1:-}"
+  local dir="${NEXORA_TUNNEL_UPDATE_RUN_DIR:-}" component="${NEXORA_TUNNEL_UPDATE_CURRENT_COMPONENT:-}" reason="${1:-}"
   [[ -n "$dir" && -d "$dir" ]] || return 0
   [[ "$(cat "$dir/status" 2>/dev/null)" == running ]] || return 0
   if [[ -n "$component" ]]; then
@@ -155,8 +155,8 @@ update_run_mark_failed() {
   fi
   [[ -n "$reason" ]] && printf '%s\n' "$reason" > "$dir/error"
   printf 'failed\n' > "$dir/status"
-  HEXTUNNEL_UPDATE_CURRENT_COMPONENT=""
-  export HEXTUNNEL_UPDATE_CURRENT_COMPONENT
+  NEXORA_TUNNEL_UPDATE_CURRENT_COMPONENT=""
+  export NEXORA_TUNNEL_UPDATE_CURRENT_COMPONENT
 }
 
 # update_run_on_signal <señal> <código>: trampa HUP/INT/TERM del orquestador.
@@ -165,8 +165,8 @@ update_run_mark_failed() {
 # (setsid) la señal no debería llegar nunca; la trampa es el seguro.
 update_run_on_signal() {
   local signal="$1" code="$2"
-  if [[ -n "${HEXTUNNEL_UPDATE_CHILD_PID:-}" ]]; then
-    kill -"$signal" "$HEXTUNNEL_UPDATE_CHILD_PID" 2>/dev/null || true
+  if [[ -n "${NEXORA_TUNNEL_UPDATE_CHILD_PID:-}" ]]; then
+    kill -"$signal" "$NEXORA_TUNNEL_UPDATE_CHILD_PID" 2>/dev/null || true
   fi
   update_run_mark_failed "interrumpido por $signal"
   log_error "Actualización interrumpida por $signal."
@@ -178,7 +178,7 @@ update_run_on_signal() {
 # (die, error no atrapado), la marca failed. No hace nada si ya está
 # done/failed, y no se dispara en un exec (re-ejecución tras framework).
 update_run_exit_trap() {
-  local dir="${HEXTUNNEL_UPDATE_RUN_DIR:-}"
+  local dir="${NEXORA_TUNNEL_UPDATE_RUN_DIR:-}"
   [[ -n "$dir" && -f "$dir/status" ]] || return 0
   [[ "$(cat "$dir/status" 2>/dev/null)" == running ]] || return 0
   update_run_mark_failed "proceso terminado inesperadamente"
@@ -187,9 +187,9 @@ update_run_exit_trap() {
 # update_run_backup: respaldo previo obligatorio (PLAN.md §3.4a). En dry-run
 # no se ejecuta (el dry-run no toca nada). Si falla, die y no se sigue.
 update_run_backup() {
-  local backup_cmd="${HEXTUNNEL_BACKUP_CMD:-${HEXTUNNEL_ROOT:-/opt/hextunnel}/bin/hextunnel-backup}"
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
-    log_dry "hextunnel-backup create"
+  local backup_cmd="${NEXORA_TUNNEL_BACKUP_CMD:-${NEXORA_TUNNEL_ROOT:-/opt/nexora-tunnel}/bin/nexora-tunnel-backup}"
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    log_dry "nexora-tunnel-backup create"
     return 0
   fi
   command -v "$backup_cmd" >/dev/null 2>&1 || [[ -x "$backup_cmd" ]] \
@@ -255,11 +255,11 @@ update_run_prefetch() {
 
 # update_run_find_transaction <componente> <versión>: id de la transacción
 # más reciente de update_component para ese componente y versión (el
-# hijo la crea; el padre no puede leer su HEXTUNNEL_TRANSACTION_DIR).
+# hijo la crea; el padre no puede leer su NEXORA_TUNNEL_TRANSACTION_DIR).
 update_run_find_transaction() {
   local component="$1" version="$2" safe_version dir
   safe_version="${version//[^A-Za-z0-9_.-]/_}"
-  dir="$({ find "${HEXTUNNEL_STATE:-/var/lib/hextunnel}/transactions" \
+  dir="$({ find "${NEXORA_TUNNEL_STATE:-/var/lib/nexora-tunnel}/transactions" \
     -mindepth 1 -maxdepth 1 -type d \
     -name "*update-${component}-${safe_version}*" 2>/dev/null || true; } | sort | tail -n1)"
   [[ -n "$dir" ]] && basename "$dir" || true
@@ -273,44 +273,44 @@ update_run_apply_component() {
   local compare_name old_version tx_id="" rc=0 child_pid="" module=""
   compare_name="$(update_compare_name "$component")"
   old_version="$(installed_version "$compare_name" 2>/dev/null || true)"
-  HEXTUNNEL_UPDATE_CURRENT_COMPONENT="$component"
-  export HEXTUNNEL_UPDATE_CURRENT_COMPONENT
+  NEXORA_TUNNEL_UPDATE_CURRENT_COMPONENT="$component"
+  export NEXORA_TUNNEL_UPDATE_CURRENT_COMPONENT
   log_info "Actualizando $component (${old_version:-?} -> $manifest_version)"
   # El hijo limpia las trampas del padre (incl. la EXIT de corrida) y deja
-  # que update_component ponga las suyas; HEXTUNNEL_UPDATE_DEFER_XRAY_
+  # que update_component ponga las suyas; NEXORA_TUNNEL_UPDATE_DEFER_XRAY_
   # RESTART=1 difiere el reinicio de Xray al final de la corrida.
-  ( trap - EXIT HUP INT TERM; HEXTUNNEL_UPDATE_DEFER_XRAY_RESTART=1 update_component "$component" ) &
+  ( trap - EXIT HUP INT TERM; NEXORA_TUNNEL_UPDATE_DEFER_XRAY_RESTART=1 update_component "$component" ) &
   child_pid=$!
-  HEXTUNNEL_UPDATE_CHILD_PID="$child_pid"
-  export HEXTUNNEL_UPDATE_CHILD_PID
+  NEXORA_TUNNEL_UPDATE_CHILD_PID="$child_pid"
+  export NEXORA_TUNNEL_UPDATE_CHILD_PID
   # NOTA (corrección de un bug propio, 2026-12-01): `if ! wait ...; then
   # rc=$?; fi` NO sirve: $? es el estado del pipeline negado (siempre 0),
   # así que un hijo que muere con error se leía como éxito y la corrida
   # seguía. `wait ... || rc=$?` sí captura el estado real del hijo.
   rc=0
   wait "$child_pid" || rc=$?
-  HEXTUNNEL_UPDATE_CHILD_PID=""
-  export HEXTUNNEL_UPDATE_CHILD_PID
+  NEXORA_TUNNEL_UPDATE_CHILD_PID=""
+  export NEXORA_TUNNEL_UPDATE_CHILD_PID
   tx_id="$(update_run_find_transaction "$component" "$manifest_version")"
   if ((rc == 0)); then
-    update_run_record_component "$HEXTUNNEL_UPDATE_RUN_DIR" "$component" \
+    update_run_record_component "$NEXORA_TUNNEL_UPDATE_RUN_DIR" "$component" \
       "$old_version" "$manifest_version" "done" "$tx_id"
     # Comprobación posterior (solo avisa): la validación que cierra la
     # transacción ya la hizo update_component antes del commit.
     module="$(update_apply_module "$component")"
     if [[ -n "$module" ]] && declare -F module_doctor >/dev/null 2>&1; then
       module_doctor "$module" \
-        || log_warn "doctor de $module avisó tras actualizar $component; revisa con: hextunnel doctor"
+        || log_warn "doctor de $module avisó tras actualizar $component; revisa con: nexora-tunnel doctor"
     fi
-    HEXTUNNEL_UPDATE_CURRENT_COMPONENT=""
-    export HEXTUNNEL_UPDATE_CURRENT_COMPONENT
+    NEXORA_TUNNEL_UPDATE_CURRENT_COMPONENT=""
+    export NEXORA_TUNNEL_UPDATE_CURRENT_COMPONENT
     log_success "$component actualizado a $manifest_version"
     return 0
   fi
-  update_run_record_component "$HEXTUNNEL_UPDATE_RUN_DIR" "$component" \
+  update_run_record_component "$NEXORA_TUNNEL_UPDATE_RUN_DIR" "$component" \
     "$old_version" "$manifest_version" "failed" "$tx_id"
-  HEXTUNNEL_UPDATE_CURRENT_COMPONENT=""
-  export HEXTUNNEL_UPDATE_CURRENT_COMPONENT
+  NEXORA_TUNNEL_UPDATE_CURRENT_COMPONENT=""
+  export NEXORA_TUNNEL_UPDATE_CURRENT_COMPONENT
   log_error "$component falló (transacción ${tx_id:-?}); se detiene la corrida."
   return 1
 }
@@ -323,8 +323,8 @@ update_warn_tunnel_session() {
   [[ -n "${SSH_CONNECTION:-}" ]] || return 0
   remote="${SSH_CONNECTION%% *}"
   [[ -n "$remote" ]] || return 0
-  if [[ -n "${HEXTUNNEL_UPDATE_PUBLIC_IP:-}" ]]; then
-    public="$HEXTUNNEL_UPDATE_PUBLIC_IP"
+  if [[ -n "${NEXORA_TUNNEL_UPDATE_PUBLIC_IP:-}" ]]; then
+    public="$NEXORA_TUNNEL_UPDATE_PUBLIC_IP"
   elif command -v curl >/dev/null 2>&1; then
     public="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
   fi
@@ -355,17 +355,17 @@ update_restart_xray_last() {
 update_reexec_after_framework() {
   local run_id="$1"
   shift
-  if [[ "${HEXTUNNEL_UPDATE_NO_REEXEC:-0}" == 1 ]]; then
-    log_info "Re-ejecución tras framework omitida (HEXTUNNEL_UPDATE_NO_REEXEC=1); se continúa con el código actual."
+  if [[ "${NEXORA_TUNNEL_UPDATE_NO_REEXEC:-0}" == 1 ]]; then
+    log_info "Re-ejecución tras framework omitida (NEXORA_TUNNEL_UPDATE_NO_REEXEC=1); se continúa con el código actual."
     return 0
   fi
-  if [[ -z "${HEXTUNNEL_UPDATE_SELF:-}" ]]; then
-    log_warn "No se puede re-ejecutar el código nuevo del framework (sin HEXTUNNEL_UPDATE_SELF); se continúa con el código actual."
+  if [[ -z "${NEXORA_TUNNEL_UPDATE_SELF:-}" ]]; then
+    log_warn "No se puede re-ejecutar el código nuevo del framework (sin NEXORA_TUNNEL_UPDATE_SELF); se continúa con el código actual."
     return 0
   fi
   log_info "Framework actualizado; re-ejecutando el actualizador nuevo para continuar."
-  exec env HEXTUNNEL_UPDATE_RESUME_RUN="$run_id" HEXTUNNEL_UPDATE_DETACHED=1 \
-    "$HEXTUNNEL_UPDATE_SELF" "$@"
+  exec env NEXORA_TUNNEL_UPDATE_RESUME_RUN="$run_id" NEXORA_TUNNEL_UPDATE_DETACHED=1 \
+    "$NEXORA_TUNNEL_UPDATE_SELF" "$@"
 }
 
 # update_apply_detach <log> <args...>: doble fork + setsid; el padre
@@ -374,10 +374,10 @@ update_apply_detach() {
   local log_file="$1"
   shift
   local pidfile pid="" waited=0
-  pidfile="$(mktemp /tmp/hextunnel-update-detach.XXXXXX)"
+  pidfile="$(mktemp /tmp/nexora-tunnel-update-detach.XXXXXX)"
   (
-    ( setsid env HEXTUNNEL_UPDATE_DETACHED=1 HEXTUNNEL_UPDATE_LOG_FILE="$log_file" \
-      "$HEXTUNNEL_UPDATE_SELF" "$@" >>"$log_file" 2>&1 < /dev/null & echo $! > "$pidfile" ) &
+    ( setsid env NEXORA_TUNNEL_UPDATE_DETACHED=1 NEXORA_TUNNEL_UPDATE_LOG_FILE="$log_file" \
+      "$NEXORA_TUNNEL_UPDATE_SELF" "$@" >>"$log_file" 2>&1 < /dev/null & echo $! > "$pidfile" ) &
   )
   while [[ ! -s "$pidfile" && "$waited" -lt 50 ]]; do
     sleep 0.1
@@ -423,14 +423,14 @@ update_apply_all() {
   if [[ -n "$channel" ]]; then
     [[ "$channel" == stable || "$channel" == testing ]] \
       || die "Canal de actualización inválido: $channel"
-    HEXTUNNEL_UPDATE_CHANNEL="$channel"
-    export HEXTUNNEL_UPDATE_CHANNEL
+    NEXORA_TUNNEL_UPDATE_CHANNEL="$channel"
+    export NEXORA_TUNNEL_UPDATE_CHANNEL
   fi
-  [[ "${HEXTUNNEL_UPDATE_CHANNEL:-stable}" == stable || "${HEXTUNNEL_UPDATE_CHANNEL:-stable}" == testing ]] \
-    || die "Canal de actualización inválido: ${HEXTUNNEL_UPDATE_CHANNEL:-stable}"
+  [[ "${NEXORA_TUNNEL_UPDATE_CHANNEL:-stable}" == stable || "${NEXORA_TUNNEL_UPDATE_CHANNEL:-stable}" == testing ]] \
+    || die "Canal de actualización inválido: ${NEXORA_TUNNEL_UPDATE_CHANNEL:-stable}"
   if ((dry_run == 1)); then
-    HEXTUNNEL_DRY_RUN=1
-    export HEXTUNNEL_DRY_RUN
+    NEXORA_TUNNEL_DRY_RUN=1
+    export NEXORA_TUNNEL_DRY_RUN
   fi
 
   require_root
@@ -440,8 +440,8 @@ update_apply_all() {
   trap 'update_run_exit_trap' EXIT
 
   # Desacoplo por defecto (salvo dry-run, foreground o hijo ya desacoplado).
-  if ((detach == 1 && dry_run == 0)) && [[ "${HEXTUNNEL_UPDATE_DETACHED:-0}" != 1 ]]; then
-    if [[ -n "${HEXTUNNEL_UPDATE_SELF:-}" ]]; then
+  if ((detach == 1 && dry_run == 0)) && [[ "${NEXORA_TUNNEL_UPDATE_DETACHED:-0}" != 1 ]]; then
+    if [[ -n "${NEXORA_TUNNEL_UPDATE_SELF:-}" ]]; then
       local log_file
       log_file="$(update_run_log_path)"
       install -d -m 750 "$(dirname "$log_file")"
@@ -453,7 +453,7 @@ update_apply_all() {
         child_args+=(--all)
       fi
       ((continue_on_error == 1)) && child_args+=(--continue-on-error)
-      child_args+=(--channel "${HEXTUNNEL_UPDATE_CHANNEL:-stable}")
+      child_args+=(--channel "${NEXORA_TUNNEL_UPDATE_CHANNEL:-stable}")
       if update_apply_detach "$log_file" "${child_args[@]}"; then
         trap - EXIT HUP INT TERM
         return 0
@@ -461,36 +461,36 @@ update_apply_all() {
       trap - EXIT HUP INT TERM
       return 1
     fi
-    log_warn "apply --detach sin ruta del comando (HEXTUNNEL_UPDATE_SELF); se continúa en primer plano."
+    log_warn "apply --detach sin ruta del comando (NEXORA_TUNNEL_UPDATE_SELF); se continúa en primer plano."
   fi
 
   # --- Fase de lectura (sin cambios, salvo el respaldo obligatorio) -------
-  if [[ -n "${HEXTUNNEL_UPDATE_RESUME_RUN:-}" ]]; then
+  if [[ -n "${NEXORA_TUNNEL_UPDATE_RESUME_RUN:-}" ]]; then
     # Reanudación tras framework: el manifiesto ya se verificó en la
     # corrida original y vive en el registro; no se respalda ni se
     # descarga de nuevo.
-    run_id="$HEXTUNNEL_UPDATE_RESUME_RUN"
-    HEXTUNNEL_UPDATE_RUN_DIR="$(update_runs_dir)/$run_id"
-    HEXTUNNEL_UPDATE_RUN_ID="$run_id"
-    export HEXTUNNEL_UPDATE_RUN_DIR HEXTUNNEL_UPDATE_RUN_ID
-    [[ -d "$HEXTUNNEL_UPDATE_RUN_DIR" ]] \
+    run_id="$NEXORA_TUNNEL_UPDATE_RESUME_RUN"
+    NEXORA_TUNNEL_UPDATE_RUN_DIR="$(update_runs_dir)/$run_id"
+    NEXORA_TUNNEL_UPDATE_RUN_ID="$run_id"
+    export NEXORA_TUNNEL_UPDATE_RUN_DIR NEXORA_TUNNEL_UPDATE_RUN_ID
+    [[ -d "$NEXORA_TUNNEL_UPDATE_RUN_DIR" ]] \
       || die "No se encontró la corrida a reanudar: $run_id"
-    [[ -s "$HEXTUNNEL_UPDATE_RUN_DIR/manifest.json" ]] \
+    [[ -s "$NEXORA_TUNNEL_UPDATE_RUN_DIR/manifest.json" ]] \
       || die "La corrida $run_id no tiene manifiesto guardado."
-    manifest="$HEXTUNNEL_UPDATE_RUN_DIR/manifest.json"
+    manifest="$NEXORA_TUNNEL_UPDATE_RUN_DIR/manifest.json"
     log_info "Reanudando corrida $run_id con el código nuevo del framework."
   else
     update_run_backup
-    work="$(mktemp -d /tmp/hextunnel-update-apply.XXXXXX)"
+    work="$(mktemp -d /tmp/nexora-tunnel-update-apply.XXXXXX)"
     # La descarga del manifiesto se verifica SIEMPRE (firma + esquema),
     # también en dry-run: update_fetch_verified_manifest omite la firma
-    # en dry-run, así que aquí se descarga con HEXTUNNEL_DRY_RUN=0.
-    local saved_dry_run="${HEXTUNNEL_DRY_RUN:-0}"
-    HEXTUNNEL_DRY_RUN=0
-    export HEXTUNNEL_DRY_RUN
+    # en dry-run, así que aquí se descarga con NEXORA_TUNNEL_DRY_RUN=0.
+    local saved_dry_run="${NEXORA_TUNNEL_DRY_RUN:-0}"
+    NEXORA_TUNNEL_DRY_RUN=0
+    export NEXORA_TUNNEL_DRY_RUN
     update_fetch_verified_manifest "$work"
-    HEXTUNNEL_DRY_RUN="$saved_dry_run"
-    export HEXTUNNEL_DRY_RUN
+    NEXORA_TUNNEL_DRY_RUN="$saved_dry_run"
+    export NEXORA_TUNNEL_DRY_RUN
     manifest="$work/manifest.json"
   fi
 
@@ -546,12 +546,12 @@ update_apply_all() {
   fi
 
   # --- Registro de corrida + prefetch (sin tocar nada instalado) -----------
-  if [[ -z "${HEXTUNNEL_UPDATE_RESUME_RUN:-}" ]]; then
+  if [[ -z "${NEXORA_TUNNEL_UPDATE_RESUME_RUN:-}" ]]; then
     update_run_begin "$manifest"
-    run_id="$HEXTUNNEL_UPDATE_RUN_ID"
+    run_id="$NEXORA_TUNNEL_UPDATE_RUN_ID"
   fi
-  export HEXTUNNEL_UPDATE_PREFETCH_DIR="$HEXTUNNEL_UPDATE_RUN_DIR/prefetch"
-  if ! update_run_prefetch "$manifest" "$HEXTUNNEL_UPDATE_PREFETCH_DIR" "${ordered[@]}"; then
+  export NEXORA_TUNNEL_UPDATE_PREFETCH_DIR="$NEXORA_TUNNEL_UPDATE_RUN_DIR/prefetch"
+  if ! update_run_prefetch "$manifest" "$NEXORA_TUNNEL_UPDATE_PREFETCH_DIR" "${ordered[@]}"; then
     update_run_mark_failed "prefetch falló"
     [[ -n "$work" ]] && rm -rf "$work"
     trap - EXIT HUP INT TERM
@@ -561,14 +561,14 @@ update_apply_all() {
   work=""
   # A partir de aquí el manifiesto es la copia guardada en la corrida
   # (el temporal ya se borró); la reanudación tras framework ya lo usa.
-  manifest="$HEXTUNNEL_UPDATE_RUN_DIR/manifest.json"
+  manifest="$NEXORA_TUNNEL_UPDATE_RUN_DIR/manifest.json"
 
   # Componentes ya aplicados (solo en reanudación tras framework).
   local -a done_set=()
-  if [[ -n "${HEXTUNNEL_UPDATE_RESUME_RUN:-}" && -s "$HEXTUNNEL_UPDATE_RUN_DIR/components.tsv" ]]; then
+  if [[ -n "${NEXORA_TUNNEL_UPDATE_RESUME_RUN:-}" && -s "$NEXORA_TUNNEL_UPDATE_RUN_DIR/components.tsv" ]]; then
     while IFS=$'\t' read -r comp _old _new result _tx; do
       [[ "$result" == "done" ]] && done_set+=("$comp")
-    done < "$HEXTUNNEL_UPDATE_RUN_DIR/components.tsv"
+    done < "$NEXORA_TUNNEL_UPDATE_RUN_DIR/components.tsv"
   fi
 
   # --- Fase de aplicación --------------------------------------------------
@@ -589,7 +589,7 @@ update_apply_all() {
           child_args+=(--all)
         fi
         ((continue_on_error == 1)) && child_args+=(--continue-on-error)
-        child_args+=(--channel "${HEXTUNNEL_UPDATE_CHANNEL:-stable}")
+        child_args+=(--channel "${NEXORA_TUNNEL_UPDATE_CHANNEL:-stable}")
         # Re-ejecuta el código nuevo (o vuelve si está omitido). Tras el
         # exec este proceso ya no existe; la reanudación continúa la
         # corrida con el mismo run id.
@@ -618,7 +618,7 @@ update_apply_all() {
   if ((xray_applied == 1)); then
     if ! update_restart_xray_last; then
       update_run_set_status "failed"
-      log_error "Corrida $run_id: Xray no quedó activo tras el reinicio final. Revisa el estado y, si hace falta, revierte su transacción: hextunnel-update rollback --component xray"
+      log_error "Corrida $run_id: Xray no quedó activo tras el reinicio final. Revisa el estado y, si hace falta, revierte su transacción: nexora-tunnel-update rollback --component xray"
       trap - EXIT HUP INT TERM
       return 1
     fi
@@ -633,7 +633,7 @@ update_apply_all() {
   update_run_set_status "done"
   log_success "Corrida $run_id completada: $(join_by ', ' "${applied[@]}")"
   printf 'Actualización completada (corrida %s).\n' "$run_id"
-  printf 'Comprueba el sistema con: sudo hextunnel doctor\n'
+  printf 'Comprueba el sistema con: sudo nexora-tunnel doctor\n'
   trap - EXIT HUP INT TERM
   return 0
 }
@@ -695,7 +695,7 @@ update_status() {
 update_rollback_one_transaction() {
   local txid="$1" force="$2"
   local dir status
-  dir="${HEXTUNNEL_STATE:-/var/lib/hextunnel}/transactions/$txid"
+  dir="${NEXORA_TUNNEL_STATE:-/var/lib/nexora-tunnel}/transactions/$txid"
   [[ -d "$dir" ]] || die "No se encontró la transacción: $txid"
   status="$(transaction_status "$dir")"
   if [[ "$status" == RUNNING ]]; then
@@ -708,7 +708,7 @@ update_rollback_one_transaction() {
     log_info "La transacción $txid ya fue restaurada."
     return 0
   fi
-  HEXTUNNEL_FORCE="$force" rollback_transaction "$txid"
+  NEXORA_TUNNEL_FORCE="$force" rollback_transaction "$txid"
 }
 
 # update_run_latest_transaction <componente>: txid del componente aplicado
@@ -779,7 +779,7 @@ update_rollback_run() {
   local entry tx_dir tx_status
   for entry in "${ordered_tx[@]}"; do
     tx="${entry#*|}"
-    tx_dir="${HEXTUNNEL_STATE:-/var/lib/hextunnel}/transactions/$tx"
+    tx_dir="${NEXORA_TUNNEL_STATE:-/var/lib/nexora-tunnel}/transactions/$tx"
     [[ -d "$tx_dir" ]] || die "No se encontró la transacción: $tx"
     tx_status="$(transaction_status "$tx_dir")"
     if [[ "$tx_status" == RUNNING ]]; then

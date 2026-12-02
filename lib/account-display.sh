@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-[[ -n "${HEXTUNNEL_ACCOUNT_DISPLAY_LOADED:-}" ]] && return 0
-HEXTUNNEL_ACCOUNT_DISPLAY_LOADED=1
+[[ -n "${NEXORA_TUNNEL_ACCOUNT_DISPLAY_LOADED:-}" ]] && return 0
+NEXORA_TUNNEL_ACCOUNT_DISPLAY_LOADED=1
 
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
   ACCOUNT_CYAN=$'\033[1;36m'
@@ -34,8 +34,8 @@ account_is_public_ipv4() {
 
 account_license_public_ipv4() {
   local value=''
-  if [[ -r /etc/hextunnel/license-state.env ]]; then
-    value="$(awk -F= '$1=="HEXTUNNEL_LICENSE_SUBJECT" {sub(/^[^=]*=/,""); gsub(/^[\047\042]|[\047\042]$/,""); print; exit}' /etc/hextunnel/license-state.env 2>/dev/null)"
+  if [[ -r /etc/nexora-tunnel/license-state.env ]]; then
+    value="$(awk -F= '$1=="NEXORA_TUNNEL_LICENSE_SUBJECT" {sub(/^[^=]*=/,""); gsub(/^[\047\042]|[\047\042]$/,""); print; exit}' /etc/nexora-tunnel/license-state.env 2>/dev/null)"
   fi
   account_is_public_ipv4 "$value" && printf '%s' "$value"
 }
@@ -43,7 +43,7 @@ account_license_public_ipv4() {
 account_public_ipv4() {
   local value endpoint
 
-  value="${HEXTUNNEL_PUBLIC_IPV4:-}"
+  value="${NEXORA_TUNNEL_PUBLIC_IPV4:-}"
   account_is_public_ipv4 "$value" && { printf '%s' "$value"; return 0; }
 
   value="$(account_license_public_ipv4 2>/dev/null || true)"
@@ -57,13 +57,13 @@ account_public_ipv4() {
     account_is_public_ipv4 "$value" && { printf '%s' "$value"; return 0; }
   done
 
-  die "No se pudo determinar una IPv4 pública. Define HEXTUNNEL_PUBLIC_IPV4 en /etc/hextunnel/hextunnel.env."
+  die "No se pudo determinar una IPv4 pública. Define NEXORA_TUNNEL_PUBLIC_IPV4 en /etc/nexora-tunnel/nexora-tunnel.env."
 }
 
 account_configured_domain() {
-  local value="${HEXTUNNEL_DOMAIN:-}"
-  [[ -n "$value" ]] || value="$(awk -F= '$1=="HEXTUNNEL_DOMAIN" {sub(/^[^=]*=/,""); gsub(/^[\047\042]|[\047\042]$/,""); print; exit}' /etc/hextunnel/hextunnel.env 2>/dev/null)"
-  [[ -n "$value" ]] || value="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || true)"
+  local value="${NEXORA_TUNNEL_DOMAIN:-}"
+  [[ -n "$value" ]] || value="$(awk -F= '$1=="NEXORA_TUNNEL_DOMAIN" {sub(/^[^=]*=/,""); gsub(/^[\047\042]|[\047\042]$/,""); print; exit}' /etc/nexora-tunnel/nexora-tunnel.env 2>/dev/null)"
+  [[ -n "$value" ]] || value="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || true)"
   printf '%s' "$value"
 }
 
@@ -248,12 +248,12 @@ account_ssh_count_online() {
 }
 
 account_ssh_limit_get() {
-  local u="$1" v="" limits="${HEXTUNNEL_LIMITS_DIR:-/etc/hextunnel}/ssh-limits.tsv"
+  local u="$1" v="" limits="${NEXORA_TUNNEL_LIMITS_DIR:-/etc/nexora-tunnel}/ssh-limits.tsv"
   if [[ -f "$limits" ]]; then
     v="$(awk -F '\t' -v user="$u" '$1 == user {print $2; exit}' "$limits" 2>/dev/null || true)"
   fi
-  if [[ -z "$v" && -f /etc/deekayvpn/ssh_limits.txt ]]; then
-    v="$(awk -v user="$u" '$1 == user {print $2; exit}' /etc/deekayvpn/ssh_limits.txt 2>/dev/null || true)"
+  if [[ -z "$v" && -f /etc/nexora-tunnel/deekayvpn/ssh_limits.txt ]]; then
+    v="$(awk -v user="$u" '$1 == user {print $2; exit}' /etc/nexora-tunnel/deekayvpn/ssh_limits.txt 2>/dev/null || true)"
   fi
   printf '%s' "$v"
 }
@@ -264,7 +264,7 @@ account_monitor_section() {
 }
 
 account_monitor_ssh() {
-  local registry="${HEXTUNNEL_PANEL_SSH_REGISTRY:-/etc/deekayvpn/ssh_accounts.txt}"
+  local registry="${NEXORA_TUNNEL_PANEL_SSH_REGISTRY:-/etc/nexora-tunnel/deekayvpn/ssh_accounts.txt}"
   local u online max total_online=0 total_max=0 has_unlimited=0
   account_monitor_section 'SSH — SOLO CUENTAS DEL PANEL'
   printf '  %-20s %-9s %s\n' USUARIO 'EN LÍNEA' MÁXIMO
@@ -297,7 +297,7 @@ account_monitor_ssh() {
 
 # Conexiones Xray vistas en los últimos 15 min: usuario<TAB>conexiones.
 account_xray_recent_counts() {
-  local access="${HEXTUNNEL_XRAY_ACCESS_LOG:-/var/log/xray/access.log}" cutoff
+  local access="${NEXORA_TUNNEL_XRAY_ACCESS_LOG:-/var/log/xray/access.log}" cutoff
   [[ -f "$access" ]] || return 1
   cutoff="$(date -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')"
   tail -n 20000 "$access" 2>/dev/null | awk -v cutoff="$cutoff" '
@@ -311,8 +311,8 @@ account_xray_recent_counts() {
 }
 
 account_monitor_xray() {
-  local access="${HEXTUNNEL_XRAY_ACCESS_LOG:-/var/log/xray/access.log}"
-  local flags="${HEXTUNNEL_XRAY_OVER_LIMIT:-${HEXTUNNEL_LIMITS_DIR:-/etc/hextunnel}/xray-over-limit.tsv}"
+  local access="${NEXORA_TUNNEL_XRAY_ACCESS_LOG:-/var/log/xray/access.log}"
+  local flags="${NEXORA_TUNNEL_XRAY_OVER_LIMIT:-${NEXORA_TUNNEL_LIMITS_DIR:-/etc/nexora-tunnel}/xray-over-limit.tsv}"
   local user count max total=0
   account_monitor_section 'XRAY (VLESS / VMESS / TROJAN) — VISTOS RECIENTEMENTE, ÚLTIMOS 15 MIN'
   if [[ ! -f "$access" ]]; then
@@ -341,7 +341,7 @@ account_monitor_xray() {
     printf '  Sobre el límite según el detector (cada minuto):\n'
     awk -F '\t' '{printf "  %s — %s conexiones (máx %s), %s\n", $1, $2, $3, $4}' "$flags"
   fi
-  printf '  Límite Xray: detección; sin desconexión automática. Manual: hextunnel-account suspend/delete.\n'
+  printf '  Límite Xray: detección; sin desconexión automática. Manual: nexora-tunnel-account suspend/delete.\n'
 }
 
 # Cuentas registradas/vigentes de una DB de 3 campos (sin sesiones en vivo).
@@ -364,20 +364,20 @@ account_service_state() {
 }
 
 account_monitor_hysteria() {
-  local users="${HEXTUNNEL_HYSTERIA1_USERS:-/etc/hysteria1/users.txt}" total active
+  local users="${NEXORA_TUNNEL_HYSTERIA1_USERS:-/etc/hysteria1/users.txt}" total active
   account_monitor_section 'HYSTERIA v1'
   read -r total active <<< "$(account_userdb_counts "$users")"
   printf '  Servicio: %s | Cuentas registradas: %s (vigentes: %s)\n' \
-    "$(account_service_state hextunnel-hysteria)" "$total" "$active"
+    "$(account_service_state nexora-tunnel-hysteria)" "$total" "$active"
   printf '  Sesiones en vivo: no se monitorea (Hysteria v1 no expone sesiones por usuario).\n'
   printf '  Límite: registrado en hysteria-limits.tsv; sin fuente en vivo, no se aplica ni se detecta.\n'
 }
 
 # Sesiones Hysteria2 en vivo desde la API de tráfico: usuario<TAB>conexiones.
 account_hysteria2_online_counts() {
-  local api="${HEXTUNNEL_HYSTERIA2_TRAFFIC_API:-http://127.0.0.1:10294}"
-  local secrets_file="${HEXTUNNEL_SECRETS_FILE:-/etc/hextunnel/secrets.env}" secret online
-  secret="$(awk -F= '$1 == "HEXTUNNEL_HYSTERIA2_TRAFFIC_SECRET" {gsub(/[\047\042]/, "", $2); print $2; exit}' "$secrets_file" 2>/dev/null || true)"
+  local api="${NEXORA_TUNNEL_HYSTERIA2_TRAFFIC_API:-http://127.0.0.1:10294}"
+  local secrets_file="${NEXORA_TUNNEL_SECRETS_FILE:-/etc/nexora-tunnel/secrets.env}" secret online
+  secret="$(awk -F= '$1 == "NEXORA_TUNNEL_HYSTERIA2_TRAFFIC_SECRET" {gsub(/[\047\042]/, "", $2); print $2; exit}' "$secrets_file" 2>/dev/null || true)"
   [[ -n "$secret" ]] || return 1
   # INF-L2: el secreto nunca va en argv: se entrega a curl por stdin.
   online="$(printf 'header = "Authorization: %s"\n' "$secret" \
@@ -386,15 +386,15 @@ account_hysteria2_online_counts() {
 }
 
 account_monitor_hysteria2() {
-  local users="${HEXTUNNEL_HYSTERIA2_USERS:-/etc/hysteria2/users.txt}" total active
-  local flags="${HEXTUNNEL_HYSTERIA2_OVER_LIMIT:-${HEXTUNNEL_LIMITS_DIR:-/etc/hextunnel}/hysteria2-over-limit.tsv}"
+  local users="${NEXORA_TUNNEL_HYSTERIA2_USERS:-/etc/hysteria2/users.txt}" total active
+  local flags="${NEXORA_TUNNEL_HYSTERIA2_OVER_LIMIT:-${NEXORA_TUNNEL_LIMITS_DIR:-/etc/nexora-tunnel}/hysteria2-over-limit.tsv}"
   local user count max total_online=0
   account_monitor_section 'HYSTERIA 2 — EN VIVO (API DE TRÁFICO)'
   read -r total active <<< "$(account_userdb_counts "$users")"
   printf '  Servicio: %s | Cuentas registradas: %s (vigentes: %s)\n' \
     "$(account_service_state hysteria2)" "$total" "$active"
   local online_tmp
-  online_tmp="$(mktemp /tmp/hextunnel-hy2-online.XXXXXX)"
+  online_tmp="$(mktemp /tmp/nexora-tunnel-hy2-online.XXXXXX)"
   if ! account_hysteria2_online_counts > "$online_tmp" 2>/dev/null; then
     printf '  Sesiones en vivo: API de tráfico no disponible.\n'
     printf '  (requiere reinstalar el módulo hysteria2 con trafficStats; en instalaciones anteriores no existe)\n'
@@ -422,11 +422,11 @@ account_monitor_hysteria2() {
     printf '  Sobre el límite según el detector (cada minuto):\n'
     awk -F '\t' '{printf "  %s — %s conexiones (máx %s), %s\n", $1, $2, $3, $4}' "$flags"
   fi
-  printf '  Límite Hysteria2: detección; desconexión manual: hextunnel-account kick hysteria2 <usuario>.\n'
+  printf '  Límite Hysteria2: detección; desconexión manual: nexora-tunnel-account kick hysteria2 <usuario>.\n'
 }
 
 account_monitor_zivpn() {
-  local users="${HEXTUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}" total active
+  local users="${NEXORA_TUNNEL_ZIVPN_USERS:-/etc/zivpn/users.txt}" total active
   account_monitor_section 'ZIVPN'
   read -r total active <<< "$(account_userdb_counts "$users")"
   printf '  Servicio: %s | Cuentas registradas: %s (vigentes: %s)\n' \
@@ -465,10 +465,10 @@ account_monitor_table() {
   account_monitor_slowdns
   account_monitor_udp_custom
   account_monitor_slipstream
-  printf '\nLímites: hextunnel-account limits — Sobre-límite: hextunnel-account suspend/delete (Xray) o kick (Hysteria2).\n'
+  printf '\nLímites: nexora-tunnel-account limits — Sobre-límite: nexora-tunnel-account suspend/delete (Xray) o kick (Hysteria2).\n'
 }
 
-# Tabla de límites por protocolo (hextunnel-account limits).
+# Tabla de límites por protocolo (nexora-tunnel-account limits).
 account_limits_table() {
   local store file user max
   printf '%-12s %-32s %-8s %s\n' PROTOCOLO USUARIO MÁXIMO APLICACIÓN
@@ -481,7 +481,7 @@ account_limits_table() {
     done < "$file"
   done
   for flags in xray hysteria2; do
-    file="${HEXTUNNEL_LIMITS_DIR:-/etc/hextunnel}/$flags-over-limit.tsv"
+    file="${NEXORA_TUNNEL_LIMITS_DIR:-/etc/nexora-tunnel}/$flags-over-limit.tsv"
     if [[ -s "$file" ]]; then
       printf '\nSobre el límite (%s, detector cada minuto):\n' "$flags"
       awk -F '\t' '{printf "  %s — %s en línea (máx %s), %s\n", $1, $2, $3, $4}' "$file"

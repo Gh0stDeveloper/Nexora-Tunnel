@@ -3,16 +3,16 @@ set -Eeuo pipefail
 umask 077
 
 ACTION="${1:-install}"
-ROOT="${HEXTUNNEL_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
-PACKAGE_MANAGER="${HEXTUNNEL_PACKAGE_MANAGER:-$ROOT/bin/hextunnel-package-manager}"
-TMP_DIR="${HEXTUNNEL_TMP_DIR:-/tmp}"
-REPO_URL="${HEXTUNNEL_WARP_REPO_URL:-https://pkg.cloudflareclient.com}"
-KEY_URL="${HEXTUNNEL_WARP_KEY_URL:-https://pkg.cloudflareclient.com/pubkey.gpg}"
-KEY_ID="${HEXTUNNEL_WARP_KEY_ID:-6E2DD2174FA1C3BA}"
-SOURCE_FILE="${HEXTUNNEL_WARP_SOURCE_FILE:-/etc/apt/sources.list.d/cloudflare-client.list}"
-KEYRING_FILE="${HEXTUNNEL_WARP_KEYRING_FILE:-/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg}"
-STATE_DIR="${HEXTUNNEL_WARP_STATE_DIR:-/var/lib/hextunnel/warp}"
-PROXY_PORT="${HEXTUNNEL_WARP_PROXY_PORT:-40000}"
+ROOT="${NEXORA_TUNNEL_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
+PACKAGE_MANAGER="${NEXORA_TUNNEL_PACKAGE_MANAGER:-$ROOT/bin/nexora-tunnel-package-manager}"
+TMP_DIR="${NEXORA_TUNNEL_TMP_DIR:-/tmp}"
+REPO_URL="${NEXORA_TUNNEL_WARP_REPO_URL:-https://pkg.cloudflareclient.com}"
+KEY_URL="${NEXORA_TUNNEL_WARP_KEY_URL:-https://pkg.cloudflareclient.com/pubkey.gpg}"
+KEY_ID="${NEXORA_TUNNEL_WARP_KEY_ID:-6E2DD2174FA1C3BA}"
+SOURCE_FILE="${NEXORA_TUNNEL_WARP_SOURCE_FILE:-/etc/apt/sources.list.d/cloudflare-client.list}"
+KEYRING_FILE="${NEXORA_TUNNEL_WARP_KEYRING_FILE:-/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg}"
+STATE_DIR="${NEXORA_TUNNEL_WARP_STATE_DIR:-/var/lib/nexora-tunnel/warp}"
+PROXY_PORT="${NEXORA_TUNNEL_WARP_PROXY_PORT:-40000}"
 WARP_WORK=''
 trap 'rm -rf "${WARP_WORK:-}"' EXIT
 
@@ -114,7 +114,7 @@ apt_recover() {
 }
 
 resolve_codename() {
-  local codename="${HEXTUNNEL_WARP_CODENAME:-}"
+  local codename="${NEXORA_TUNNEL_WARP_CODENAME:-}"
   if [[ -z "$codename" && -r /etc/os-release ]]; then
     # shellcheck disable=SC1091
     source /etc/os-release
@@ -207,7 +207,7 @@ configure_warp_proxy() {
 install_warp() {
   local key_asc key_gpg codename status apt_log
   prepare_shared_tmp
-  WARP_WORK="$(mktemp -d "$TMP_DIR/hextunnel-warp.XXXXXX")"
+  WARP_WORK="$(mktemp -d "$TMP_DIR/nexora-tunnel-warp.XXXXXX")"
   key_asc="$WARP_WORK/cloudflare.gpg"
   key_gpg="$WARP_WORK/cloudflare-keyring.gpg"
   apt_log="$WARP_WORK/cloudflare-apt-update.log"
@@ -280,6 +280,6 @@ case "$ACTION" in
     install_warp
     ;;
   *)
-    warp_die 'Uso: hextunnel-cloudflare-warp {cleanup|repair|install}'
+    warp_die 'Uso: nexora-tunnel-cloudflare-warp {cleanup|repair|install}'
     ;;
 esac

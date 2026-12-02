@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Fase 1: con HEXTUNNEL_FORCE=1, xray_install NUNCA sobrescribe una
+# Fase 1: con NEXORA_TUNNEL_FORCE=1, xray_install NUNCA sobrescribe una
 # /etc/xray/config.json viva con la plantilla vacía (bug PLAN.md §2.2:
-# modules/xray.sh:290 @3feab935 incluía `|| "${HEXTUNNEL_FORCE:-0}" == 1`).
+# modules/xray.sh:290 @3feab935 incluía `|| "${NEXORA_TUNNEL_FORCE:-0}" == 1`).
 #
 # Entorno 100 % simulado: la plantilla se lee del árbol real
 # (templates/xray/config.json) y /etc/xray se redirige a un temporal.
@@ -13,7 +13,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-TMP="$(mktemp -d /tmp/hextunnel-xray-force-test.XXXXXX)"
+TMP="$(mktemp -d /tmp/nexora-tunnel-xray-force-test.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 stage() { printf 'TEST: %s\n' "$1"; }
@@ -22,18 +22,18 @@ stage() { printf 'TEST: %s\n' "$1"; }
 stage static-guard
 grep -Fq 'if [[ ! -s /etc/xray/config.json ]]; then' "$ROOT/modules/xray.sh"
 # La única mención permitida es el comentario que documenta la corrección:
-# ninguna línea de código puede leer HEXTUNNEL_FORCE.
-if grep -F 'HEXTUNNEL_FORCE' "$ROOT/modules/xray.sh" | grep -vq '^\s*#'; then
-  printf 'modules/xray.sh todavía usa HEXTUNNEL_FORCE en código\n' >&2
+# ninguna línea de código puede leer NEXORA_TUNNEL_FORCE.
+if grep -F 'NEXORA_TUNNEL_FORCE' "$ROOT/modules/xray.sh" | grep -vq '^\s*#'; then
+  printf 'modules/xray.sh todavía usa NEXORA_TUNNEL_FORCE en código\n' >&2
   exit 1
 fi
 
 # --- Raíz simulada ----------------------------------------------------------
-export HEXTUNNEL_ROOT="$TMP/fake-root"
-mkdir -p "$HEXTUNNEL_ROOT/templates/xray" "$TMP/fake-etc/xray"
-cp "$ROOT/templates/xray/config.json" "$HEXTUNNEL_ROOT/templates/xray/config.json"
-export HEXTUNNEL_DRY_RUN=0
-export HEXTUNNEL_FORCE=1
+export NEXORA_TUNNEL_ROOT="$TMP/fake-root"
+mkdir -p "$NEXORA_TUNNEL_ROOT/templates/xray" "$TMP/fake-etc/xray"
+cp "$ROOT/templates/xray/config.json" "$NEXORA_TUNNEL_ROOT/templates/xray/config.json"
+export NEXORA_TUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_FORCE=1
 fake_config="$TMP/fake-etc/xray/config.json"
 
 # `install` simulado: registra cada llamada y copia solo dentro de $TMP.
@@ -66,9 +66,9 @@ awk '/^  if \[\[ ! -s \/etc\/xray\/config.json \]\]; then$/ {flag=1} flag {print
   "$ROOT/modules/xray.sh" > "$TMP/template-block.sh"
 [[ -s "$TMP/template-block.sh" ]]
 grep -Fq 'if [[ ! -s /etc/xray/config.json ]]; then' "$TMP/template-block.sh"
-# El patrón del grep siguiente es literal: se busca el texto $HEXTUNNEL_ROOT.
+# El patrón del grep siguiente es literal: se busca el texto $NEXORA_TUNNEL_ROOT.
 # shellcheck disable=SC2016
-grep -Fq 'install -m 600 "$HEXTUNNEL_ROOT/templates/xray/config.json" /etc/xray/config.json' "$TMP/template-block.sh"
+grep -Fq 'install -m 600 "$NEXORA_TUNNEL_ROOT/templates/xray/config.json" /etc/xray/config.json' "$TMP/template-block.sh"
 # Única sustitución: el literal de la ruta viva por la ruta simulada.
 sed -i "s|/etc/xray/config.json|$fake_config|g" "$TMP/template-block.sh"
 bash -n "$TMP/template-block.sh"
@@ -99,7 +99,7 @@ rm -f "$fake_config"
 # shellcheck disable=SC1091
 source "$TMP/template-block.sh"
 [[ -s "$fake_config" ]]
-cmp -s "$fake_config" "$HEXTUNNEL_ROOT/templates/xray/config.json"
+cmp -s "$fake_config" "$NEXORA_TUNNEL_ROOT/templates/xray/config.json"
 grep -Fq "$fake_config" "$TMP/install.log"
 
 # --- Caso C: config viva pero VACÍA (0 bytes) -> la plantilla sí se instala --
@@ -109,11 +109,11 @@ stage force-installs-template-when-empty
 # shellcheck disable=SC1091
 source "$TMP/template-block.sh"
 [[ -s "$fake_config" ]]
-cmp -s "$fake_config" "$HEXTUNNEL_ROOT/templates/xray/config.json"
+cmp -s "$fake_config" "$NEXORA_TUNNEL_ROOT/templates/xray/config.json"
 
 # --- Caso D: sin FORCE, con config viva -> las cuentas sobreviven -----------
 stage no-force-keeps-live-config
-export HEXTUNNEL_FORCE=0
+export NEXORA_TUNNEL_FORCE=0
 seed_live_config
 : > "$TMP/install.log"
 # shellcheck disable=SC1091

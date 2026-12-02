@@ -2,23 +2,23 @@
 # tests/unit/test-versions.sh — lib/versions.sh: pins, registro y detección.
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-export HEXTUNNEL_ROOT="$ROOT"
-export HEXTUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_ROOT="$ROOT"
+export NEXORA_TUNNEL_DRY_RUN=0
 
-STUB_BIN="$(mktemp -d /tmp/hextunnel-versions-stubbin.XXXXXX)"
-VERSIONS_DIR="$(mktemp -d /tmp/hextunnel-versions-registry.XXXXXX)"
-INSTALL_DIR="$(mktemp -d /tmp/hextunnel-versions-install.XXXXXX)"
-STATE_DIR="$(mktemp -d /tmp/hextunnel-versions-state.XXXXXX)"
-SLIPSTREAM_REPO="$(mktemp -d /tmp/hextunnel-versions-slipstream.XXXXXX)"
-MENU_FILE="$(mktemp /tmp/hextunnel-versions-menu.XXXXXX)"
+STUB_BIN="$(mktemp -d /tmp/nexora-tunnel-versions-stubbin.XXXXXX)"
+VERSIONS_DIR="$(mktemp -d /tmp/nexora-tunnel-versions-registry.XXXXXX)"
+INSTALL_DIR="$(mktemp -d /tmp/nexora-tunnel-versions-install.XXXXXX)"
+STATE_DIR="$(mktemp -d /tmp/nexora-tunnel-versions-state.XXXXXX)"
+SLIPSTREAM_REPO="$(mktemp -d /tmp/nexora-tunnel-versions-slipstream.XXXXXX)"
+MENU_FILE="$(mktemp /tmp/nexora-tunnel-versions-menu.XXXXXX)"
 export PATH="$STUB_BIN:$PATH"
-export HEXTUNNEL_VERSIONS_DIR="$VERSIONS_DIR"
-export HEXTUNNEL_INSTALL_DIR="$INSTALL_DIR"
-export HEXTUNNEL_STATE="$STATE_DIR"
-export HEXTUNNEL_MODULE_STATE_DIR="$STATE_DIR/modules"
-export HEXTUNNEL_SLIPSTREAM_REPO="$SLIPSTREAM_REPO"
-export HEXTUNNEL_MENU_FILE="$MENU_FILE"
-export HEXTUNNEL_VERSION=1.0.0
+export NEXORA_TUNNEL_VERSIONS_DIR="$VERSIONS_DIR"
+export NEXORA_TUNNEL_INSTALL_DIR="$INSTALL_DIR"
+export NEXORA_TUNNEL_STATE="$STATE_DIR"
+export NEXORA_TUNNEL_MODULE_STATE_DIR="$STATE_DIR/modules"
+export NEXORA_TUNNEL_SLIPSTREAM_REPO="$SLIPSTREAM_REPO"
+export NEXORA_TUNNEL_MENU_FILE="$MENU_FILE"
+export NEXORA_TUNNEL_VERSION=1.0.0
 trap 'rm -rf "$STUB_BIN" "$VERSIONS_DIR" "$INSTALL_DIR" "$STATE_DIR" "$SLIPSTREAM_REPO" "$MENU_FILE"' EXIT
 
 stage() { printf 'TEST: %s\n' "$1"; }
@@ -51,7 +51,7 @@ printf 'udp-zivpn 1.4.9\n'
 EOF
 printf 'stub-sldns-server\n' > "$STUB_BIN/sldns-server"
 printf 'stub-udp-custom\n' > "$STUB_BIN/udp-custom"
-printf 'stub-badvpn-udpgw\n' > "$STUB_BIN/hextunnel-badvpn-udpgw"
+printf 'stub-badvpn-udpgw\n' > "$STUB_BIN/nexora-tunnel-badvpn-udpgw"
 cat > "$STUB_BIN/dpkg-query" <<'EOF'
 #!/usr/bin/env bash
 pkg="${@: -1}"
@@ -127,7 +127,7 @@ fi
 
 stage record-dry-run
 (
-  HEXTUNNEL_DRY_RUN=1
+  NEXORA_TUNNEL_DRY_RUN=1
   record_installed_version webmin 2.111
 )
 [[ ! -f "$VERSIONS_DIR/webmin" ]]
@@ -171,7 +171,7 @@ UDPCUSTOM_SHA="$(sha256sum "$STUB_BIN/udp-custom" | awk '{print tolower($1)}')"
 record_installed_version badvpn 1.999.130 "" install
 [[ "$(installed_version badvpn)" == 1.999.130 ]]
 rm -f "$VERSIONS_DIR/badvpn"
-BADVPN_SHA="$(sha256sum "$STUB_BIN/hextunnel-badvpn-udpgw" | awk '{print tolower($1)}')"
+BADVPN_SHA="$(sha256sum "$STUB_BIN/nexora-tunnel-badvpn-udpgw" | awk '{print tolower($1)}')"
 [[ "$(installed_version badvpn)" == "$BADVPN_SHA" ]]
 # slowdns sin binario: cae al registro.
 mv "$STUB_BIN/sldns-server" "$STUB_BIN/sldns-server.bak"
@@ -197,10 +197,10 @@ rm -f "$VERSIONS_DIR/ssh"
 
 stage detection-slipstream
 [[ "$(installed_version slipstream)" == "$SLIPSTREAM_HEAD" ]]
-HEXTUNNEL_SLIPSTREAM_REPO=/nonexistent
+NEXORA_TUNNEL_SLIPSTREAM_REPO=/nonexistent
 rm -f "$VERSIONS_DIR/slipstream"
 [[ -z "$(installed_version slipstream)" ]]
-export HEXTUNNEL_SLIPSTREAM_REPO="$SLIPSTREAM_REPO"
+export NEXORA_TUNNEL_SLIPSTREAM_REPO="$SLIPSTREAM_REPO"
 
 stage detection-framework-registry-fallback
 rm -f "$INSTALL_DIR/VERSION"
@@ -214,7 +214,7 @@ record_installed_version menu 1.0.0 "" install
 [[ "$(installed_version menu)" == 1.0.0 ]]
 rm -f "$VERSIONS_DIR/menu"
 [[ -z "$(installed_version menu)" ]]
-printf '#!/usr/bin/env bash\n# hextunnel-version: 1.0.0\n' > "$MENU_FILE"
+printf '#!/usr/bin/env bash\n# nexora-tunnel-version: 1.0.0\n' > "$MENU_FILE"
 [[ "$(installed_version menu)" == 1.0.0 ]]
 
 stage detection-unknown-component
@@ -290,7 +290,7 @@ record_installed_version webmin 2.111 "" install
 stage check-al-dia-ssh-webmin
 # Registro == manifiesto para ssh y webmin: el check los marca "al día".
 # Sin registro, dpkg 1:9.2p1-2+deb12u4 nunca igualaría FRAMEWORK_VERSION.
-CHECK_MANIFEST="$(mktemp /tmp/hextunnel-versions-check.XXXXXX.json)"
+CHECK_MANIFEST="$(mktemp /tmp/nexora-tunnel-versions-check.XXXXXX.json)"
 jq -n '{
   channel: "stable",
   released_at: "2026-12-01T00:00:00Z",

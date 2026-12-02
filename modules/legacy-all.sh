@@ -80,11 +80,11 @@ legacy_all_allow_port_conflict() {
 }
 
 legacy_all_marker_file() {
-  printf '%s/legacy-all' "${HEXTUNNEL_MODULE_STATE_DIR:-${HEXTUNNEL_STATE:-/var/lib/hextunnel}/modules}"
+  printf '%s/legacy-all' "${NEXORA_TUNNEL_MODULE_STATE_DIR:-${NEXORA_TUNNEL_STATE:-/var/lib/nexora-tunnel}/modules}"
 }
 
 # legacy_all_is_adopted: 0 si el marcador legacy-all lleva adopted_at
-# (la caja fue migrada con `hextunnel update migrate`, Fase 4).
+# (la caja fue migrada con `nexora-tunnel update migrate`, Fase 4).
 legacy_all_is_adopted() {
   local marker
   marker="$(legacy_all_marker_file)"
@@ -92,19 +92,19 @@ legacy_all_is_adopted() {
 }
 
 # legacy_all_adopt: marca legacy-all como adoptado por el actualizador
-# (Fase 4, PLAN.md §5.1 paso 6). La llama `hextunnel update migrate`,
+# (Fase 4, PLAN.md §5.1 paso 6). La llama `nexora-tunnel update migrate`,
 # NUNCA install.sh: instalar legacy-all sigue siendo reejecutar el
 # instalador completo. Idempotente: conserva el primer adopted_at y
 # refresca adopted_by con la versión del actualizador que adopta.
 legacy_all_adopt() {
   local marker adopted_by dir tmp
   marker="$(legacy_all_marker_file)"
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     log_dry "adoptar legacy-all (adopted_at + adopted_by)"
     return 0
   fi
   [[ -f "$marker" ]] || die "legacy-all no está marcado como instalado; no se puede adoptar."
-  adopted_by="${HEXTUNNEL_VERSION:-development}"
+  adopted_by="${NEXORA_TUNNEL_VERSION:-development}"
   dir="$(dirname "$marker")"
   tmp="$(mktemp "$dir/.legacy-all-adopt.XXXXXX")" || return 1
   # grep -v falla (sale 1) si no queda ninguna línea: marcador corrupto;
@@ -123,15 +123,15 @@ legacy_all_adopt() {
 }
 
 legacy_all_install() {
-  local script="$HEXTUNNEL_ROOT/legacy/install-all.sh"
+  local script="$NEXORA_TUNNEL_ROOT/legacy/install-all.sh"
   [[ -x "$script" ]] || die "No se encontró el instalador original."
   log_warn "El modo completo conserva el panel original; usa snapshot del proveedor antes de instalar."
   confirm_action "¿Ejecutar el instalador original completo?" || die "Operación cancelada."
   # Fase 2: el instalador copia el menú desde
-  # $HEXTUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh. En este flujo el
+  # $NEXORA_TUNNEL_PACKAGE_ROOT/legacy/menu/menu.sh. En este flujo el
   # paquete es el framework instalado, así que apunta ahí (los
   # lanzadores privado/beta ya exportan la variable con su paquete).
-  export HEXTUNNEL_PACKAGE_ROOT="$HEXTUNNEL_ROOT"
+  export NEXORA_TUNNEL_PACKAGE_ROOT="$NEXORA_TUNNEL_ROOT"
   run_cmd bash "$script"
 }
 
@@ -150,9 +150,9 @@ legacy_all_service_active() {
 }
 
 legacy_all_validate() {
-  bash -n "$HEXTUNNEL_ROOT/legacy/install-all.sh"
-  bash -n "$HEXTUNNEL_ROOT/legacy/menu/menu.sh"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  bash -n "$NEXORA_TUNNEL_ROOT/legacy/install-all.sh"
+  bash -n "$NEXORA_TUNNEL_ROOT/legacy/menu/menu.sh"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   [[ -x /usr/local/bin/menu ]] || die "El instalador completo no creó el menú."
   legacy_all_service_active ssh sshd || die "SSH no quedó activo."
   legacy_all_service_active xray || die "Xray no quedó activo."

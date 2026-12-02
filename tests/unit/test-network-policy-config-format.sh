@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-TMP="$(mktemp -d /tmp/hextunnel-network-policy-test.XXXXXX)"
+TMP="$(mktemp -d /tmp/nexora-tunnel-network-policy-test.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 backup_path() { :; }
@@ -32,16 +32,16 @@ cat > "$TMP/xray.json" <<'EOF'
 EOF
 
 export MOCK_XRAY_CONFIG_LOG="$TMP/xray-tested-path"
-export HEXTUNNEL_XRAY_CONFIG="$TMP/xray.json"
-export HEXTUNNEL_XRAY_BINARY="$TMP/bin/xray"
-export HEXTUNNEL_HYSTERIA1_CONFIG="$TMP/missing-hysteria1.json"
-export HEXTUNNEL_HYSTERIA2_CONFIG="$TMP/missing-hysteria2.yaml"
-export HEXTUNNEL_ZIVPN_CONFIG="$TMP/missing-zivpn.json"
+export NEXORA_TUNNEL_XRAY_CONFIG="$TMP/xray.json"
+export NEXORA_TUNNEL_XRAY_BINARY="$TMP/bin/xray"
+export NEXORA_TUNNEL_HYSTERIA1_CONFIG="$TMP/missing-hysteria1.json"
+export NEXORA_TUNNEL_HYSTERIA2_CONFIG="$TMP/missing-hysteria2.yaml"
+export NEXORA_TUNNEL_ZIVPN_CONFIG="$TMP/missing-zivpn.json"
 
 # shellcheck disable=SC1091
 source "$ROOT/lib/network-policy.sh"
 
-sample="$(network_json_temp_file hextunnel-format-probe)"
+sample="$(network_json_temp_file nexora-tunnel-format-probe)"
 [[ "$sample" == *.json ]]
 rm -f "$sample"
 
@@ -55,6 +55,6 @@ jq -e '
   (.inbounds[] | select(.tag == "vless-tls-dispatcher") | .listen) == "0.0.0.0" and
   (.inbounds[] | select(.tag == "vless-plain-public") | .listen) == "0.0.0.0" and
   (.inbounds[] | select(.tag == "internal-only") | .listen) == "127.0.0.1"
-' "$HEXTUNNEL_XRAY_CONFIG" >/dev/null
+' "$NEXORA_TUNNEL_XRAY_CONFIG" >/dev/null
 
 printf 'network policy config format validation: ok\n'

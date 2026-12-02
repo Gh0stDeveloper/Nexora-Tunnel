@@ -27,7 +27,7 @@ LEGACY="$ROOT/legacy"
 LIB="$LEGACY/lib/xray-count.awk"
 INSTALLER="$LEGACY/install-all.sh"
 MENU="$LEGACY/menu/menu.sh"
-WORK="$(mktemp -d /tmp/hextunnel-xray-single-def-test.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-xray-single-def-test.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 
 # 1. Una sola definición en las fuentes (ACC-H6: grep -rl + conteo == 1

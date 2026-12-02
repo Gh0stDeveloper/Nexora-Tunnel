@@ -3,10 +3,10 @@
 #
 # Fase 1 del plan del actualizador (PLAN.md §3.2):
 #   - config/versions.env es la única fuente de verdad de los pins.
-#   - /etc/hextunnel/versions/<componente> es el registro en la caja
+#   - /etc/nexora-tunnel/versions/<componente> es el registro en la caja
 #     (un archivo por componente: version=, sha256=, installed_at=,
-#     source=). Vive bajo /etc/hextunnel porque hextunnel-backup SÍ lo
-#     cubre; /var/lib/hextunnel NO.
+#     source=). Vive bajo /etc/nexora-tunnel porque nexora-tunnel-backup SÍ lo
+#     cubre; /var/lib/nexora-tunnel NO.
 #   - installed_version detecta la versión viva por componente (flag de
 #     versión donde existe, SHA-256 del binario donde no).
 #
@@ -45,19 +45,19 @@
 #     sigue mandando y el check lo verá "al día".
 #
 # Overrides para tests (nunca en producción):
-#   HEXTUNNEL_VERSIONS_DIR   directorio del registro (defecto:
-#                            /etc/hextunnel/versions).
-#   HEXTUNNEL_VERSIONS_ENV_FILE  ruta de versions.env.
-#   HEXTUNNEL_SLIPSTREAM_REPO    repo git de SlipStream (defecto:
+#   NEXORA_TUNNEL_VERSIONS_DIR   directorio del registro (defecto:
+#                            /etc/nexora-tunnel/versions).
+#   NEXORA_TUNNEL_VERSIONS_ENV_FILE  ruta de versions.env.
+#   NEXORA_TUNNEL_SLIPSTREAM_REPO    repo git de SlipStream (defecto:
 #                            /opt/slipstream-rust).
-#   HEXTUNNEL_MENU_FILE      ruta de /usr/local/bin/menu.
-[[ -n "${HEXTUNNEL_VERSIONS_LOADED:-}" ]] && return 0
-HEXTUNNEL_VERSIONS_LOADED=1
+#   NEXORA_TUNNEL_MENU_FILE      ruta de /usr/local/bin/menu.
+[[ -n "${NEXORA_TUNNEL_VERSIONS_LOADED:-}" ]] && return 0
+NEXORA_TUNNEL_VERSIONS_LOADED=1
 
-HEXTUNNEL_VERSIONS_SCRIPT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+NEXORA_TUNNEL_VERSIONS_SCRIPT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 # Componentes del actualizador, en el orden de la tabla comparativa.
-HEXTUNNEL_UPDATE_COMPONENTS=(framework installer xray hysteria2 sing-box zivpn slowdns udp-custom badvpn slipstream webmin ssh menu legacy-runtime)
+NEXORA_TUNNEL_UPDATE_COMPONENTS=(framework installer xray hysteria2 sing-box zivpn slowdns udp-custom badvpn slipstream webmin ssh menu legacy-runtime)
 
 versions_warn() {
   if declare -F log_warn >/dev/null 2>&1; then
@@ -76,14 +76,14 @@ versions_dry() {
 }
 
 # Directorio del registro, resuelto en cada llamada para que un
-# HEXTUNNEL_ETC / HEXTUNNEL_VERSIONS_DIR exportado después de cargar este
+# NEXORA_TUNNEL_ETC / NEXORA_TUNNEL_VERSIONS_DIR exportado después de cargar este
 # archivo siga teniendo efecto.
 versions_dir() {
-  printf '%s' "${HEXTUNNEL_VERSIONS_DIR:-${HEXTUNNEL_ETC:-/etc/hextunnel}/versions}"
+  printf '%s' "${NEXORA_TUNNEL_VERSIONS_DIR:-${NEXORA_TUNNEL_ETC:-/etc/nexora-tunnel}/versions}"
 }
 
 versions_env_file() {
-  printf '%s' "${HEXTUNNEL_VERSIONS_ENV_FILE:-${HEXTUNNEL_ROOT:-$HEXTUNNEL_VERSIONS_SCRIPT_ROOT}/config/versions.env}"
+  printf '%s' "${NEXORA_TUNNEL_VERSIONS_ENV_FILE:-${NEXORA_TUNNEL_ROOT:-$NEXORA_TUNNEL_VERSIONS_SCRIPT_ROOT}/config/versions.env}"
 }
 
 versions_registry_file() {
@@ -96,13 +96,13 @@ versions_registry_file() {
 # Devuelve 1 si el archivo no es legible; no muere, para que la detección
 # de versiones instaladas siga funcionando sin el archivo de pins.
 load_versions_env() {
-  [[ -n "${HEXTUNNEL_VERSIONS_ENV_LOADED:-}" ]] && return 0
+  [[ -n "${NEXORA_TUNNEL_VERSIONS_ENV_LOADED:-}" ]] && return 0
   local file
   file="$(versions_env_file)"
   [[ -r "$file" ]] || { versions_warn "No se encontró el archivo de versiones: $file"; return 1; }
   # shellcheck disable=SC1090
   source "$file"
-  HEXTUNNEL_VERSIONS_ENV_LOADED=1
+  NEXORA_TUNNEL_VERSIONS_ENV_LOADED=1
   return 0
 }
 
@@ -172,7 +172,7 @@ record_installed_version() {
   fi
   [[ "$component" =~ ^[a-z0-9][a-z0-9_-]*$ ]] \
     || { versions_warn "Nombre de componente inválido: $component"; return 1; }
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     versions_dry "registrar versión $component=$version"
     return 0
   fi
@@ -218,7 +218,7 @@ versions_installed_binary_sha() {
     zivpn) binary="$(versions_find_binary zivpn /usr/local/bin/zivpn || true)" ;;
     slowdns) binary="$(versions_find_binary sldns-server /usr/local/bin/sldns-server /etc/slowdns/sldns-server || true)" ;;
     udp-custom) binary="$(versions_find_binary udp-custom /usr/local/bin/udp-custom /root/udp/udp-custom || true)" ;;
-    badvpn) binary="$(versions_find_binary hextunnel-badvpn-udpgw /usr/local/libexec/hextunnel-badvpn-udpgw /usr/bin/badvpn-udpgw || true)" ;;
+    badvpn) binary="$(versions_find_binary nexora-tunnel-badvpn-udpgw /usr/local/libexec/nexora-tunnel-badvpn-udpgw /usr/bin/badvpn-udpgw || true)" ;;
     *) return 0 ;;
   esac
   [[ -n "$binary" && -f "$binary" ]] || return 0
@@ -239,7 +239,7 @@ versions_flag_version() {
 }
 
 versions_detect_framework() {
-  local file="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}/VERSION"
+  local file="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}/VERSION"
   [[ -s "$file" ]] || return 0
   tr -d '\r\n' < "$file"
 }
@@ -258,7 +258,7 @@ versions_detect_hysteria2() {
 
 versions_detect_singbox() {
   local binary version
-  binary="$(versions_find_binary sing-box /usr/local/bin/sing-box-hextunnel || true)"
+  binary="$(versions_find_binary sing-box /usr/local/bin/sing-box-nexora-tunnel || true)"
   version="$(versions_flag_version "$binary" "")"
   [[ -n "$version" ]] && { printf '%s' "$version"; return 0; }
   # Respaldo del plan: el paquete deb, si es que se instaló con dpkg.
@@ -285,7 +285,7 @@ versions_detect_zivpn() {
 }
 
 versions_detect_slipstream() {
-  local repo="${HEXTUNNEL_SLIPSTREAM_REPO:-/opt/slipstream-rust}" head
+  local repo="${NEXORA_TUNNEL_SLIPSTREAM_REPO:-/opt/slipstream-rust}" head
   [[ -d "$repo/.git" ]] || return 0
   command -v git >/dev/null 2>&1 || return 0
   head="$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)"
@@ -315,17 +315,17 @@ versions_detect_ssh() {
 }
 
 versions_detect_legacy_runtime_menu() {
-  local file="${HEXTUNNEL_MENU_FILE:-/usr/local/bin/menu}"
+  local file="${NEXORA_TUNNEL_MENU_FILE:-/usr/local/bin/menu}"
   [[ -f "$file" ]] || return 0
   sha256sum "$file" 2>/dev/null | awk '{print tolower($1)}'
 }
 
 versions_detect_menu() {
-  local file="${HEXTUNNEL_MENU_FILE:-/usr/local/bin/menu}" line token
+  local file="${NEXORA_TUNNEL_MENU_FILE:-/usr/local/bin/menu}" line token
   [[ -f "$file" ]] || return 0
   # Marcador que añade la Fase 4 al menú generado (formato fijado aquí para
-  # que el check lo pueda leer):  # hextunnel-version: 1.1.0
-  line="$(grep -E -m1 '^# hextunnel-version: [0-9]+\.[0-9]+\.[0-9]+' "$file" 2>/dev/null || true)"
+  # que el check lo pueda leer):  # nexora-tunnel-version: 1.2.0
+  line="$(grep -E -m1 '^# nexora-tunnel-version: [0-9]+\.[0-9]+\.[0-9]+' "$file" 2>/dev/null || true)"
   [[ -n "$line" ]] || return 0
   token="$(versions_first_version_token "$line" || true)"
   [[ -n "$token" ]] && printf '%s' "$token"
@@ -490,11 +490,11 @@ versions_compare_component() {
   printf '%s\x1f%s\x1f%s\n' "$installed" "$available" "$action"
 }
 
-# versions_check_arch: arquitectura para la comparación (HEXTUNNEL_ARCH,
+# versions_check_arch: arquitectura para la comparación (NEXORA_TUNNEL_ARCH,
 # normalize_architecture o amd64).
 versions_check_arch() {
-  if [[ -n "${HEXTUNNEL_ARCH:-}" ]]; then
-    printf '%s' "$HEXTUNNEL_ARCH"
+  if [[ -n "${NEXORA_TUNNEL_ARCH:-}" ]]; then
+    printf '%s' "$NEXORA_TUNNEL_ARCH"
   elif declare -F normalize_architecture >/dev/null 2>&1; then
     normalize_architecture
   else
@@ -518,7 +518,7 @@ versions_check_compare() {
   command -v jq >/dev/null 2>&1 || { versions_warn "jq es obligatorio para comparar el manifiesto."; return 1; }
   arch="$(versions_check_arch)"
   printf 'component | installed | available | action\n'
-  for component in "${HEXTUNNEL_UPDATE_COMPONENTS[@]}"; do
+  for component in "${NEXORA_TUNNEL_UPDATE_COMPONENTS[@]}"; do
     IFS=$'\x1f' read -r installed available action <<< "$(versions_compare_component "$manifest" "$component" "$arch")"
     [[ "$action" == "actualizar" ]] && outdated=$((outdated + 1))
     printf '%s | %s | %s | %s\n' \
@@ -551,7 +551,7 @@ versions_check_compare_json() {
   arch="$(versions_check_arch)"
   channel="$(jq -r '.channel // empty' "$manifest" 2>/dev/null || true)"
   local -a objs=()
-  for component in "${HEXTUNNEL_UPDATE_COMPONENTS[@]}"; do
+  for component in "${NEXORA_TUNNEL_UPDATE_COMPONENTS[@]}"; do
     IFS=$'\x1f' read -r installed available action <<< "$(versions_compare_component "$manifest" "$component" "$arch")"
     [[ "$action" == "actualizar" ]] && outdated=$((outdated + 1))
     objs+=("$(jq -n --arg c "$component" \

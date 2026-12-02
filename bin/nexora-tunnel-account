@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
+ROOT="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}"
 [[ -f "$ROOT/lib/common.sh" ]] || ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 for file in common logging backup rollback systemd firewall secrets validation modules accounts; do
   # shellcheck disable=SC1090
@@ -10,27 +10,27 @@ done
 source "$ROOT/lib/account-runtime-guards.sh"
 # shellcheck disable=SC1091
 source "$ROOT/lib/account-display.sh"
-HEXTUNNEL_DRY_RUN="${HEXTUNNEL_DRY_RUN:-0}"
-HEXTUNNEL_NON_INTERACTIVE="${HEXTUNNEL_NON_INTERACTIVE:-0}"
+NEXORA_TUNNEL_DRY_RUN="${NEXORA_TUNNEL_DRY_RUN:-0}"
+NEXORA_TUNNEL_NON_INTERACTIVE="${NEXORA_TUNNEL_NON_INTERACTIVE:-0}"
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
 
 usage() {
   cat <<'EOF'
-hextunnel-account create <ssh|vless|vmess|trojan|hysteria|hysteria2|zivpn> <usuario> <YYYY-MM-DD> [max_sessions] [quota_mb] [speed_kbps]
-hextunnel-account renew <protocolo> <usuario> <YYYY-MM-DD>
-hextunnel-account suspend <protocolo> <usuario>
-hextunnel-account resume <protocolo> <usuario>
-hextunnel-account delete <protocolo> <usuario>
-hextunnel-account show <protocolo> <usuario>
-hextunnel-account list
-hextunnel-account monitor
-hextunnel-account limits
-hextunnel-account set-limit <protocolo> <usuario> <max_sesiones>
-hextunnel-account kick hysteria2 <usuario>
-hextunnel-account repair
+nexora-tunnel-account create <ssh|vless|vmess|trojan|hysteria|hysteria2|zivpn> <usuario> <YYYY-MM-DD> [max_sessions] [quota_mb] [speed_kbps]
+nexora-tunnel-account renew <protocolo> <usuario> <YYYY-MM-DD>
+nexora-tunnel-account suspend <protocolo> <usuario>
+nexora-tunnel-account resume <protocolo> <usuario>
+nexora-tunnel-account delete <protocolo> <usuario>
+nexora-tunnel-account show <protocolo> <usuario>
+nexora-tunnel-account list
+nexora-tunnel-account monitor
+nexora-tunnel-account limits
+nexora-tunnel-account set-limit <protocolo> <usuario> <max_sesiones>
+nexora-tunnel-account kick hysteria2 <usuario>
+nexora-tunnel-account repair
 
 monitor muestra las sesiones activas por protocolo (mismo estilo que el
 monitor heredado: USUARIO | EN LÍNEA | MÁXIMO). limits muestra los límites
@@ -45,7 +45,7 @@ a activas; las incompletas y los huérfanos se limpian. No acepta argumentos.
 
 Al crear una cuenta SSH desde una terminal, Nexora Tunnel solicita una contraseña
 visible y su confirmación. Para automatización puede definirse temporalmente:
-  HEXTUNNEL_ACCOUNT_SECRET='contraseña' hextunnel-account create ssh ...
+  NEXORA_TUNNEL_ACCOUNT_SECRET='contraseña' nexora-tunnel-account create ssh ...
 EOF
 }
 

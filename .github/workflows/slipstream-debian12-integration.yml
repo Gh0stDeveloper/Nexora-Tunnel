@@ -72,29 +72,29 @@ jobs:
           curl -fL --retry 3 -o /tmp/sldns-server "$url"
           sha="$(sha256sum /tmp/sldns-server | awk '{print tolower($1)}')"
           cat > /tmp/slipstream-debian.env <<EOF
-          HEXTUNNEL_ALLOW_ROOT_PASSWORD=0
-          HEXTUNNEL_ADMIN_IP=127.0.0.1/32
-          HEXTUNNEL_SLOWDNS_NS=ns-debian-ci.example.test
-          HEXTUNNEL_SLOWDNS_LISTEN_ADDRESS=127.0.0.1
-          HEXTUNNEL_SLOWDNS_LISTEN_PORT=5353
-          HEXTUNNEL_SLOWDNS_BINARY_URL=$url
-          HEXTUNNEL_SLOWDNS_SHA256=$sha
-          HEXTUNNEL_SLIPSTREAM_DOMAIN=slip-debian-ci.example.test
-          HEXTUNNEL_SLIPSTREAM_DNS_ADDRESS=127.0.0.1
-          HEXTUNNEL_SLIPSTREAM_DNS_PORT=5354
-          HEXTUNNEL_SLIPSTREAM_COMMIT=bc772dd07d9a136dbd7553b0da575526de207847
-          HEXTUNNEL_RUST_ROOT=/opt/hextunnel-rust
-          HEXTUNNEL_RUST_TOOLCHAIN=1.97.0
+          NEXORA_TUNNEL_ALLOW_ROOT_PASSWORD=0
+          NEXORA_TUNNEL_ADMIN_IP=127.0.0.1/32
+          NEXORA_TUNNEL_SLOWDNS_NS=ns-debian-ci.example.test
+          NEXORA_TUNNEL_SLOWDNS_LISTEN_ADDRESS=127.0.0.1
+          NEXORA_TUNNEL_SLOWDNS_LISTEN_PORT=5353
+          NEXORA_TUNNEL_SLOWDNS_BINARY_URL=$url
+          NEXORA_TUNNEL_SLOWDNS_SHA256=$sha
+          NEXORA_TUNNEL_SLIPSTREAM_DOMAIN=slip-debian-ci.example.test
+          NEXORA_TUNNEL_SLIPSTREAM_DNS_ADDRESS=127.0.0.1
+          NEXORA_TUNNEL_SLIPSTREAM_DNS_PORT=5354
+          NEXORA_TUNNEL_SLIPSTREAM_COMMIT=bc772dd07d9a136dbd7553b0da575526de207847
+          NEXORA_TUNNEL_RUST_ROOT=/opt/nexora-tunnel-rust
+          NEXORA_TUNNEL_RUST_TOOLCHAIN=1.97.0
           EOF
           cat > /tmp/slipstream-debian-secrets.env <<'EOF'
-          HEXTUNNEL_TELEGRAM_CHAT_ID=""
-          HEXTUNNEL_TELEGRAM_BOT_TOKEN=""
+          NEXORA_TUNNEL_TELEGRAM_CHAT_ID=""
+          NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN=""
           EOF
-          docker exec slipstream-debian12 install -d -m 700 /etc/hextunnel
-          docker cp /tmp/slipstream-debian.env slipstream-debian12:/etc/hextunnel/hextunnel.env
-          docker cp /tmp/slipstream-debian-secrets.env slipstream-debian12:/etc/hextunnel/secrets.env
-          docker exec slipstream-debian12 chown root:root /etc/hextunnel/hextunnel.env /etc/hextunnel/secrets.env
-          docker exec slipstream-debian12 chmod 600 /etc/hextunnel/hextunnel.env /etc/hextunnel/secrets.env
+          docker exec slipstream-debian12 install -d -m 700 /etc/nexora-tunnel
+          docker cp /tmp/slipstream-debian.env slipstream-debian12:/etc/nexora-tunnel/nexora-tunnel.env
+          docker cp /tmp/slipstream-debian-secrets.env slipstream-debian12:/etc/nexora-tunnel/secrets.env
+          docker exec slipstream-debian12 chown root:root /etc/nexora-tunnel/nexora-tunnel.env /etc/nexora-tunnel/secrets.env
+          docker exec slipstream-debian12 chmod 600 /etc/nexora-tunnel/nexora-tunnel.env /etc/nexora-tunnel/secrets.env
 
       - name: Install and validate SlipStream
         shell: bash
@@ -116,16 +116,16 @@ jobs:
           docker exec slipstream-debian12 ss -lunp | grep -q '127.0.0.1:5300'
           docker exec slipstream-debian12 ss -lunp | grep -q '127.0.0.1:5301'
           docker exec slipstream-debian12 ss -lunp | grep -q '127.0.0.1:5354'
-          docker exec slipstream-debian12 hextunnel doctor --report /tmp/slipstream-debian-doctor.txt
+          docker exec slipstream-debian12 nexora-tunnel doctor --report /tmp/slipstream-debian-doctor.txt
 
       - name: Uninstall and verify restoration
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker exec slipstream-debian12 hextunnel uninstall slipstream
+          docker exec slipstream-debian12 nexora-tunnel uninstall slipstream
           docker exec slipstream-debian12 systemctl is-active --quiet server-sldns
           docker exec slipstream-debian12 ss -lunp | grep -q '127.0.0.1:5353'
-          docker exec slipstream-debian12 hextunnel uninstall slowdns ssh
+          docker exec slipstream-debian12 nexora-tunnel uninstall slowdns ssh
           docker exec slipstream-debian12 ss -lntp | grep -q ':22 '
 
       - name: Collect diagnostics

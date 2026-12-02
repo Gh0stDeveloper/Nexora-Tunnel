@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-export HEXTUNNEL_ROOT="$ROOT"
-export HEXTUNNEL_DRY_RUN=1
-export HEXTUNNEL_STATE="$(mktemp -d /tmp/hextunnel-contract-state.XXXXXX)"
-trap 'rm -rf "$HEXTUNNEL_STATE"' EXIT
+export NEXORA_TUNNEL_ROOT="$ROOT"
+export NEXORA_TUNNEL_DRY_RUN=1
+export NEXORA_TUNNEL_STATE="$(mktemp -d /tmp/nexora-tunnel-contract-state.XXXXXX)"
+trap 'rm -rf "$NEXORA_TUNNEL_STATE"' EXIT
 for file in common logging backup rollback systemd firewall secrets validation modules; do
   # shellcheck disable=SC1090
   source "$ROOT/lib/$file.sh"
 done
 load_module_registry
 required=(ports dependencies install uninstall validate doctor)
-for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do
+for module in "${NEXORA_TUNNEL_AVAILABLE_MODULES[@]}"; do
   for action in "${required[@]}"; do
     function="$(module_function "$module" "$action")"
     declare -F "$function" >/dev/null || {
@@ -54,8 +54,8 @@ done
 ! xray_allow_port_conflict tcp 4443 'users:(("xray",pid=13,fd=14))'
 ! xray_allow_port_conflict udp 443 'users:(("xray",pid=14,fd=15))'
 
-HEXTUNNEL_ARCH=arm64
-export HEXTUNNEL_ARCH
+NEXORA_TUNNEL_ARCH=arm64
+export NEXORA_TUNNEL_ARCH
 for module in ssh xray hysteria hysteria2 zivpn webmin; do
   module_supports_architecture "$module" arm64 || {
     printf 'expected ARM64 support for %s\n' "$module" >&2
@@ -69,18 +69,18 @@ for module in udp-custom slowdns slipstream legacy-all; do
   fi
 done
 
-HEXTUNNEL_SINGBOX_SHA256=amd64-checksum
-HEXTUNNEL_ZIVPN_SHA256=amd64-checksum
-HEXTUNNEL_ZIVPN_BINARY_URL=amd64-url
-HEXTUNNEL_ZIVPN_ARM64_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-HEXTUNNEL_ZIVPN_ARM64_BINARY_URL=arm64-url
+NEXORA_TUNNEL_SINGBOX_SHA256=amd64-checksum
+NEXORA_TUNNEL_ZIVPN_SHA256=amd64-checksum
+NEXORA_TUNNEL_ZIVPN_BINARY_URL=amd64-url
+NEXORA_TUNNEL_ZIVPN_ARM64_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+NEXORA_TUNNEL_ZIVPN_ARM64_BINARY_URL=arm64-url
 prepare_module_architecture_environment hysteria
 prepare_module_architecture_environment zivpn
-[[ -z "${HEXTUNNEL_SINGBOX_SHA256+x}" ]]
-[[ "$HEXTUNNEL_ZIVPN_SHA256" == "$HEXTUNNEL_ZIVPN_ARM64_SHA256" ]]
-[[ "$HEXTUNNEL_ZIVPN_BINARY_URL" == "$HEXTUNNEL_ZIVPN_ARM64_BINARY_URL" ]]
+[[ -z "${NEXORA_TUNNEL_SINGBOX_SHA256+x}" ]]
+[[ "$NEXORA_TUNNEL_ZIVPN_SHA256" == "$NEXORA_TUNNEL_ZIVPN_ARM64_SHA256" ]]
+[[ "$NEXORA_TUNNEL_ZIVPN_BINARY_URL" == "$NEXORA_TUNNEL_ZIVPN_ARM64_BINARY_URL" ]]
 
-mapfile -t arm64_defaults < <(hextunnel_arm64_default_modules)
+mapfile -t arm64_defaults < <(nexora_tunnel_arm64_default_modules)
 [[ "${arm64_defaults[*]}" == "ssh xray hysteria hysteria2 zivpn webmin" ]]
 
 printf 'module contracts: ok\n'

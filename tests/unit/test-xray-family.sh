@@ -32,7 +32,7 @@ ok()   { CHECKS=$((CHECKS + 1)); printf 'ok %s\n' "$1"; }
 fail() { CHECKS=$((CHECKS + 1)); FAILURES=$((FAILURES + 1)); printf 'FAIL %s\n' "$1" >&2; }
 stage() { printf 'TEST: %s\n' "$1"; }
 
-TMPDIR_TEST="$(mktemp -d /tmp/hextunnel-xray-family.XXXXXX)"
+TMPDIR_TEST="$(mktemp -d /tmp/nexora-tunnel-xray-family.XXXXXX)"
 FAKE_XRAY_DIR="$TMPDIR_TEST/fakexray"
 mkdir -p "$FAKE_XRAY_DIR" "$TMPDIR_TEST/xray"
 cleanup() { rm -rf "$TMPDIR_TEST"; }
@@ -284,8 +284,8 @@ valid_username() { [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_.-]{2,31}$ ]]; }
 valid_days() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 > 0 )); }
 confirm_secret() { return 0; }
 prompt_conn_limit() { PROMPT_CONN_LIMIT=1; return 0; }
-hextunnel_lock_acquire() { return 0; }
-hextunnel_lock_release() { return 0; }
+nexora_tunnel_lock_acquire() { return 0; }
+nexora_tunnel_lock_release() { return 0; }
 backup_snapshot_quiet() { printf '%s' "$TMPDIR_TEST/fake-backup.tar.gz"; return 0; }
 LIMIT_SET_CALLS="$TMPDIR_TEST/limit.calls"; : > "$LIMIT_SET_CALLS"
 xray_limit_set() { printf '%s %s\n' "$1" "$2" >> "$LIMIT_SET_CALLS"; return 0; }

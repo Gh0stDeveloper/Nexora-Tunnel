@@ -253,11 +253,11 @@ phase1_guards() {
   case "$_out" in *"NO INSTALADO"*) ok "list/show: TUIC ausente imprime NO INSTALADO (no falla)" ;; *) fail "list/show: TUIC ausente imprime NO INSTALADO (no falla)" ;; esac
   setup_all_installed
   # _proto_install_sing_box: sin helper -> 1.
-  unset HEXTUNNEL_PACKAGE_ROOT
+  unset NEXORA_TUNNEL_PACKAGE_ROOT
   ! _proto_install_sing_box && ok "sing-box: sin helper -> falla cerrado" || fail "sing-box: sin helper -> falla cerrado"
   # _proto_install_sing_box: helper falso que "instala" sing-box.
   mkdir -p "$T/fake-helper/bin"
-  cat > "$T/fake-helper/bin/hextunnel-install-locked-component" <<'EOF_STUB'
+  cat > "$T/fake-helper/bin/nexora-tunnel-install-locked-component" <<'EOF_STUB'
 #!/bin/bash
 echo "locked-component $*" >> "$INSTALL_PROTO_SYSLOG"
 [[ "$1" == "sing-box" ]] || exit 1
@@ -265,25 +265,25 @@ printf '#!/bin/bash\nexit 0\n' > "$INSTALL_PROTO_T/bin/sing-box"
 chmod +x "$INSTALL_PROTO_T/bin/sing-box"
 exit 0
 EOF_STUB
-  chmod +x "$T/fake-helper/bin/hextunnel-install-locked-component"
+  chmod +x "$T/fake-helper/bin/nexora-tunnel-install-locked-component"
   export INSTALL_PROTO_T="$T" INSTALL_PROTO_SYSLOG="$SYSLOG"
-  export HEXTUNNEL_PACKAGE_ROOT="$T/fake-helper"
+  export NEXORA_TUNNEL_PACKAGE_ROOT="$T/fake-helper"
   mv "$T/bin/sing-box" "$T/bin/sing-box.bak"; hash -r
   _proto_install_sing_box && ok "sing-box: helper falso lo instala" || fail "sing-box: helper falso lo instala"
   grep -Fq 'locked-component sing-box' "$SYSLOG" && ok "sing-box: helper llamado con 'sing-box'" || fail "sing-box: helper llamado con 'sing-box'"
   command -v sing-box >/dev/null 2>&1 && ok "sing-box: queda en PATH tras el helper" || fail "sing-box: queda en PATH tras el helper"
-  unset HEXTUNNEL_PACKAGE_ROOT
+  unset NEXORA_TUNNEL_PACKAGE_ROOT
   mv "$T/bin/sing-box.bak" "$T/bin/sing-box" 2>/dev/null || true; hash -r
 }
 
 phase1_tunnel() {
   local _out="" _rc=0
   # (a) Sin SSH_CONNECTION -> sigue sin preguntar.
-  unset SSH_CONNECTION HEXTUNNEL_UPDATE_PUBLIC_IP
+  unset SSH_CONNECTION NEXORA_TUNNEL_UPDATE_PUBLIC_IP
   _out="$(printf 'n\n' | _proto_tunnel_check "VLESS + Reality" 2>&1)"; _rc=$?
   [[ "$_rc" == 0 ]] && ok "túnel: sin SSH_CONNECTION -> sigue" || fail "túnel: sin SSH_CONNECTION -> sigue"
   # (b) Sesión por el túnel, responde no -> aborta.
-  export SSH_CONNECTION="203.0.113.7 40000 22" HEXTUNNEL_UPDATE_PUBLIC_IP="203.0.113.7"
+  export SSH_CONNECTION="203.0.113.7 40000 22" NEXORA_TUNNEL_UPDATE_PUBLIC_IP="203.0.113.7"
   _out="$(printf 'n\n' | _proto_tunnel_check "VLESS + Reality" 2>&1)"; _rc=$?
   [[ "$_rc" == 1 ]] && ok "túnel: por el túnel + 'n' -> aborta" || fail "túnel: por el túnel + 'n' -> aborta"
   case "$_out" in *"Tu sesión pasa por el túnel Xray (IP remota 203.0.113.7); al reiniciar Xray se cortará."*) ok "túnel: aviso canónico con IP remota" ;; *) fail "túnel: aviso canónico con IP remota" ;; esac
@@ -292,17 +292,17 @@ phase1_tunnel() {
   _out="$(printf 's\n' | _proto_tunnel_check "VLESS + Reality" 2>&1)"; _rc=$?
   [[ "$_rc" == 0 ]] && ok "túnel: por el túnel + 's' -> sigue" || fail "túnel: por el túnel + 's' -> sigue"
   # (d) IP pública indeterminable -> avisa y pide confirmación.
-  unset HEXTUNNEL_UPDATE_PUBLIC_IP
+  unset NEXORA_TUNNEL_UPDATE_PUBLIC_IP
   export CURL_FAIL=1
   _out="$(printf 'n\n' | _proto_tunnel_check "Shadowsocks" 2>&1)"; _rc=$?
   [[ "$_rc" == 1 ]] && ok "túnel: IP indeterminable + 'n' -> aborta" || fail "túnel: IP indeterminable + 'n' -> aborta"
   case "$_out" in *"No se pudo determinar la IP pública; no se puede comprobar si la sesión pasa por el túnel."*) ok "túnel: aviso de IP indeterminable" ;; *) fail "túnel: aviso de IP indeterminable" ;; esac
   unset CURL_FAIL
   # (e) Sesión directa (remota != pública) -> sigue sin preguntar.
-  export HEXTUNNEL_UPDATE_PUBLIC_IP="198.51.100.9"
+  export NEXORA_TUNNEL_UPDATE_PUBLIC_IP="198.51.100.9"
   _out="$(printf 'n\n' | _proto_tunnel_check "VLESS + Reality" 2>&1)"; _rc=$?
   [[ "$_rc" == 0 ]] && ok "túnel: sesión directa -> sigue sin preguntar" || fail "túnel: sesión directa -> sigue sin preguntar"
-  unset SSH_CONNECTION HEXTUNNEL_UPDATE_PUBLIC_IP
+  unset SSH_CONNECTION NEXORA_TUNNEL_UPDATE_PUBLIC_IP
 }
 
 phase1_menu() {
@@ -476,14 +476,14 @@ EOF_STUB
 setup_sim_root() {
   local _f="$T/fake"
   mkdir -p "$_f/etc/xray" "$_f/usr-local/bin" "$_f/usr-local/libexec" "$_f/usr-local/sbin" \
-    "$_f/var-lib" "$_f/var-www" "$_f/opt/hextunnel/bin" "$_f/usr-share/easy-rsa" "$_f/run" \
+    "$_f/var-lib" "$_f/var-www" "$_f/opt/nexora-tunnel/bin" "$_f/usr-share/easy-rsa" "$_f/run" \
     "$_f/etc/cron.d" "$_f/etc/systemd/system" "$_f/etc/sysctl.d" "$_f/etc/alternatives"
   # /usr/bin/awk es un enlace a /etc/alternatives/awk: con /etc enlazado
   # a la raíz falsa, awk quedaría colgando dentro del namespace.
   ln -sf /usr/bin/mawk "$_f/etc/alternatives/awk"
   printf 'test.example.com\n' > "$_f/etc/domain.txt"
-  mkdir -p "$_f/etc/deekayvpn"
-  printf 'test.example.com\n' > "$_f/etc/deekayvpn/domain.txt"
+  mkdir -p "$_f/etc/nexora-tunnel/deekayvpn"
+  printf 'test.example.com\n' > "$_f/etc/nexora-tunnel/deekayvpn/domain.txt"
   printf 'FAKE-CERT\n' > "$_f/etc/xray/xray.crt"
   printf 'FAKE-KEY\n' > "$_f/etc/xray/xray.key"
   cat > "$_f/etc/xray/config.json" <<'EOF_XRAY'
@@ -506,7 +506,7 @@ if [[ "$1" == "run" ]]; then exit 0; fi
 exit 0
 EOF_BIN
   chmod +x "$_f/usr-local/bin/xray"
-  cat > "$_f/opt/hextunnel/bin/hextunnel-install-locked-component" <<'EOF_BIN'
+  cat > "$_f/opt/nexora-tunnel/bin/nexora-tunnel-install-locked-component" <<'EOF_BIN'
 #!/bin/bash
 echo "locked-component $*" >> "$INSTALL_PROTO_SYSLOG"
 [[ "$1" == "sing-box" ]] || exit 1
@@ -518,7 +518,7 @@ EOF_SB
 chmod +x "$INSTALL_PROTO_T/bin/sing-box"
 exit 0
 EOF_BIN
-  chmod +x "$_f/opt/hextunnel/bin/hextunnel-install-locked-component"
+  chmod +x "$_f/opt/nexora-tunnel/bin/nexora-tunnel-install-locked-component"
   cat > "$_f/usr-share/easy-rsa/easyrsa" <<'EOF_BIN'
 #!/bin/bash
 case "$1" in
@@ -548,8 +548,8 @@ sim_main() {
   unset SLIPSTREAM_BIN SLIPSTREAM_DOMAIN_FILE SSHD_CONFIG PROTO_UNIT_DIR CURL_FAIL CURL_IP
   setup_sim_stubs
   setup_sim_root
-  export HEXTUNNEL_PACKAGE_ROOT="/opt/hextunnel"
-  unset SSH_CONNECTION HEXTUNNEL_UPDATE_PUBLIC_IP
+  export NEXORA_TUNNEL_PACKAGE_ROOT="/opt/nexora-tunnel"
+  unset SSH_CONNECTION NEXORA_TUNNEL_UPDATE_PUBLIC_IP
   mount --bind "$T/fake/etc" /etc || { echo "no se pudo enlazar /etc" >&2; exit 1; }
   mount --bind "$T/fake/usr-local" /usr/local || { echo "no se pudo enlazar /usr/local" >&2; exit 1; }
   mount --bind "$T/fake/var-lib" /var/lib || { echo "no se pudo enlazar /var/lib" >&2; exit 1; }
@@ -659,12 +659,12 @@ sim_main() {
   _after="$(grep '^REALITY_PRIVATE_KEY=' /etc/xray/reality.env)"
   [[ "$_before" == "$_after" ]] && ok "sim Reality: reinstalar conserva las claves" || fail "sim Reality: reinstalar conserva las claves"
   # Túnel: responde no -> aborta sin cambios.
-  export SSH_CONNECTION="203.0.113.7 40000 22" HEXTUNNEL_UPDATE_PUBLIC_IP="203.0.113.7"
+  export SSH_CONNECTION="203.0.113.7 40000 22" NEXORA_TUNNEL_UPDATE_PUBLIC_IP="203.0.113.7"
   _out="$(printf 'n\n' | install_xray_reality 2>&1)"; _rc=$?
   [[ "$_rc" == 1 ]] && [[ "$(jq -r '[.inbounds[] | select(.tag == "vless-reality")] | length' /etc/xray/config.json)" == 1 ]] && ok "sim Reality: por el túnel + 'n' aborta sin cambios" || fail "sim Reality: por el túnel + 'n' aborta sin cambios"
   _out="$(printf 's\n\n' | install_xray_reality 2>&1)"; _rc=$?
   [[ "$_rc" == 0 ]] && ok "sim Reality: por el túnel + 's' instala" || fail "sim Reality: por el túnel + 's' instala"
-  unset SSH_CONNECTION HEXTUNNEL_UPDATE_PUBLIC_IP
+  unset SSH_CONNECTION NEXORA_TUNNEL_UPDATE_PUBLIC_IP
 
   # --- 11. Shadowsocks ---
   _out="$(install_xray_shadowsocks 2>&1)"; _rc=$?

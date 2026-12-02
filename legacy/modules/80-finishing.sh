@@ -1,7 +1,7 @@
 # LET'S ENCRYPT RENEWAL HOOK (solo si se usó Let's Encrypt)
 if [ "$USE_LETSENCRYPT" = true ]; then
     mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-    cat <<'EOF_RENEW' > /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
+    cat <<'EOF_RENEW' > /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh
 #!/bin/bash
 set -e
 for domain in $RENEWED_DOMAINS; do
@@ -14,8 +14,8 @@ for domain in $RENEWED_DOMAINS; do
     break
 done
 EOF_RENEW
-    chmod +x /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
-    echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh" > /etc/cron.d/certbot-renew
+    chmod +x /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh
+    echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh" > /etc/cron.d/certbot-renew
 fi
 
 # INF-L9: enmascarar los secretos del log de instalación antes de terminar.
@@ -34,8 +34,8 @@ if [[ -n "${OBFS:-}" ]]; then
 fi
 echo "       ¡Instalación Completa! El sistema necesita reiniciarse para aplicar todos los cambios! "
 history -c; rm /root/full.sh 2>/dev/null || true
-if [[ "$HEXTUNNEL_NO_REBOOT" == "1" ]]; then
-  echo "Reinicio automático omitido (--no-reboot / HEXTUNNEL_NO_REBOOT=1)."
+if [[ "$NEXORA_TUNNEL_NO_REBOOT" == "1" ]]; then
+  echo "Reinicio automático omitido (--no-reboot / NEXORA_TUNNEL_NO_REBOOT=1)."
 else
   echo "           ¡El servidor se reiniciará en 10 segundos! "
   sleep 10

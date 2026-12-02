@@ -54,7 +54,7 @@ legacy, registry_path = sys.argv[1], sys.argv[2]
 # (§(e) del plan): el awk del menú no tiene regla dnsdist y el rango
 # slipstream lo traga antes que ninguna regla pudiera verlo.
 COUNTED_INSTALLER = {
-    "license": re.compile(r"^[ \t]*validar_key_hextunnel[ \t]*$"),
+    "license": re.compile(r"^[ \t]*validar_key_nexora_tunnel[ \t]*$"),
     "upgrade": re.compile(r"^apt-get update -y && apt-get upgrade -y --with-new-pkgs$"),
     "resolved_stop": re.compile(r"^systemctl stop systemd-resolved 2>/dev/null$"),
     "resolved_disable": re.compile(r"^systemctl disable systemd-resolved 2>/dev/null$"),

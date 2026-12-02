@@ -105,7 +105,7 @@ for pat in "${FORBIDDEN[@]}"; do
   [[ "$hit" == 0 ]] && ok "sin patrón prohibido: $pat" || fail "patrón prohibido presente: $pat"
 done
 # Disparadores de anclas contadas del saneador: no deben duplicarse.
-for pat in 'validar_key_hextunnel' 'sing-box_1.12.22_linux_amd64.deb' 'UDP-Custom/main/bin/udp-custom-linux-amd64' 'udp-zivpn_1.4.9/udp-zivpn-linux-amd64' 'SLDNS/main/slowdns/sldns-server'; do
+for pat in 'validar_key_nexora_tunnel' 'sing-box_1.12.22_linux_amd64.deb' 'UDP-Custom/main/bin/udp-custom-linux-amd64' 'udp-zivpn_1.4.9/udp-zivpn-linux-amd64' 'SLDNS/main/slowdns/sldns-server'; do
   hit=0
   for m in 6b-mtproto.sh 6c-naiveproxy.sh 6d-snell.sh 6e-brook.sh; do
     grep -Fq "$pat" "$MODULES_DIR/$m" 2>/dev/null && hit=1

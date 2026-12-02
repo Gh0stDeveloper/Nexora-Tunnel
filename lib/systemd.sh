@@ -9,7 +9,7 @@ safe_restart_service() {
   record_service_state "$service"
 
   if [[ -n "$validator" ]]; then
-    if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+    if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
       log_dry "validar configuración de $service: $validator"
     else
       log_info "Validando configuración antes de reiniciar $service"
@@ -20,7 +20,7 @@ safe_restart_service() {
   run_cmd systemctl enable "$service"
   run_cmd systemctl restart "$service" || return 1
 
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] && ! systemctl is-active --quiet "$service"; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]] && ! systemctl is-active --quiet "$service"; then
     log_error "$service no quedó activo."
     return 1
   fi

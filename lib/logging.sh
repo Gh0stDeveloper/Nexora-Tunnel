@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
 init_logging() {
-  ensure_dir 750 "$HEXTUNNEL_LOG_DIR"
-  HEXTUNNEL_LOG_FILE="${HEXTUNNEL_LOG_FILE:-$HEXTUNNEL_LOG_DIR/hextunnel-$(date +%Y%m%d).log}"
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
-    touch "$HEXTUNNEL_LOG_FILE"
-    chmod 640 "$HEXTUNNEL_LOG_FILE"
+  ensure_dir 750 "$NEXORA_TUNNEL_LOG_DIR"
+  NEXORA_TUNNEL_LOG_FILE="${NEXORA_TUNNEL_LOG_FILE:-$NEXORA_TUNNEL_LOG_DIR/nexora-tunnel-$(date +%Y%m%d).log}"
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]]; then
+    touch "$NEXORA_TUNNEL_LOG_FILE"
+    chmod 640 "$NEXORA_TUNNEL_LOG_FILE"
   fi
 }
 
@@ -82,11 +82,11 @@ ui_show_error_file() {
 # checksums SHA-256 (64 hex) NO se enmascaran: son verificaciones de
 # artefactos, no secretos. Un MD5 (32 hex) sí quedaría enmascarado; es el
 # coste aceptado de no poder distinguirlo de un token por su forma.
-HEXTUNNEL_LOG_SECRET_VARS="HEXTUNNEL_TELEGRAM_BOT_TOKEN HEXTUNNEL_HYSTERIA_PASSWORD HEXTUNNEL_HYSTERIA_OBFS HEXTUNNEL_HYSTERIA2_PASSWORD HEXTUNNEL_HYSTERIA2_OBFS HEXTUNNEL_HYSTERIA2_TRAFFIC_SECRET HEXTUNNEL_ZIVPN_PASSWORD HEXTUNNEL_ZIVPN_OBFS HEXTUNNEL_ACCOUNT_SECRET"
+NEXORA_TUNNEL_LOG_SECRET_VARS="NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN NEXORA_TUNNEL_HYSTERIA_PASSWORD NEXORA_TUNNEL_HYSTERIA_OBFS NEXORA_TUNNEL_HYSTERIA2_PASSWORD NEXORA_TUNNEL_HYSTERIA2_OBFS NEXORA_TUNNEL_HYSTERIA2_TRAFFIC_SECRET NEXORA_TUNNEL_ZIVPN_PASSWORD NEXORA_TUNNEL_ZIVPN_OBFS NEXORA_TUNNEL_ACCOUNT_SECRET"
 
 log_mask_secrets() {
   local text="$1" name value
-  for name in $HEXTUNNEL_LOG_SECRET_VARS; do
+  for name in $NEXORA_TUNNEL_LOG_SECRET_VARS; do
     value="${!name:-}"
     [[ -n "$value" && ${#value} -ge 8 ]] || continue
     # La parte citada del patrón se trata literalmente, así que un valor con
@@ -106,10 +106,10 @@ _log() {
   message="$(log_mask_secrets "$*")"
   line="$(date '+%Y-%m-%d %H:%M:%S') [$level] $message"
 
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 || -z "${HEXTUNNEL_LOG_FILE:-}" ]] \
-    || printf '%s\n' "$line" >> "$HEXTUNNEL_LOG_FILE"
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 || -z "${NEXORA_TUNNEL_LOG_FILE:-}" ]] \
+    || printf '%s\n' "$line" >> "$NEXORA_TUNNEL_LOG_FILE"
 
-  if [[ "${HEXTUNNEL_VERBOSE:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_VERBOSE:-0}" == 1 ]]; then
     printf '%s\n' "$line" >&2
     return 0
   fi
@@ -129,7 +129,7 @@ log_info() { _log INFO "$@"; }
 log_warn() { _log WARN "$@"; }
 log_error() { _log ERROR "$@"; }
 log_success() { _log OK "$@"; }
-log_debug() { [[ "${HEXTUNNEL_DEBUG:-0}" == 1 ]] && _log DEBUG "$@" || true; }
+log_debug() { [[ "${NEXORA_TUNNEL_DEBUG:-0}" == 1 ]] && _log DEBUG "$@" || true; }
 log_dry() { _log DRY-RUN "$@"; }
 
 die() {
@@ -137,18 +137,18 @@ die() {
   log_error "$message"
   if declare -F transaction_status >/dev/null 2>&1 \
     && declare -F transaction_fail >/dev/null 2>&1 \
-    && [[ -n "${HEXTUNNEL_TRANSACTION_DIR:-}" \
-      && "${HEXTUNNEL_DRY_RUN:-0}" != 1 \
-      && "${HEXTUNNEL_TRANSACTION_FAILING:-0}" != 1 ]]; then
-    status="$(transaction_status "$HEXTUNNEL_TRANSACTION_DIR")"
+    && [[ -n "${NEXORA_TUNNEL_TRANSACTION_DIR:-}" \
+      && "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 \
+      && "${NEXORA_TUNNEL_TRANSACTION_FAILING:-0}" != 1 ]]; then
+    status="$(transaction_status "$NEXORA_TUNNEL_TRANSACTION_DIR")"
     if [[ "$status" == RUNNING ]]; then
       transaction_fail 1 "$line" "fatal: $message"
     fi
   fi
-  if [[ -n "${HEXTUNNEL_LAST_ERROR_FILE:-}" ]]; then
-    ui_show_error_file "$HEXTUNNEL_LAST_ERROR_FILE"
+  if [[ -n "${NEXORA_TUNNEL_LAST_ERROR_FILE:-}" ]]; then
+    ui_show_error_file "$NEXORA_TUNNEL_LAST_ERROR_FILE"
   fi
-  [[ -z "${HEXTUNNEL_LOG_FILE:-}" ]] \
-    || printf '%s[log]%s %s\n' "$UI_DIM" "$UI_RESET" "$HEXTUNNEL_LOG_FILE" >&2
+  [[ -z "${NEXORA_TUNNEL_LOG_FILE:-}" ]] \
+    || printf '%s[log]%s %s\n' "$UI_DIM" "$UI_RESET" "$NEXORA_TUNNEL_LOG_FILE" >&2
   exit 1
 }

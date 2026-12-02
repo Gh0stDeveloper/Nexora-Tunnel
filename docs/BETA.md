@@ -16,7 +16,7 @@ El perfil ARM64 instala SSH/TLS, Xray, Hysteria v1, Hysteria 2, ZiVPN, Webmin, m
 
 - `rc.4`: activación permanente y actualizaciones mediante `activation.token`.
 - `rc.5`: ZiVPN con URL y SHA-256 fijados para AMD64 y ARM64.
-- `rc.6`: servicios confinados leen `/etc/hextunnel` sin intentar modificarlo.
+- `rc.6`: servicios confinados leen `/etc/nexora-tunnel` sin intentar modificarlo.
 - `rc.7`: APT/DPKG espera de manera acotada cuando sus locks reales están ocupados.
 - `rc.8`: progreso por fases y latido visible durante esperas del gestor de paquetes.
 - `rc.9`: descargas anticipadas paralelas verificadas, caché persistente e IPv4-only por defecto.
@@ -24,7 +24,7 @@ El perfil ARM64 instala SSH/TLS, Xray, Hysteria v1, Hysteria 2, ZiVPN, Webmin, m
 - `rc.11`: el rollback apaga servicios creados durante una transacción antes de retirar sus unidades; el siguiente preflight limpia residuos de la última transacción revertida.
 - `rc.12`: Xray, Hysteria v1 y ZiVPN conservan una extensión JSON explícita durante la validación temporal de la política IPv4-only.
 - `rc.13`: el menú ARM64 adopta la navegación de `hex-auto-optimizado.sh`, con submenús de cuentas, conexiones, servicios, respaldos, utilidades y configuración avanzada.
-- `rc.13`: `hextunnel-account show` entrega credenciales y enlaces para SSH, VLESS, VMESS, Trojan, Hysteria, Hysteria 2 y ZiVPN.
+- `rc.13`: `nexora-tunnel-account show` entrega credenciales y enlaces para SSH, VLESS, VMESS, Trojan, Hysteria, Hysteria 2 y ZiVPN.
 - `rc.13`: crear o eliminar cuentas Xray valida siempre un temporal con sufijo `.json`.
 - `rc.14`: la actualización privada recupera automáticamente el permiso ejecutable del actualizador empaquetado y el publicador comercial verifica los modos dentro del TAR.GZ.
 - `rc.15`: las credenciales usan la IPv4 pública firmada o detectada y rechazan direcciones privadas de VPC como `10.0.0.0/8`.
@@ -34,7 +34,7 @@ El perfil ARM64 instala SSH/TLS, Xray, Hysteria v1, Hysteria 2, ZiVPN, Webmin, m
 - `rc.16`: el preflight AMD64 acepta que OpenSSH ya ocupe TCP 22 o 299 mediante `sshd` o `systemd`, sin desactivar ni mover el acceso administrativo.
 - `rc.16`: los propietarios ajenos a OpenSSH continúan siendo conflictos estrictos y muestran la línea completa del listener.
 - `rc.16`: la instalación comercial utiliza una interfaz por fases con colores y estados `[•]`, `[✓]`, `[!]` y `[✗]`.
-- `rc.16`: la salida extensa se conserva en `/var/log/hextunnel_install.log`; cualquier fallo imprime el diagnóstico completo en la terminal.
+- `rc.16`: la salida extensa se conserva en `/var/log/nexora-tunnel_install.log`; cualquier fallo imprime el diagnóstico completo en la terminal.
 - `rc.17`: el preflight acepta UDP 53 ocupado por `systemd-resolved` únicamente cuando todos sus listeners permanecen en `127.0.0.53/54`.
 - `rc.17`: la validación analiza todas las líneas devueltas por `ss`, evitando ocultar un listener público ajeno detrás de uno local permitido.
 - `rc.17`: SlowDNS y dnsdist escuchan en la IPv4 asignada a la interfaz del VPS, no en `0.0.0.0:53`, y pueden coexistir con el resolvedor local.
@@ -62,7 +62,7 @@ El instalador nunca elimina archivos lock ni termina procesos de APT/DPKG para f
 ## Instalación comercial
 
 ```bash
-sudo bash -c 'command -v curl >/dev/null 2>&1 || { apt-get update -y && apt-get install -y curl ca-certificates; }; curl -fsSL https://ghostdeveloper.duckdns.org/install.sh -o /tmp/hextunnel-install.sh && chmod 700 /tmp/hextunnel-install.sh && exec /tmp/hextunnel-install.sh install'
+sudo bash -c 'command -v curl >/dev/null 2>&1 || { apt-get update -y && apt-get install -y curl ca-certificates; }; curl -fsSL https://ghostdeveloper.duckdns.org/install.sh -o /tmp/nexora-tunnel-install.sh && chmod 700 /tmp/nexora-tunnel-install.sh && exec /tmp/nexora-tunnel-install.sh install'
 ```
 
 Durante una instalación real AMD64 deben aparecer mensajes similares a:
@@ -83,7 +83,7 @@ Durante una instalación real AMD64 deben aparecer mensajes similares a:
 [✓] Servicios y configuraciones instalados
 ```
 
-Si una fase falla, debe aparecer `[✗]`, seguido de `Detalles completos del error:` y la salida íntegra de la fase o de `/var/log/hextunnel_install.log`.
+Si una fase falla, debe aparecer `[✗]`, seguido de `Detalles completos del error:` y la salida íntegra de la fase o de `/var/log/nexora-tunnel_install.log`.
 
 ## Convivencia DNS en Ubuntu
 
@@ -124,9 +124,9 @@ Una instalación anterior interrumpida puede dejar esta fuente con una clave ant
 `rc.20` y posteriores la respaldan antes de retirarla y vuelven a comprobar APT. El helper mantenido admite:
 
 ```bash
-sudo /opt/hextunnel/bin/hextunnel-cloudflare-warp cleanup
-sudo /opt/hextunnel/bin/hextunnel-cloudflare-warp repair
-sudo /opt/hextunnel/bin/hextunnel-cloudflare-warp install
+sudo /opt/nexora-tunnel/bin/nexora-tunnel-cloudflare-warp cleanup
+sudo /opt/nexora-tunnel/bin/nexora-tunnel-cloudflare-warp repair
+sudo /opt/nexora-tunnel/bin/nexora-tunnel-cloudflare-warp install
 ```
 
 La instalación no debe utilizar `apt-key`, `trusted=yes` ni continuar después de un fallo de firma. La fuente válida debe contener exactamente:
@@ -188,7 +188,7 @@ IPv6 deshabilitado; los listeners administrados quedaron fijados a IPv4.
 Antes de reemplazar `/etc/xray/config.json`, Xray debe aceptar una ruta temporal que termine en `.json`. No debe aparecer:
 
 ```text
-Failed to get format of /tmp/hextunnel-xray-ipv4.*
+Failed to get format of /tmp/nexora-tunnel-xray-ipv4.*
 ```
 
 Si la sesión SSH activa usa IPv6, la política se omite para no cortar el acceso.
@@ -210,14 +210,14 @@ Después de actualizar, `sudo menu` debe mostrar como mínimo:
 10 Configuración avanzada
 ```
 
-Cada protocolo debe incluir crear, renovar, eliminar, listar, mostrar credenciales/enlaces, suspender y reactivar. La opción de cuentas no debe imprimir solamente la ayuda de `hextunnel-account`.
+Cada protocolo debe incluir crear, renovar, eliminar, listar, mostrar credenciales/enlaces, suspender y reactivar. La opción de cuentas no debe imprimir solamente la ayuda de `nexora-tunnel-account`.
 
 Prueba mínima Xray:
 
 ```bash
-sudo hextunnel-account create vless prueba-menu "$(date -d '+1 day' +%Y-%m-%d)"
-sudo hextunnel-account show vless prueba-menu
-sudo hextunnel-account delete vless prueba-menu
+sudo nexora-tunnel-account create vless prueba-menu "$(date -d '+1 day' +%Y-%m-%d)"
+sudo nexora-tunnel-account show vless prueba-menu
+sudo nexora-tunnel-account delete vless prueba-menu
 ```
 
 La creación y eliminación deben validar Xray con una ruta temporal terminada en `.json`.
@@ -254,44 +254,44 @@ En proveedores con firewall externo, como Oracle Cloud, también se deben permit
 Una instalación fallida puede reanudarse desde la misma VPS sin emitir otra key:
 
 ```bash
-sudo test -s /etc/hextunnel/activation.token
-sudo curl -fsSL https://ghostdeveloper.duckdns.org/install.sh -o /tmp/hextunnel-install.sh
-sudo chmod 700 /tmp/hextunnel-install.sh
-sudo /tmp/hextunnel-install.sh install
+sudo test -s /etc/nexora-tunnel/activation.token
+sudo curl -fsSL https://ghostdeveloper.duckdns.org/install.sh -o /tmp/nexora-tunnel-install.sh
+sudo chmod 700 /tmp/nexora-tunnel-install.sh
+sudo /tmp/nexora-tunnel-install.sh install
 ```
 
 Antes de validar los puertos, el instalador revisa la última transacción `ROLLED_BACK` y detiene únicamente servicios que estaban inactivos antes de esa transacción. No debe detener SSH ni otro servicio que ya estuviera activo.
 
-Los artefactos verificados permanecen en `/var/cache/hextunnel/artifacts` durante siete días por defecto. Un archivo corrupto o con SHA-256 diferente se rechaza y vuelve a descargarse.
+Los artefactos verificados permanecen en `/var/cache/nexora-tunnel/artifacts` durante siete días por defecto. Un archivo corrupto o con SHA-256 diferente se rechaza y vuelve a descargarse.
 
-En `rc.21` no se deben crear manualmente archivos vacíos como `/etc/deekayvpn/slowdns_ns.txt`; el finalizador trata ese estado como opcional mientras SlipStream no esté pendiente.
+En `rc.21` no se deben crear manualmente archivos vacíos como `/etc/nexora-tunnel/deekayvpn/slowdns_ns.txt`; el finalizador trata ese estado como opcional mientras SlipStream no esté pendiente.
 
-> **Corregido (INF-M15):** el instalador persiste el nameserver de SlowDNS en `/etc/deekayvpn/slowdns_ns.txt` (modo 600) durante la instalación, y `bin/hextunnel-finalize-install` lo lee de la unidad systemd de SlowDNS (`ExecStart`) cuando ese archivo falta. Una instalación beta con SlipStream ya no falla en el finalizador por este motivo.
+> **Corregido (INF-M15):** el instalador persiste el nameserver de SlowDNS en `/etc/nexora-tunnel/deekayvpn/slowdns_ns.txt` (modo 600) durante la instalación, y `bin/nexora-tunnel-finalize-install` lo lee de la unidad systemd de SlowDNS (`ExecStart`) cuando ese archivo falta. Una instalación beta con SlipStream ya no falla en el finalizador por este motivo.
 
 ## Actualización comercial
 
 Cuando `1.0.0-rc.21` sea la release activa:
 
 ```bash
-sudo hextunnel-upgrade
-sudo hextunnel version
-sudo hextunnel-license status
-sudo hextunnel doctor
+sudo nexora-tunnel-upgrade
+sudo nexora-tunnel version
+sudo nexora-tunnel-license status
+sudo nexora-tunnel doctor
 sudo menu
 ```
 
-> **Actualización por manifiesto firmado (MEN-H7):** `hextunnel-upgrade` descarga el manifiesto de `HEXTUNNEL_STABLE_MANIFEST_URL` (por defecto, el `manifest.json` del último release no preliminar en GitHub) y su firma `.sig`, verifica la firma con `/etc/hextunnel/update-public.pem` ANTES de descargar o ejecutar nada, y solo entonces descarga el instalador y comprueba su SHA-256. Sin URL, sin clave pública o con firma/manifiesto inválidos, la actualización se niega sin ejecutar nada. La clave pública se instala desde `config/update-public.pem` del paquete; la privada solo vive como secreto de GitHub `HEXTUNNEL_UPDATE_SIGNING_KEY` y nunca entra en el repositorio. `install.sh upgrade` reinstala los módulos ya instalados conservando cuentas y configuración, y verifica al final que la versión instalada coincide con la del manifiesto firmado. Rotación de clave: sustituir a mano `/etc/hextunnel/update-public.pem` (modo 600) por la nueva clave pública; el instalador nunca sustituye una clave ya instalada.
+> **Actualización por manifiesto firmado (MEN-H7):** `nexora-tunnel-upgrade` descarga el manifiesto de `NEXORA_TUNNEL_STABLE_MANIFEST_URL` (por defecto, el `manifest.json` del último release no preliminar en GitHub) y su firma `.sig`, verifica la firma con `/etc/nexora-tunnel/update-public.pem` ANTES de descargar o ejecutar nada, y solo entonces descarga el instalador y comprueba su SHA-256. Sin URL, sin clave pública o con firma/manifiesto inválidos, la actualización se niega sin ejecutar nada. La clave pública se instala desde `config/update-public.pem` del paquete; la privada solo vive como secreto de GitHub `NEXORA_TUNNEL_UPDATE_SIGNING_KEY` y nunca entra en el repositorio. `install.sh upgrade` reinstala los módulos ya instalados conservando cuentas y configuración, y verifica al final que la versión instalada coincide con la del manifiesto firmado. Rotación de clave: sustituir a mano `/etc/nexora-tunnel/update-public.pem` (modo 600) por la nueva clave pública; el instalador nunca sustituye una clave ya instalada.
 
 Durante la publicación, `ghostctl` debe comprobar que estos archivos son ejecutables tanto en staging como dentro del TAR.GZ:
 
 ```text
 install.sh
-bin/hextunnel-private-install
-bin/hextunnel-private-upgrade
-bin/hextunnel-license
-bin/hextunnel-install-license-runtime
-bin/hextunnel-package-manager
-bin/hextunnel-cloudflare-warp
+bin/nexora-tunnel-private-install
+bin/nexora-tunnel-private-upgrade
+bin/nexora-tunnel-license
+bin/nexora-tunnel-install-license-runtime
+bin/nexora-tunnel-package-manager
+bin/nexora-tunnel-cloudflare-warp
 ```
 
 La actualización debe conservar cuentas, listeners, NAT, firewall, configuraciones, activación, reseller y menú. No debe aparecer:
@@ -312,12 +312,12 @@ sudo systemctl is-active warp-svc
 sudo resolvectl status
 sudo apt-get update
 sudo sysctl net.ipv6.conf.all.disable_ipv6 net.ipv6.conf.default.disable_ipv6
-sudo hextunnel version
-sudo hextunnel status
-sudo hextunnel doctor
-sudo hextunnel-license status
-sudo hextunnel-license reseller
-sudo systemctl status hextunnel-license-renew.timer --no-pager
+sudo nexora-tunnel version
+sudo nexora-tunnel status
+sudo nexora-tunnel doctor
+sudo nexora-tunnel-license status
+sudo nexora-tunnel-license reseller
+sudo systemctl status nexora-tunnel-license-renew.timer --no-pager
 sudo menu
 ```
 
@@ -332,10 +332,10 @@ Comprobar:
 - APT sin repositorios rotos ni errores `NO_PUBKEY`.
 - `/tmp` conserva propietario `root:root` y modo `1777`.
 - No quedan locks huérfanos ni procesos de APT/DPKG terminados por el instalador.
-- Listeners públicos en IPv4 cuando `HEXTUNNEL_DISABLE_IPV6=1`.
+- Listeners públicos en IPv4 cuando `NEXORA_TUNNEL_DISABLE_IPV6=1`.
 - Stunnel, SSLH, Fail2ban y HAProxy activos cuando correspondan.
 - Cuentas con creación, suspensión, renovación, expiración y eliminación.
-- Credenciales y enlaces disponibles mediante el menú y `hextunnel-account show`.
+- Credenciales y enlaces disponibles mediante el menú y `nexora-tunnel-account show`.
 - Las credenciales muestran la IPv4 pública y nunca una IP privada de VPC.
 - Renovación del lease y actualización sin perder configuración.
 
@@ -349,9 +349,9 @@ Después:
 
 ```bash
 sudo systemctl --failed
-sudo hextunnel status
-sudo hextunnel doctor
-sudo hextunnel-license status
+sudo nexora-tunnel status
+sudo nexora-tunnel doctor
+sudo nexora-tunnel-license status
 sudo menu
 ```
 
@@ -362,10 +362,10 @@ No se acepta una VPS si pierde SSH, DNS del sistema, protocolos, NAT, firewall, 
 Se conservan con permisos restrictivos:
 
 ```text
-/etc/hextunnel/activation.token
-/etc/hextunnel/license-state.env
-/etc/hextunnel/license-public.pem
-/var/lib/hextunnel/warp/state.env
+/etc/nexora-tunnel/activation.token
+/etc/nexora-tunnel/license-state.env
+/etc/nexora-tunnel/license-public.pem
+/var/lib/nexora-tunnel/warp/state.env
 ```
 
 La key original no debe conservarse en el cliente.

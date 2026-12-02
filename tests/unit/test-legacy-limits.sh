@@ -12,7 +12,7 @@ umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 INSTALLER="$ROOT/legacy/install-all.sh"
 MENU="$ROOT/legacy/menu/menu.sh"
-WORK="$(mktemp -d /tmp/hextunnel-legacy-limits-test.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-legacy-limits-test.XXXXXX)"
 export WORK
 trap 'rm -rf "${WORK:-}"' EXIT
 FAILURES=0
@@ -66,9 +66,9 @@ def load(rel):
     return files[rel]
 funcs = {
     # helpers de enmascarado (módulo 10-logmask.sh)
-    "hextunnel_mask_stream": "modules/10-logmask.sh",
-    "_hextunnel_mask_literal": "modules/10-logmask.sh",
-    "_hextunnel_mask_chain": "modules/10-logmask.sh",
+    "nexora_tunnel_mask_stream": "modules/10-logmask.sh",
+    "_nexora_tunnel_mask_literal": "modules/10-logmask.sh",
+    "_nexora_tunnel_mask_chain": "modules/10-logmask.sh",
     "mask_install_log": "modules/10-logmask.sh",
     # menú (límites, atómicas, cuentas Xray, validadores)
     "proto_limit_get": "menu/menu.sh",
@@ -86,8 +86,8 @@ funcs = {
     "zivpn_limit_get": "menu/menu.sh",
     "zivpn_limit_set": "menu/menu.sh",
     "zivpn_limit_del": "menu/menu.sh",
-    "hextunnel_lock_acquire": "menu/menu.sh",
-    "hextunnel_lock_release": "menu/menu.sh",
+    "nexora_tunnel_lock_acquire": "menu/menu.sh",
+    "nexora_tunnel_lock_release": "menu/menu.sh",
     "atomic_replace_file": "menu/menu.sh",
     "atomic_install_json": "menu/menu.sh",
     "atomic_install_db": "menu/menu.sh",
@@ -139,7 +139,7 @@ prog.append("'")
 buf.append("\n".join(prog))
 # Variables de rutas de los TSV y del bloqueo de límites (viven en el menú).
 for ln in load("menu/menu.sh"):
-    if re.match(r"^(XRAY_LIMIT_TSV|HYST_LIMIT_TSV|HYST2_LIMIT_TSV|ZIVPN_LIMIT_TSV|HEXTUNNEL_LIMITS_LOCK)=", ln):
+    if re.match(r"^(XRAY_LIMIT_TSV|HYST_LIMIT_TSV|HYST2_LIMIT_TSV|ZIVPN_LIMIT_TSV|NEXORA_TUNNEL_LIMITS_LOCK)=", ln):
         buf.append(ln)
 text = "\n".join(buf) + "\n"
 # Redirigir rutas del sistema al árbol temporal (la más larga primero).
@@ -147,9 +147,9 @@ repl = [
     ("/etc/systemd/system/ws-proxy@.service", "$WORK/etc/systemd/system/ws-proxy@.service"),
     ("/etc/hysteria1", "$WORK/etc/hysteria1"),
     ("/etc/hysteria2", "$WORK/etc/hysteria2"),
-    ("/etc/hextunnel", "$WORK/etc/hextunnel"),
+    ("/etc/nexora-tunnel", "$WORK/etc/nexora-tunnel"),
     ("/etc/hysteria", "$WORK/etc/hysteria"),
-    ("/etc/deekayvpn", "$WORK/etc/deekayvpn"),
+    ("/etc/nexora-tunnel/deekayvpn", "$WORK/etc/nexora-tunnel/deekayvpn"),
     ("/etc/slowdns", "$WORK/etc/slowdns"),
     ("/etc/stunnel", "$WORK/etc/stunnel"),
     ("/etc/squid", "$WORK/etc/squid"),
@@ -169,10 +169,10 @@ check "extracción de funciones" test -s "$WORK/lib.sh"
 bash -n "$WORK/lib.sh" && ok "bash -n de la librería extraída" || fail "bash -n de la librería extraída"
 
 # ---------- Árbol temporal y stubs ----------
-mkdir -p "$WORK/etc/xray" "$WORK/etc/hextunnel" "$WORK/run/lock" \
+mkdir -p "$WORK/etc/xray" "$WORK/etc/nexora-tunnel" "$WORK/run/lock" \
          "$WORK/var/log/xray" "$WORK/backups" "$WORK/bin"
 export PATH="$WORK/bin:$PATH"
-export HEXTUNNEL_BACKUP_DIR="$WORK/backups"
+export NEXORA_TUNNEL_BACKUP_DIR="$WORK/backups"
 export LOG_FILE="$WORK/install.log"
 CYAN=""; RED=""; GREEN=""; YELLOW=""; BLUE=""; NC=""; BOLD=""
 DOMAIN="example.test"; INSECURE_PARAM=""
@@ -283,7 +283,7 @@ check "add_xray VLESS deja usuario en config" grep -q '"email": "alice"' "$CFG"
 check "add_xray VLESS deja fila en vless.txt" grep -q '^alice [0-9a-f-]* 20' "$WORK/etc/xray/vless.txt"
 expect_eq "add_xray VLESS límite por defecto 1" "1" "$(xray_limit_get alice)"
 check "add_xray VLESS deja .backup" test -f "$CFG.backup"
-check "add_xray VLESS deja respaldo previo" ls "$WORK/backups"/hextunnel_backup_*.tar.gz >/dev/null 2>&1
+check "add_xray VLESS deja respaldo previo" ls "$WORK/backups"/nexora-tunnel_backup_*.tar.gz >/dev/null 2>&1
 
 # ---------- 5. del_xray ----------
 printf 'bob secret-1 2030-01-01\n' > "$WORK/etc/xray/vless.txt"
@@ -415,7 +415,7 @@ BK=$(backup_snapshot_quiet)
 check "backup_snapshot_quiet crea el tarball" test -f "$BK"
 check "backup_snapshot_quiet verifica el tarball" tar -tzf "$BK" >/dev/null 2>&1
 check "el respaldo incluye la config Xray" tar -tzf "$BK" 2>/dev/null | grep -q 'etc/xray/config.json$'
-check "el respaldo respeta HEXTUNNEL_BACKUP_DIR" test "${BK#$WORK/backups/}" != "$BK"
+check "el respaldo respeta NEXORA_TUNNEL_BACKUP_DIR" test "${BK#$WORK/backups/}" != "$BK"
 check "restore_snapshot documenta tar -xzf" grep -q 'tar -xzf' "$MENU"
 
 # ---------- Resumen ----------

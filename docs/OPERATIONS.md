@@ -29,29 +29,29 @@ Este documento cubre únicamente el instalador, los módulos VPN, el menú y las
 ## Comandos operativos
 
 ```bash
-sudo hextunnel version
-sudo hextunnel preflight
-sudo hextunnel status
-sudo hextunnel doctor
-sudo hextunnel account --help
-sudo hextunnel update check
-sudo hextunnel-backup create
+sudo nexora-tunnel version
+sudo nexora-tunnel preflight
+sudo nexora-tunnel status
+sudo nexora-tunnel doctor
+sudo nexora-tunnel account --help
+sudo nexora-tunnel update check
+sudo nexora-tunnel-backup create
 ```
 
 ## Rutina diaria
 
 ```bash
 sudo systemctl --failed
-sudo systemctl status hextunnel-health.timer --no-pager
-sudo hextunnel status
+sudo systemctl status nexora-tunnel-health.timer --no-pager
+sudo nexora-tunnel status
 ```
 
 ## Rutina semanal
 
 ```bash
-sudo hextunnel doctor
-sudo hextunnel-backup create
-sudo find /var/backups/hextunnel -type f -mtime +30 -delete
+sudo nexora-tunnel doctor
+sudo nexora-tunnel-backup create
+sudo find /var/backups/nexora-tunnel -type f -mtime +30 -delete
 ```
 
 Los respaldos deben copiarse fuera del VPS. Un respaldo almacenado únicamente en el mismo servidor no protege ante pérdida del VPS.
@@ -64,17 +64,17 @@ Flujo recomendado: **check → backup → apply → doctor**.
 
 ```bash
 # 1. Ver qué hay disponible (solo lectura, no toca nada).
-sudo hextunnel update check
+sudo nexora-tunnel update check
 
 # 2. Respaldo manual antes de aplicar.
-sudo hextunnel-backup create
+sudo nexora-tunnel-backup create
 
 # 3. Aplicar (se desacopla por defecto; sigue en segundo plano).
-sudo hextunnel update apply
+sudo nexora-tunnel update apply
 
 # 4. Seguir la corrida y verificar al final.
-sudo hextunnel update status
-sudo hextunnel doctor
+sudo nexora-tunnel update status
+sudo nexora-tunnel doctor
 ```
 
 `apply` crea SIEMPRE su propio respaldo antes de comparar nada; si ese
@@ -91,31 +91,31 @@ del paso 2 es la copia extra del operador.
 - Xray se reinicia al final de la corrida y solo si su binario o su
   unidad cambiaron. Si la sesión SSH viene por el túnel, `apply` avisa
   antes del reinicio pero no se detiene.
-- Para aplicar solo algunos componentes: `sudo hextunnel update apply --only xray,zivpn`.
-- Para verlo en primer plano: `sudo hextunnel update apply --foreground`.
-- Para simular sin tocar nada: `sudo hextunnel update apply --dry-run`.
-- Rollback de un componente: `sudo hextunnel update rollback --component xray` (las transacciones confirmadas exigen `--force`).
+- Para aplicar solo algunos componentes: `sudo nexora-tunnel update apply --only xray,zivpn`.
+- Para verlo en primer plano: `sudo nexora-tunnel update apply --foreground`.
+- Para simular sin tocar nada: `sudo nexora-tunnel update apply --dry-run`.
+- Rollback de un componente: `sudo nexora-tunnel update rollback --component xray` (las transacciones confirmadas exigen `--force`).
 
 El detalle completo está en `docs/UPDATER.md`.
 
 ### Migración de una caja legacy (sin reinstalar)
 
 Una caja instalada con el instalador legacy completo (`legacy-all`)
-muestra casi todo como `not-installed` en `hextunnel status`. Para
+muestra casi todo como `not-installed` en `nexora-tunnel status`. Para
 adoptarla en el modelo moderno sin reinstalar nada:
 
 ```bash
 # 1. Simular primero (no escribe nada).
-sudo hextunnel update migrate --dry-run
+sudo nexora-tunnel update migrate --dry-run
 
 # 2. Migrar: respaldo previo, inventario, backfill SSH, registros
 #    adoptados, verificación con doctor + status + check (sin reiniciar
-#    nada) e informe en /var/lib/hextunnel/migrations/<fecha>-<id>/.
-sudo hextunnel update migrate
+#    nada) e informe en /var/lib/nexora-tunnel/migrations/<fecha>-<id>/.
+sudo nexora-tunnel update migrate
 
 # 3. Probar las conexiones reales desde los clientes y revisar el informe.
-sudo hextunnel doctor
-sudo hextunnel update check
+sudo nexora-tunnel doctor
+sudo nexora-tunnel update check
 ```
 
 Si la migración aborta, lista lo que no se detectó y no escribe nada:
@@ -134,15 +134,15 @@ Tras volver a conectar:
 ```bash
 sudo systemctl --failed
 sudo ss -lntup
-sudo hextunnel status
-sudo hextunnel doctor
+sudo nexora-tunnel status
+sudo nexora-tunnel doctor
 ```
 
 ## Incidentes
 
 1. No cerrar la consola del proveedor.
-2. Guardar la salida de `sudo hextunnel doctor`.
-3. Revisar `/var/log/hextunnel`.
+2. Guardar la salida de `sudo nexora-tunnel doctor`.
+3. Revisar `/var/log/nexora-tunnel`.
 4. Revisar `journalctl -u <servicio> --since -30min`.
 5. Usar rollback solo con el ID correcto de la transacción.
 6. Restaurar el snapshot si se perdió acceso o el sistema quedó inconsistente.
@@ -157,5 +157,5 @@ El VPS queda aceptado cuando completa:
 - reinicio completo;
 - persistencia de servicios, firewall y NAT;
 - `systemctl --failed` sin fallos relacionados;
-- `hextunnel doctor` sin fallos;
+- `nexora-tunnel doctor` sin fallos;
 - respaldo verificado.

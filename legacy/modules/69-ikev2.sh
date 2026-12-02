@@ -31,7 +31,7 @@ chmod 600 "$IKEV2_USER_DB"
 
 # CA propia + certificado de servidor (SAN = dominio del VPS).
 # Las claves privadas quedan en modo 600.
-DOMAIN_CERT="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+DOMAIN_CERT="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
 if [[ ! -s /etc/ipsec.d/cacerts/ca-cert.pem ]]; then
   (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/ca-key.pem) || { echo "ERROR: no se pudo generar la clave de la CA IKEv2." >&2; exit 1; }
   chmod 600 /etc/ipsec.d/private/ca-key.pem

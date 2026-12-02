@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/unit/test-update-check.sh — `hextunnel update check` comparativo.
+# tests/unit/test-update-check.sh — `nexora-tunnel update check` comparativo.
 #
 # El check descarga y verifica el manifiesto firmado (firma RSA + esquema,
 # ruta existente de lib/update.sh) y compara con lo instalado. Debe:
@@ -11,9 +11,9 @@
 # para el test; los binarios son falsos en PATH.
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-export HEXTUNNEL_ROOT="$ROOT"
+export NEXORA_TUNNEL_ROOT="$ROOT"
 
-TMPDIR_TEST="$(mktemp -d /tmp/hextunnel-update-check.XXXXXX)"
+TMPDIR_TEST="$(mktemp -d /tmp/nexora-tunnel-update-check.XXXXXX)"
 STUB_BIN="$TMPDIR_TEST/stubbin"
 VERSIONS_DIR="$TMPDIR_TEST/versions"
 ETC_DIR="$TMPDIR_TEST/etc"
@@ -33,17 +33,17 @@ trap cleanup EXIT
 stage() { printf 'TEST: %s\n' "$1"; }
 
 export PATH="$STUB_BIN:$PATH"
-export HEXTUNNEL_INSTALL_DIR="$ROOT"
-export HEXTUNNEL_ETC="$ETC_DIR"
-export HEXTUNNEL_STATE="$STATE_DIR"
-export HEXTUNNEL_LOG_DIR="$LOG_DIR"
-export HEXTUNNEL_VERSIONS_DIR="$VERSIONS_DIR"
-export HEXTUNNEL_SLIPSTREAM_REPO="$SLIPSTREAM_REPO"
-export HEXTUNNEL_DRY_RUN=0
-export HEXTUNNEL_UPDATE_CHANNEL=stable
-export HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
-export HEXTUNNEL_UPDATE_PUBLIC_KEY="$FIXTURE_DIR/pub.pem"
-export HEXTUNNEL_ARCH=amd64
+export NEXORA_TUNNEL_INSTALL_DIR="$ROOT"
+export NEXORA_TUNNEL_ETC="$ETC_DIR"
+export NEXORA_TUNNEL_STATE="$STATE_DIR"
+export NEXORA_TUNNEL_LOG_DIR="$LOG_DIR"
+export NEXORA_TUNNEL_VERSIONS_DIR="$VERSIONS_DIR"
+export NEXORA_TUNNEL_SLIPSTREAM_REPO="$SLIPSTREAM_REPO"
+export NEXORA_TUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_UPDATE_CHANNEL=stable
+export NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
+export NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="$FIXTURE_DIR/pub.pem"
+export NEXORA_TUNNEL_ARCH=amd64
 export FORBIDDEN_DIR
 
 # Binarios falsos en las versiones fijadas por config/versions.env.
@@ -65,7 +65,7 @@ printf 'udp-zivpn 1.4.9\n'
 EOF
 printf 'stub-sldns-server\n' > "$STUB_BIN/sldns-server"
 printf 'stub-udp-custom\n' > "$STUB_BIN/udp-custom"
-printf 'stub-badvpn-udpgw\n' > "$STUB_BIN/hextunnel-badvpn-udpgw"
+printf 'stub-badvpn-udpgw\n' > "$STUB_BIN/nexora-tunnel-badvpn-udpgw"
 cat > "$STUB_BIN/dpkg-query" <<'EOF'
 #!/usr/bin/env bash
 pkg="${@: -1}"
@@ -117,8 +117,8 @@ sign_manifest() {
 
 # write_manifest <xray_version> <slowdns_artifact_sha> [componente-a-omitir]
 # framework/installer siguen la VERSION del repo (la detección lee
-# $ROOT/VERSION vía HEXTUNNEL_INSTALL_DIR): con el manifiesto fijo en
-# 1.0.0, el bump a 1.1.0 los marcaba "actualizar" y check-all-current
+# $ROOT/VERSION vía NEXORA_TUNNEL_INSTALL_DIR): con el manifiesto fijo en
+# 1.0.0, el bump a 1.2.0 los marcaba "actualizar" y check-all-current
 # fallaba aunque todo estuviera al día.
 REPO_VERSION="$(tr -d '\r\n' < "$ROOT/VERSION")"
 write_manifest() {
@@ -177,7 +177,7 @@ for port in 18099 18100 18101 18102; do
   SERVER_PID=""
 done
 [[ -n "${PORT:-}" ]] || { printf 'no se pudo iniciar el servidor HTTP local\n' >&2; exit 1; }
-export HEXTUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$PORT/manifest.json"
+export NEXORA_TUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$PORT/manifest.json"
 
 snapshot_dir() {
   (cd "$1" && find . -type f -exec sha256sum {} + 2>/dev/null | sort) > "$2" 2>/dev/null || : > "$2"
@@ -203,7 +203,7 @@ run_check() {
   snapshot_dir "$STATE_DIR" "$TMPDIR_TEST/before-state.txt"
   snapshot_dir "$VERSIONS_DIR" "$TMPDIR_TEST/before-versions.txt"
   CHECK_STATUS=0
-  CHECK_OUT="$(bash "$ROOT/bin/hextunnel-update" check 2>"$TMPDIR_TEST/check-stderr.txt")" \
+  CHECK_OUT="$(bash "$ROOT/bin/nexora-tunnel-update" check 2>"$TMPDIR_TEST/check-stderr.txt")" \
     || CHECK_STATUS=$?
 }
 
@@ -261,7 +261,7 @@ stage check-json
 # versión del repo; zivpn sin manifiesto queda con version null.
 write_manifest v26.3.28 "$SLOWDNS_SHA" zivpn
 CHECK_STATUS=0
-CHECK_JSON="$(bash "$ROOT/bin/hextunnel-update" check --json 2>"$TMPDIR_TEST/check-json-stderr.txt")" \
+CHECK_JSON="$(bash "$ROOT/bin/nexora-tunnel-update" check --json 2>"$TMPDIR_TEST/check-json-stderr.txt")" \
   || CHECK_STATUS=$?
 [[ "$CHECK_STATUS" == 0 ]] || { printf 'check --json salió %s\n' "$CHECK_STATUS" >&2; cat "$TMPDIR_TEST/check-json-stderr.txt" >&2; exit 1; }
 [[ "$(jq -r '.channel' <<< "$CHECK_JSON")" == stable ]]
@@ -283,7 +283,7 @@ write_manifest v26.3.27 "$SLOWDNS_SHA"
 # basura no la invalida; truncarla sí.
 head -c 100 "$FIXTURE_DIR/manifest.json.sig" > "$FIXTURE_DIR/manifest.sig.tmp"
 mv "$FIXTURE_DIR/manifest.sig.tmp" "$FIXTURE_DIR/manifest.json.sig"
-if bash "$ROOT/bin/hextunnel-update" check >"$TMPDIR_TEST/bad-sig-out.txt" 2>&1; then
+if bash "$ROOT/bin/nexora-tunnel-update" check >"$TMPDIR_TEST/bad-sig-out.txt" 2>&1; then
   printf 'check con firma inválida fue aceptado\n' >&2
   exit 1
 fi

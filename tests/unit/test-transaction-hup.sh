@@ -8,7 +8,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-TMP="$(mktemp -d /tmp/hextunnel-transaction-hup-test.XXXXXX)"
+TMP="$(mktemp -d /tmp/nexora-tunnel-transaction-hup-test.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 stage() { printf 'TEST: %s\n' "$1"; }
@@ -58,11 +58,11 @@ log_success() { :; }
 log_dry() { :; }
 ensure_dir() { mkdir -p "$2"; }
 firewall_restore() { :; }
-export HEXTUNNEL_STATE="$WORK/state"
-export HEXTUNNEL_OPERATION_LOCK_FILE="$WORK/operation.lock"
-export HEXTUNNEL_OPERATION_LOCK_HELD=0
-export HEXTUNNEL_DRY_RUN=0
-export HEXTUNNEL_FORCE=0
+export NEXORA_TUNNEL_STATE="$WORK/state"
+export NEXORA_TUNNEL_OPERATION_LOCK_FILE="$WORK/operation.lock"
+export NEXORA_TUNNEL_OPERATION_LOCK_HELD=0
+export NEXORA_TUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_FORCE=0
 # shellcheck disable=SC1091
 source "$ROOT/lib/rollback.sh"
 # shellcheck disable=SC1091

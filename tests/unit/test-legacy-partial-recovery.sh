@@ -3,8 +3,8 @@ set -Eeuo pipefail
 umask 077
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-HELPER="$ROOT/bin/hextunnel-recover-legacy-partial"
-WORK="$(mktemp -d /tmp/hextunnel-partial-recovery-test.XXXXXX)"
+HELPER="$ROOT/bin/nexora-tunnel-recover-legacy-partial"
+WORK="$(mktemp -d /tmp/nexora-tunnel-partial-recovery-test.XXXXXX)"
 FAKEBIN="$WORK/bin"
 LOG="$WORK/systemctl.log"
 ACTIVE="$WORK/active-units"
@@ -25,16 +25,16 @@ mkdir -p "$FAKEBIN" "$WORK/evidence" "$WORK/recovery" "$WORK/modules" "$WORK/etc
 
 cat > "$FAKEBIN/systemctl" <<'EOF_SYSTEMCTL'
 #!/usr/bin/env bash
-printf 'systemctl %s\n' "$*" >> "$HEXTUNNEL_TEST_SYSTEMCTL_LOG"
+printf 'systemctl %s\n' "$*" >> "$NEXORA_TUNNEL_TEST_SYSTEMCTL_LOG"
 case "${1:-}" in
   is-active)
     unit="${*: -1}"
-    grep -Fxq "$unit" "$HEXTUNNEL_TEST_ACTIVE_UNITS"
+    grep -Fxq "$unit" "$NEXORA_TUNNEL_TEST_ACTIVE_UNITS"
     ;;
   stop)
     unit="${2:-}"
-    grep -Fxv "$unit" "$HEXTUNNEL_TEST_ACTIVE_UNITS" > "$HEXTUNNEL_TEST_ACTIVE_UNITS.tmp" || true
-    mv "$HEXTUNNEL_TEST_ACTIVE_UNITS.tmp" "$HEXTUNNEL_TEST_ACTIVE_UNITS"
+    grep -Fxv "$unit" "$NEXORA_TUNNEL_TEST_ACTIVE_UNITS" > "$NEXORA_TUNNEL_TEST_ACTIVE_UNITS.tmp" || true
+    mv "$NEXORA_TUNNEL_TEST_ACTIVE_UNITS.tmp" "$NEXORA_TUNNEL_TEST_ACTIVE_UNITS"
     ;;
   reset-failed)
     exit 0
@@ -82,13 +82,13 @@ EOF_ACTIVE
 
 common_env=(
   PATH="$FAKEBIN:$PATH"
-  HEXTUNNEL_TEST_SYSTEMCTL_LOG="$LOG"
-  HEXTUNNEL_TEST_ACTIVE_UNITS="$ACTIVE"
-  HEXTUNNEL_SYSTEMCTL_BIN="$FAKEBIN/systemctl"
-  HEXTUNNEL_PARTIAL_EVIDENCE_PATHS="$EVIDENCE_PATHS"
-  HEXTUNNEL_LEGACY_FINAL_MARKER="$WORK/modules/legacy-all"
-  HEXTUNNEL_INSTALL_MODE_FILE="$WORK/etc/install-mode.env"
-  HEXTUNNEL_LEGACY_RECOVERY_DIR="$WORK/recovery"
+  NEXORA_TUNNEL_TEST_SYSTEMCTL_LOG="$LOG"
+  NEXORA_TUNNEL_TEST_ACTIVE_UNITS="$ACTIVE"
+  NEXORA_TUNNEL_SYSTEMCTL_BIN="$FAKEBIN/systemctl"
+  NEXORA_TUNNEL_PARTIAL_EVIDENCE_PATHS="$EVIDENCE_PATHS"
+  NEXORA_TUNNEL_LEGACY_FINAL_MARKER="$WORK/modules/legacy-all"
+  NEXORA_TUNNEL_INSTALL_MODE_FILE="$WORK/etc/install-mode.env"
+  NEXORA_TUNNEL_LEGACY_RECOVERY_DIR="$WORK/recovery"
 )
 
 run_root env "${common_env[@]}" bash "$HELPER" detect >/dev/null
@@ -119,7 +119,7 @@ if run_root grep -Fq 'systemctl stop' "$LOG"; then
 fi
 
 rm -f "$WORK/modules/legacy-all"
-printf 'HEXTUNNEL_INSTALL_MODE=complete-sanitized-panel\n' > "$WORK/etc/install-mode.env"
+printf 'NEXORA_TUNNEL_INSTALL_MODE=complete-sanitized-panel\n' > "$WORK/etc/install-mode.env"
 run_root truncate -s 0 "$LOG"
 run_root env "${common_env[@]}" bash "$HELPER" stop
 if run_root grep -Fq 'systemctl stop' "$LOG"; then

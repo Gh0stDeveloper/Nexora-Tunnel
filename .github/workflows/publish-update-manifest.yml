@@ -30,22 +30,22 @@ jobs:
 
       - name: Check signing key secret and public key
         env:
-          UPDATE_SIGNING_KEY: ${{ secrets.HEXTUNNEL_UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY: ${{ secrets.NEXORA_TUNNEL_UPDATE_SIGNING_KEY }}
         run: |
           set -Eeuo pipefail
           if [[ -z "$UPDATE_SIGNING_KEY" ]]; then
-            echo '::error::Falta el secreto HEXTUNNEL_UPDATE_SIGNING_KEY. Para crearlo: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out update-private.pem && openssl pkey -in update-private.pem -pubout -out update-public.pem; luego guarda el contenido COMPLETO de update-private.pem (incluidas las líneas BEGIN/END PRIVATE KEY) como secreto de repo HEXTUNNEL_UPDATE_SIGNING_KEY, y sube update-public.pem como config/update-public.pem. La clave privada nunca entra en el repositorio.'
+            echo '::error::Falta el secreto NEXORA_TUNNEL_UPDATE_SIGNING_KEY. Para crearlo: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out update-private.pem && openssl pkey -in update-private.pem -pubout -out update-public.pem; luego guarda el contenido COMPLETO de update-private.pem (incluidas las líneas BEGIN/END PRIVATE KEY) como secreto de repo NEXORA_TUNNEL_UPDATE_SIGNING_KEY, y sube update-public.pem como config/update-public.pem. La clave privada nunca entra en el repositorio.'
             exit 1
           fi
           if [[ ! -s config/update-public.pem ]]; then
-            echo '::error::Falta config/update-public.pem en el repositorio. Genera el par con: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out update-private.pem && openssl pkey -in update-private.pem -pubout -out update-public.pem; sube update-public.pem como config/update-public.pem y guarda update-private.pem SOLO como secreto HEXTUNNEL_UPDATE_SIGNING_KEY.'
+            echo '::error::Falta config/update-public.pem en el repositorio. Genera el par con: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out update-private.pem && openssl pkey -in update-private.pem -pubout -out update-public.pem; sube update-public.pem como config/update-public.pem y guarda update-private.pem SOLO como secreto NEXORA_TUNNEL_UPDATE_SIGNING_KEY.'
             exit 1
           fi
           umask 077
           printf '%s' "$UPDATE_SIGNING_KEY" > /tmp/update-private.pem
           chmod 600 /tmp/update-private.pem
           openssl pkey -in /tmp/update-private.pem -noout >/dev/null 2>&1 \
-            || { echo '::error::HEXTUNNEL_UPDATE_SIGNING_KEY no es una clave privada PEM válida.'; exit 1; }
+            || { echo '::error::NEXORA_TUNNEL_UPDATE_SIGNING_KEY no es una clave privada PEM válida.'; exit 1; }
 
       - name: Build release candidate
         run: |
@@ -57,22 +57,22 @@ jobs:
         # de cada binario de terceros. El lock los resuelve (descarga +
         # digest de la API de GitHub, o SHA esperado fuera de banda donde
         # no hay digest) y comprueba los cinco hashes esperados fuera de
-        # banda. Si los secretos HEXTUNNEL_LOCK_*_SHA256 no están
+        # banda. Si los secretos NEXORA_TUNNEL_LOCK_*_SHA256 no están
         # configurados, el paso se salta con un aviso y el builder del
         # manifiesto resuelve por la API de GitHub (digest) y descarga
         # directa (slowdns/udp-custom/zivpn); el release sigue
         # funcionando, pero sin la verificación fuera de banda. Configura
         # los secretos para la ruta estricta.
         env:
-          HEXTUNNEL_LOCK_UDP_SHA256: ${{ secrets.HEXTUNNEL_LOCK_UDP_SHA256 }}
-          HEXTUNNEL_LOCK_SLOWDNS_SHA256: ${{ secrets.HEXTUNNEL_LOCK_SLOWDNS_SHA256 }}
-          HEXTUNNEL_LOCK_BADVPN_SHA256: ${{ secrets.HEXTUNNEL_LOCK_BADVPN_SHA256 }}
-          HEXTUNNEL_LOCK_ZIVPN_AMD64_SHA256: ${{ secrets.HEXTUNNEL_LOCK_ZIVPN_AMD64_SHA256 }}
-          HEXTUNNEL_LOCK_ZIVPN_ARM64_SHA256: ${{ secrets.HEXTUNNEL_LOCK_ZIVPN_ARM64_SHA256 }}
+          NEXORA_TUNNEL_LOCK_UDP_SHA256: ${{ secrets.NEXORA_TUNNEL_LOCK_UDP_SHA256 }}
+          NEXORA_TUNNEL_LOCK_SLOWDNS_SHA256: ${{ secrets.NEXORA_TUNNEL_LOCK_SLOWDNS_SHA256 }}
+          NEXORA_TUNNEL_LOCK_BADVPN_SHA256: ${{ secrets.NEXORA_TUNNEL_LOCK_BADVPN_SHA256 }}
+          NEXORA_TUNNEL_LOCK_ZIVPN_AMD64_SHA256: ${{ secrets.NEXORA_TUNNEL_LOCK_ZIVPN_AMD64_SHA256 }}
+          NEXORA_TUNNEL_LOCK_ZIVPN_ARM64_SHA256: ${{ secrets.NEXORA_TUNNEL_LOCK_ZIVPN_ARM64_SHA256 }}
         run: |
           set -Eeuo pipefail
-          if [[ -z "$HEXTUNNEL_LOCK_UDP_SHA256" || -z "$HEXTUNNEL_LOCK_SLOWDNS_SHA256" || -z "$HEXTUNNEL_LOCK_BADVPN_SHA256" || -z "$HEXTUNNEL_LOCK_ZIVPN_AMD64_SHA256" || -z "$HEXTUNNEL_LOCK_ZIVPN_ARM64_SHA256" ]]; then
-            echo '::notice::Faltan los secretos HEXTUNNEL_LOCK_UDP_SHA256 / HEXTUNNEL_LOCK_SLOWDNS_SHA256 / HEXTUNNEL_LOCK_BADVPN_SHA256 / HEXTUNNEL_LOCK_ZIVPN_AMD64_SHA256 / HEXTUNNEL_LOCK_ZIVPN_ARM64_SHA256; se salta el component-lock y el manifiesto se resolverá por la API de GitHub.'
+          if [[ -z "$NEXORA_TUNNEL_LOCK_UDP_SHA256" || -z "$NEXORA_TUNNEL_LOCK_SLOWDNS_SHA256" || -z "$NEXORA_TUNNEL_LOCK_BADVPN_SHA256" || -z "$NEXORA_TUNNEL_LOCK_ZIVPN_AMD64_SHA256" || -z "$NEXORA_TUNNEL_LOCK_ZIVPN_ARM64_SHA256" ]]; then
+            echo '::notice::Faltan los secretos NEXORA_TUNNEL_LOCK_UDP_SHA256 / NEXORA_TUNNEL_LOCK_SLOWDNS_SHA256 / NEXORA_TUNNEL_LOCK_BADVPN_SHA256 / NEXORA_TUNNEL_LOCK_ZIVPN_AMD64_SHA256 / NEXORA_TUNNEL_LOCK_ZIVPN_ARM64_SHA256; se salta el component-lock y el manifiesto se resolverá por la API de GitHub.'
             exit 0
           fi
           bash scripts/resolve-component-lock.sh config/component-lock.env
@@ -94,7 +94,7 @@ jobs:
               --channel "$channel" \
               --version "$version" \
               --installer install.sh \
-              --framework "dist/hextunnel-$version.tar.gz" \
+              --framework "dist/nexora-tunnel-$version.tar.gz" \
               --private-key /tmp/update-private.pem \
               --public-key config/update-public.pem \
               --out dist
@@ -155,7 +155,7 @@ jobs:
             if [[ "$component" == installer ]]; then
               file="install.sh"
             elif [[ "$component" == framework ]]; then
-              file="dist/hextunnel-$version.tar.gz"
+              file="dist/nexora-tunnel-$version.tar.gz"
             else
               file="$work/$component-$arch"
               echo "Verificando $component/$arch: $url"
@@ -183,7 +183,7 @@ jobs:
                 # Algunos upstreams (p. ej. ZiVPN) no publican digest en
                 # la API: se avisa y se sigue (el SHA-256 de la descarga
                 # ya se comprobó arriba; la ruta estricta son los
-                # secretos HEXTUNNEL_LOCK_*_SHA256).
+                # secretos NEXORA_TUNNEL_LOCK_*_SHA256).
                 echo "::warning::$component/$arch: la API no devuelve digest para $asset; se omite el cruce"
               elif [[ "$digest" != "sha256:$actual" ]]; then
                 echo "::error::$component/$arch: digest de GitHub $digest, descarga $actual"; exit 1
@@ -205,11 +205,11 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" \
             --title "Nexora Tunnel $RELEASE_TAG" \
-            --notes "Manifiesto firmado de actualización incluido (manifest.json + manifest.json.sig). Actualizar con: sudo hextunnel-upgrade" \
+            --notes "Manifiesto firmado de actualización incluido (manifest.json + manifest.json.sig). Actualizar con: sudo nexora-tunnel-upgrade" \
             "${release_flags[@]}" \
-            "dist/hextunnel-$version.tar.gz" \
-            "dist/hextunnel-$version.tar.gz.sha256" \
-            "dist/hextunnel-$version.files.txt" \
+            "dist/nexora-tunnel-$version.tar.gz" \
+            "dist/nexora-tunnel-$version.tar.gz.sha256" \
+            "dist/nexora-tunnel-$version.files.txt" \
             install.sh \
             dist/manifest.json \
             dist/manifest.json.sig

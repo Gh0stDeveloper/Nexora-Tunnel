@@ -11,7 +11,7 @@ El archivo público `install.sh` no descarga el panel ni los módulos antes de v
 5. Verifica la firma de la autorización con una clave pública fijada.
 6. Solo entonces descarga el paquete privado mediante una URL HTTPS temporal.
 7. Verifica el SHA-256 autorizado y rechaza rutas inseguras en el TAR.
-8. Ejecuta `bin/hextunnel-private-install`.
+8. Ejecuta `bin/nexora-tunnel-private-install`.
 9. El wrapper ejecuta automáticamente `legacy/install-all.sh`, omite la validación HTTP antigua ya reemplazada por la autorización firmada y abre `/usr/local/bin/menu` al finalizar.
 
 El modo modular se mantiene para desarrollo, reparación y CI cuando el repositorio completo está presente localmente. El cliente que descarga únicamente `install.sh` no ve el selector modular.
@@ -21,18 +21,18 @@ El modo modular se mantiene para desarrollo, reparación y CI cuando el reposito
 El servidor o el comando generado por el bot debe establecer:
 
 ```bash
-HEXTUNNEL_DISTRIBUTION_ENDPOINT="https://panel.example.com/api/v1/install/authorize"
-HEXTUNNEL_LICENSE_PUBLIC_KEY_URL="https://panel.example.com/.well-known/hextunnel-license-public.pem"
-HEXTUNNEL_LICENSE_PUBLIC_KEY_SHA256="<sha256-de-64-caracteres>"
+NEXORA_TUNNEL_DISTRIBUTION_ENDPOINT="https://panel.example.com/api/v1/install/authorize"
+NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_URL="https://panel.example.com/.well-known/hextunnel-license-public.pem"
+NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_SHA256="<sha256-de-64-caracteres>"
 ```
 
-También se admite una clave pública local mediante `HEXTUNNEL_LICENSE_PUBLIC_KEY` o un PEM ya fijado mediante `HEXTUNNEL_LICENSE_PUBLIC_KEY_PEM`.
+También se admite una clave pública local mediante `NEXORA_TUNNEL_LICENSE_PUBLIC_KEY` o un PEM ya fijado mediante `NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_PEM`.
 
 La key del cliente no debe incluirse en el mensaje del bot. El bootstrap la solicita mediante lectura silenciosa.
 
 ## Solicitud de autorización
 
-`POST HEXTUNNEL_DISTRIBUTION_ENDPOINT`
+`POST NEXORA_TUNNEL_DISTRIBUTION_ENDPOINT`
 
 ```json
 {
@@ -66,7 +66,7 @@ El servidor debe comprobar como mínimo:
   "version": "1.0.0",
   "download_url": "https://panel.example.com/api/v1/releases/download/TOKEN-DE-UN-SOLO-USO",
   "package_sha256": "SHA256-DEL-TAR-GZ",
-  "entrypoint": "bin/hextunnel-private-install",
+  "entrypoint": "bin/nexora-tunnel-private-install",
   "signature": "FIRMA-RSA-EN-BASE64"
 }
 ```
@@ -98,7 +98,7 @@ La clave privada permanece únicamente en el servidor. El instalador distribuye 
 El TAR.GZ debe contener al menos:
 
 ```text
-bin/hextunnel-private-install
+bin/nexora-tunnel-private-install
 legacy/install-all.sh
 ```
 
@@ -109,7 +109,7 @@ Puede incluir el resto del panel, menús, módulos, plantillas y configuraciones
 Cuando existan el dominio y el SHA-256 reales:
 
 ```bash
-sudo apt-get update -y && sudo apt-get install -y curl ca-certificates && curl -fsSL "https://panel.example.com/install.sh" -o /tmp/hextunnel-install.sh && chmod 700 /tmp/hextunnel-install.sh && sudo HEXTUNNEL_DISTRIBUTION_ENDPOINT="https://panel.example.com/api/v1/install/authorize" HEXTUNNEL_LICENSE_PUBLIC_KEY_URL="https://panel.example.com/.well-known/hextunnel-license-public.pem" HEXTUNNEL_LICENSE_PUBLIC_KEY_SHA256="<SHA256>" /tmp/hextunnel-install.sh
+sudo apt-get update -y && sudo apt-get install -y curl ca-certificates && curl -fsSL "https://panel.example.com/install.sh" -o /tmp/nexora-tunnel-install.sh && chmod 700 /tmp/nexora-tunnel-install.sh && sudo NEXORA_TUNNEL_DISTRIBUTION_ENDPOINT="https://panel.example.com/api/v1/install/authorize" NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_URL="https://panel.example.com/.well-known/hextunnel-license-public.pem" NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_SHA256="<SHA256>" /tmp/nexora-tunnel-install.sh
 ```
 
 No se debe usar `apt upgrade -y` en el comando de instalación.

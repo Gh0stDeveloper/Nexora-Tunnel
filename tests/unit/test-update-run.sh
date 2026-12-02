@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/unit/test-update-run.sh — orquestador `hextunnel update apply`
+# tests/unit/test-update-run.sh — orquestador `nexora-tunnel update apply`
 # (lib/update-run.sh, Fase 3).
 #
 # Cubre, con stubs (sin servicios reales ni descargas reales salvo el
@@ -12,7 +12,7 @@
 #   - BadVPN desactualizado arrastra a udp-custom,
 #   - Xray se reinicia el último (una sola vez, al final) y avisa si la
 #     sesión pasa por el túnel,
-#   - framework con re-ejecución omitida en tests (HEXTUNNEL_UPDATE_NO_REEXEC),
+#   - framework con re-ejecución omitida en tests (NEXORA_TUNNEL_UPDATE_NO_REEXEC),
 #   - desacoplo por defecto (doble fork + setsid, PID + log),
 #   - update_status y update_rollback_run --component (incl. rechazo de
 #     COMMITTED sin --force y de RUNNING huérfana).
@@ -20,9 +20,9 @@
 # para el test; los binarios son falsos en PATH.
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-export HEXTUNNEL_ROOT="$ROOT"
+export NEXORA_TUNNEL_ROOT="$ROOT"
 
-TMPDIR_TEST="$(mktemp -d /tmp/hextunnel-update-run.XXXXXX)"
+TMPDIR_TEST="$(mktemp -d /tmp/nexora-tunnel-update-run.XXXXXX)"
 STUB_BIN="$TMPDIR_TEST/stubbin"
 VERSIONS_DIR="$TMPDIR_TEST/versions"
 ETC_DIR="$TMPDIR_TEST/etc"
@@ -43,39 +43,39 @@ trap cleanup EXIT
 stage() { printf 'TEST: %s\n' "$1"; }
 
 export PATH="$STUB_BIN:$PATH"
-export HEXTUNNEL_INSTALL_DIR="$ROOT"
-export HEXTUNNEL_ETC="$ETC_DIR"
-export HEXTUNNEL_STATE="$STATE_DIR"
-export HEXTUNNEL_LOG_DIR="$LOG_DIR"
-export HEXTUNNEL_VERSIONS_DIR="$VERSIONS_DIR"
-export HEXTUNNEL_UPDATE_RUNS_DIR="$RUNS_DIR"
-export HEXTUNNEL_UPDATE_LOG_DIR="$LOG_DIR"
-export HEXTUNNEL_SLIPSTREAM_REPO="$SLIPSTREAM_REPO"
-export HEXTUNNEL_SECRETS_FILE="$ETC_DIR/secrets.env"
-export HEXTUNNEL_OPERATION_LOCK_FILE="$TMPDIR_TEST/operation.lock"
-export HEXTUNNEL_DRY_RUN=0
-export HEXTUNNEL_UPDATE_CHANNEL=stable
-export HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
-export HEXTUNNEL_UPDATE_PUBLIC_KEY="$FIXTURE_DIR/pub.pem"
-export HEXTUNNEL_ARCH=amd64
-export HEXTUNNEL_UPDATE_NO_REEXEC=1
+export NEXORA_TUNNEL_INSTALL_DIR="$ROOT"
+export NEXORA_TUNNEL_ETC="$ETC_DIR"
+export NEXORA_TUNNEL_STATE="$STATE_DIR"
+export NEXORA_TUNNEL_LOG_DIR="$LOG_DIR"
+export NEXORA_TUNNEL_VERSIONS_DIR="$VERSIONS_DIR"
+export NEXORA_TUNNEL_UPDATE_RUNS_DIR="$RUNS_DIR"
+export NEXORA_TUNNEL_UPDATE_LOG_DIR="$LOG_DIR"
+export NEXORA_TUNNEL_SLIPSTREAM_REPO="$SLIPSTREAM_REPO"
+export NEXORA_TUNNEL_SECRETS_FILE="$ETC_DIR/secrets.env"
+export NEXORA_TUNNEL_OPERATION_LOCK_FILE="$TMPDIR_TEST/operation.lock"
+export NEXORA_TUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_UPDATE_CHANNEL=stable
+export NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
+export NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="$FIXTURE_DIR/pub.pem"
+export NEXORA_TUNNEL_ARCH=amd64
+export NEXORA_TUNNEL_UPDATE_NO_REEXEC=1
 export UPDATE_COMPONENT_CALLS="$TMPDIR_TEST/calls.txt"
 export UPDATE_COMPONENT_FAIL=""
-export HEXTUNNEL_BACKUP_CMD="$STUB_BIN/hextunnel-backup"
+export NEXORA_TUNNEL_BACKUP_CMD="$STUB_BIN/nexora-tunnel-backup"
 export FORBIDDEN_DIR
 
-# Respaldo stub: registra la llamada; falla con HEXTUNNEL_TEST_BACKUP_FAIL=1.
-cat > "$STUB_BIN/hextunnel-backup" <<'EOF'
+# Respaldo stub: registra la llamada; falla con NEXORA_TUNNEL_TEST_BACKUP_FAIL=1.
+cat > "$STUB_BIN/nexora-tunnel-backup" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >> "$HEXTUNNEL_BACKUP_CALLS"
-if [[ "${HEXTUNNEL_TEST_BACKUP_FAIL:-0}" == 1 ]]; then
+printf '%s\n' "$*" >> "$NEXORA_TUNNEL_BACKUP_CALLS"
+if [[ "${NEXORA_TUNNEL_TEST_BACKUP_FAIL:-0}" == 1 ]]; then
   printf 'respaldo simulado: fallo\n' >&2
   exit 1
 fi
 exit 0
 EOF
-export HEXTUNNEL_BACKUP_CALLS="$TMPDIR_TEST/backup.calls"
-: > "$HEXTUNNEL_BACKUP_CALLS"
+export NEXORA_TUNNEL_BACKUP_CALLS="$TMPDIR_TEST/backup.calls"
+: > "$NEXORA_TUNNEL_BACKUP_CALLS"
 
 # Binarios falsos en las versiones fijadas por config/versions.env.
 cat > "$STUB_BIN/xray" <<'EOF'
@@ -96,7 +96,7 @@ printf 'udp-zivpn 1.4.9\n'
 EOF
 printf 'stub-sldns-server\n' > "$STUB_BIN/sldns-server"
 printf 'stub-udp-custom\n' > "$STUB_BIN/udp-custom"
-printf 'stub-badvpn-udpgw\n' > "$STUB_BIN/hextunnel-badvpn-udpgw"
+printf 'stub-badvpn-udpgw\n' > "$STUB_BIN/nexora-tunnel-badvpn-udpgw"
 cat > "$STUB_BIN/dpkg-query" <<'EOF'
 #!/usr/bin/env bash
 pkg="${@: -1}"
@@ -165,7 +165,7 @@ for file in common logging backup rollback systemd firewall secrets validation m
 done
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
 record_installed_version badvpn 1.999.130 "" install
 record_installed_version menu 1.0.0 "" install
@@ -177,8 +177,8 @@ FF_SHA=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 
 # Versiones del manifiesto por defecto (todo al día). Cada etapa las ajusta.
 # framework/installer siguen la VERSION del repo (la detección lee
-# $ROOT/VERSION vía HEXTUNNEL_INSTALL_DIR): con el manifiesto fijo en
-# 1.0.0, el bump a 1.1.0 los marcaba "actualizar" y el orquestador
+# $ROOT/VERSION vía NEXORA_TUNNEL_INSTALL_DIR): con el manifiesto fijo en
+# 1.0.0, el bump a 1.2.0 los marcaba "actualizar" y el orquestador
 # aplicaba el framework en etapas que no lo esperaban (ordering-subset).
 # Las etapas que suben el framework a 1.0.2/1.0.3 para probar su
 # actualización no cambian: siguen por encima de lo instalado.
@@ -283,7 +283,7 @@ for port in 18099 18100 18101 18102; do
   SERVER_PID=""
 done
 [[ -n "${PORT:-}" ]] || { printf 'no se pudo iniciar el servidor HTTP local\n' >&2; exit 1; }
-export HEXTUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$PORT/manifest.json"
+export NEXORA_TUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$PORT/manifest.json"
 ARTIFACT_BASE="http://127.0.0.1:$PORT"
 write_manifest
 
@@ -299,13 +299,13 @@ cat > "$TMPDIR_TEST/stubs.sh" <<'STUBS'
 # queda ROLLED_BACK, igual que en el código real.
 update_component() {
   local component="$1" version=""
-  version="$(update_manifest_version "$HEXTUNNEL_UPDATE_RUN_DIR/manifest.json" "$component")"
-  printf '%s defer=%s\n' "$component" "${HEXTUNNEL_UPDATE_DEFER_XRAY_RESTART:-0}" >> "$UPDATE_COMPONENT_CALLS"
+  version="$(update_manifest_version "$NEXORA_TUNNEL_UPDATE_RUN_DIR/manifest.json" "$component")"
+  printf '%s defer=%s\n' "$component" "${NEXORA_TUNNEL_UPDATE_DEFER_XRAY_RESTART:-0}" >> "$UPDATE_COMPONENT_CALLS"
   transaction_begin "update-$component-$version"
   if [[ " $UPDATE_COMPONENT_FAIL " == *" $component "* ]]; then
     die "fallo simulado en $component"
   fi
-  update_record_component_version "$component" "$version" "$HEXTUNNEL_UPDATE_RUN_DIR/manifest.json" \
+  update_record_component_version "$component" "$version" "$NEXORA_TUNNEL_UPDATE_RUN_DIR/manifest.json" \
     || log_warn "No se pudo registrar la versión instalada de $component."
   transaction_commit
   return 0
@@ -322,26 +322,26 @@ module_doctor() {
   return 0
 }
 STUBS
-export HEXTUNNEL_TEST_STUBS="$TMPDIR_TEST/stubs.sh"
+export NEXORA_TUNNEL_TEST_STUBS="$TMPDIR_TEST/stubs.sh"
 # shellcheck disable=SC1090
-source "$HEXTUNNEL_TEST_STUBS"
+source "$NEXORA_TUNNEL_TEST_STUBS"
 
 # Driver para el proceso desacoplado: replica el bootstrap de
-# bin/hextunnel-update con los mismos stubs y llama al orquestador.
+# bin/nexora-tunnel-update con los mismos stubs y llama al orquestador.
 cat > "$TMPDIR_TEST/driver.sh" <<'DRIVER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="$HEXTUNNEL_ROOT"
+ROOT="$NEXORA_TUNNEL_ROOT"
 for file in common logging backup rollback systemd firewall secrets validation modules versions update update-run; do
   # shellcheck disable=SC1090
   source "$ROOT/lib/$file.sh"
 done
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
 # shellcheck disable=SC1090
-source "$HEXTUNNEL_TEST_STUBS"
+source "$NEXORA_TUNNEL_TEST_STUBS"
 [[ "${1:-}" == apply ]] && shift
 update_apply_all "$@"
 DRIVER
@@ -498,7 +498,7 @@ write_manifest
 snapshot_dir "$STATE_DIR" "$TMPDIR_TEST/before-state.txt"
 snapshot_dir "$VERSIONS_DIR" "$TMPDIR_TEST/before-versions.txt"
 RUNS_BEFORE="$(run_count)"
-BACKUP_BEFORE="$(wc -l < "$HEXTUNNEL_BACKUP_CALLS")"
+BACKUP_BEFORE="$(wc -l < "$NEXORA_TUNNEL_BACKUP_CALLS")"
 : > "$UPDATE_COMPONENT_CALLS"
 run_apply --all --foreground
 [[ "$APPLY_STATUS" == 0 ]] || { printf 'sin cambios salió %s:\n%s\n' "$APPLY_STATUS" "$APPLY_OUT" >&2; exit 1; }
@@ -506,7 +506,7 @@ run_apply --all --foreground
 [[ -z "$(cat "$UPDATE_COMPONENT_CALLS")" ]]
 [[ "$(run_count)" == "$RUNS_BEFORE" ]]
 # El único efecto permitido es el respaldo previo obligatorio.
-[[ "$(wc -l < "$HEXTUNNEL_BACKUP_CALLS")" == $((BACKUP_BEFORE + 1)) ]]
+[[ "$(wc -l < "$NEXORA_TUNNEL_BACKUP_CALLS")" == $((BACKUP_BEFORE + 1)) ]]
 snapshot_dir "$STATE_DIR" "$TMPDIR_TEST/after-state.txt"
 snapshot_dir "$VERSIONS_DIR" "$TMPDIR_TEST/after-versions.txt"
 diff -u "$TMPDIR_TEST/before-state.txt" "$TMPDIR_TEST/after-state.txt" > /dev/null \
@@ -520,10 +520,10 @@ stage backup-failure-stops
 M_XRAY=v26.3.33
 write_manifest
 RUNS_BEFORE="$(run_count)"
-HEXTUNNEL_TEST_BACKUP_FAIL=1
-export HEXTUNNEL_TEST_BACKUP_FAIL
+NEXORA_TUNNEL_TEST_BACKUP_FAIL=1
+export NEXORA_TUNNEL_TEST_BACKUP_FAIL
 run_apply --all --foreground
-export HEXTUNNEL_TEST_BACKUP_FAIL=0
+export NEXORA_TUNNEL_TEST_BACKUP_FAIL=0
 [[ "$APPLY_STATUS" != 0 ]] || { printf 'con respaldo fallido el apply salió 0\n' >&2; exit 1; }
 [[ "$APPLY_OUT" == *'respaldo previo falló'* ]]
 [[ "$(run_count)" == "$RUNS_BEFORE" ]]
@@ -584,9 +584,9 @@ M_XRAY=v26.3.36
 write_manifest
 : > "$UPDATE_COMPONENT_CALLS"
 export SSH_CONNECTION="203.0.113.7 1234 22"
-export HEXTUNNEL_UPDATE_PUBLIC_IP=203.0.113.7
+export NEXORA_TUNNEL_UPDATE_PUBLIC_IP=203.0.113.7
 run_apply --only xray --foreground
-unset SSH_CONNECTION HEXTUNNEL_UPDATE_PUBLIC_IP
+unset SSH_CONNECTION NEXORA_TUNNEL_UPDATE_PUBLIC_IP
 [[ "$APPLY_STATUS" == 0 ]] || { printf 'xray apply salió %s:\n%s\n' "$APPLY_STATUS" "$APPLY_OUT" >&2; exit 1; }
 [[ "$APPLY_OUT" == *'pasa por el túnel Xray'* ]] \
   || { printf 'falta el aviso del túnel:\n%s\n' "$APPLY_OUT" >&2; exit 1; }
@@ -620,7 +620,7 @@ M_SLOWDNS_SHA="$SLOWDNS_SHA"
 M_UDP_SHA="$UDPCUSTOM_SHA"
 M_FRAMEWORK="$REPO_VERSION"
 write_manifest
-export HEXTUNNEL_UPDATE_SELF="$TMPDIR_TEST/driver.sh"
+export NEXORA_TUNNEL_UPDATE_SELF="$TMPDIR_TEST/driver.sh"
 : > "$UPDATE_COMPONENT_CALLS"
 RUNS_BEFORE="$(run_count)"
 run_apply --all

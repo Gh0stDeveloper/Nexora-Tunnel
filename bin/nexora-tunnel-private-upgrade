@@ -4,11 +4,11 @@ umask 077
 
 upgrade_error(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || upgrade_error "La actualización requiere root."
-[[ "${HEXTUNNEL_LICENSE_PREVALIDATED:-0}" == 1 ]] || upgrade_error "La actualización requiere una autorización de licencia válida."
+[[ "${NEXORA_TUNNEL_LICENSE_PREVALIDATED:-0}" == 1 ]] || upgrade_error "La actualización requiere una autorización de licencia válida."
 
-ROOT="${HEXTUNNEL_PRIVATE_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
+ROOT="${NEXORA_TUNNEL_PRIVATE_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 [[ -f "$ROOT/lib/common.sh" && -f "$ROOT/lib/framework.sh" ]] || upgrade_error "Paquete de actualización incompleto."
-export HEXTUNNEL_ROOT="$ROOT"
+export NEXORA_TUNNEL_ROOT="$ROOT"
 
 for file in common logging backup rollback systemd firewall nat secrets validation modules framework; do
   # shellcheck disable=SC1090
@@ -18,16 +18,16 @@ done
 require_root
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
-HEXTUNNEL_DRY_RUN=0
-HEXTUNNEL_NON_INTERACTIVE=1
-HEXTUNNEL_NO_REBOOT=1
-HEXTUNNEL_FORCE=1
-export HEXTUNNEL_DRY_RUN HEXTUNNEL_NON_INTERACTIVE HEXTUNNEL_NO_REBOOT HEXTUNNEL_FORCE
+NEXORA_TUNNEL_DRY_RUN=0
+NEXORA_TUNNEL_NON_INTERACTIVE=1
+NEXORA_TUNNEL_NO_REBOOT=1
+NEXORA_TUNNEL_FORCE=1
+export NEXORA_TUNNEL_DRY_RUN NEXORA_TUNNEL_NON_INTERACTIVE NEXORA_TUNNEL_NO_REBOOT NEXORA_TUNNEL_FORCE
 
 installed_modules=()
-for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do
+for module in "${NEXORA_TUNNEL_AVAILABLE_MODULES[@]}"; do
   module_is_installed "$module" && installed_modules+=("$module")
 done
 
@@ -36,34 +36,34 @@ trap 'transaction_fail "$?" "$LINENO" "$BASH_COMMAND"' ERR INT TERM
 
 backup_paths \
   /usr/local/bin/menu \
-  /usr/local/lib/hextunnel/menu-original \
-  /usr/local/bin/hextunnel-license \
-  /usr/local/bin/hextunnel-upgrade \
-  /etc/systemd/system/hextunnel-license-renew.service \
-  /etc/systemd/system/hextunnel-license-renew.timer
+  /usr/local/lib/nexora-tunnel/menu-original \
+  /usr/local/bin/nexora-tunnel-license \
+  /usr/local/bin/nexora-tunnel-upgrade \
+  /etc/systemd/system/nexora-tunnel-license-renew.service \
+  /etc/systemd/system/nexora-tunnel-license-renew.timer
 
 install_framework
-bash "$ROOT/bin/hextunnel-install-license-runtime"
+bash "$ROOT/bin/nexora-tunnel-install-license-runtime"
 
 for module in "${installed_modules[@]}"; do
   module_validate "$module"
 done
 
-/usr/local/bin/hextunnel version
+/usr/local/bin/nexora-tunnel version
 # MEN-H7: la versión instalada debe coincidir con la del paquete; si no,
 # la actualización se niega aunque los módulos validen.
-installed_version="$(/usr/local/bin/hextunnel version)"
+installed_version="$(/usr/local/bin/nexora-tunnel version)"
 expected_version="$(tr -d '\r\n' < "$ROOT/VERSION")"
 [[ "$installed_version" == *"$expected_version"* ]] \
   || upgrade_error "La versión instalada no coincide con la del paquete ($expected_version): $installed_version"
-/usr/local/bin/hextunnel-license status >/dev/null
-systemctl is-enabled --quiet hextunnel-license-renew.timer
-systemctl is-active --quiet hextunnel-license-renew.timer
+/usr/local/bin/nexora-tunnel-license status >/dev/null
+systemctl is-enabled --quiet nexora-tunnel-license-renew.timer
+systemctl is-active --quiet nexora-tunnel-license-renew.timer
 
 transaction_commit
 trap - ERR INT TERM
 
 printf 'Nexora Tunnel actualizado y validado de forma transaccional.\n'
 printf 'Módulos comprobados: %s\n' "${installed_modules[*]:-ninguno}"
-printf 'Comprueba el sistema con: sudo hextunnel doctor\n'
-printf 'Estado de licencia: sudo hextunnel-license status\n'
+printf 'Comprueba el sistema con: sudo nexora-tunnel doctor\n'
+printf 'Estado de licencia: sudo nexora-tunnel-license status\n'

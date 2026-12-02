@@ -23,13 +23,13 @@ VERSION="$(tr -d '\r\n' < VERSION)"
 
 required=(
   install.sh beta-install.sh
-  bin/hextunnel bin/hextunnel-account bin/hextunnel-arm64-menu
-  bin/hextunnel-backup bin/hextunnel-doctor bin/hextunnel-health bin/hextunnel-nat bin/hextunnel-update
-  bin/hextunnel-legacy-preflight bin/hextunnel-finalize-install
-  bin/hextunnel-private-install bin/hextunnel-private-upgrade bin/hextunnel-beta-install
-  bin/hextunnel-license bin/hextunnel-install-license-runtime
-  bin/hextunnel-install-locked-component bin/hextunnel-package-manager bin/hextunnel-slipstream-compat
-  bin/hextunnel-cloudflare-warp bin/hextunnel-recover-legacy-partial
+  bin/nexora-tunnel bin/nexora-tunnel-account bin/nexora-tunnel-arm64-menu
+  bin/nexora-tunnel-backup bin/nexora-tunnel-doctor bin/nexora-tunnel-health bin/nexora-tunnel-nat bin/nexora-tunnel-update
+  bin/nexora-tunnel-legacy-preflight bin/nexora-tunnel-finalize-install
+  bin/nexora-tunnel-private-install bin/nexora-tunnel-private-upgrade bin/nexora-tunnel-beta-install
+  bin/nexora-tunnel-license bin/nexora-tunnel-install-license-runtime
+  bin/nexora-tunnel-install-locked-component bin/nexora-tunnel-package-manager bin/nexora-tunnel-slipstream-compat
+  bin/nexora-tunnel-cloudflare-warp bin/nexora-tunnel-recover-legacy-partial
   lib/install-runtime.sh lib/install-runtime-guards.sh lib/network-policy.sh
   lib/account-display.sh lib/account-runtime-guards.sh
   docs/ARCHITECTURE.md docs/BETA.md docs/OPERATIONS.md docs/RECOVERY.md docs/PRIVATE_DISTRIBUTION.md
@@ -46,20 +46,20 @@ for path in "${required[@]}"; do
   [[ -s "$path" ]] || fail "falta archivo requerido: $path"
 done
 
-if [[ "${HEXTUNNEL_RELEASE_BUILD:-0}" == 1 ]]; then
+if [[ "${NEXORA_TUNNEL_RELEASE_BUILD:-0}" == 1 ]]; then
   printf '\n=== GATE: component-lock ===\n'
   [[ -s config/component-lock.env ]] || fail "falta config/component-lock.env para construir una release"
   bash -n config/component-lock.env
-  grep -q '^HEXTUNNEL_COMPONENT_LOCK_VERSION=1$' config/component-lock.env \
+  grep -q '^NEXORA_TUNNEL_COMPONENT_LOCK_VERSION=1$' config/component-lock.env \
     || fail "component-lock.env es incompatible"
   for variable in \
-    HEXTUNNEL_UDP_CUSTOM_SHA256 HEXTUNNEL_SLOWDNS_SHA256 HEXTUNNEL_BADVPN_SHA256 \
-    HEXTUNNEL_SINGBOX_SHA256 HEXTUNNEL_ZIVPN_SHA256 \
-    HEXTUNNEL_ZIVPN_AMD64_SHA256 HEXTUNNEL_ZIVPN_ARM64_SHA256; do
+    NEXORA_TUNNEL_UDP_CUSTOM_SHA256 NEXORA_TUNNEL_SLOWDNS_SHA256 NEXORA_TUNNEL_BADVPN_SHA256 \
+    NEXORA_TUNNEL_SINGBOX_SHA256 NEXORA_TUNNEL_ZIVPN_SHA256 \
+    NEXORA_TUNNEL_ZIVPN_AMD64_SHA256 NEXORA_TUNNEL_ZIVPN_ARM64_SHA256; do
     grep -Eq "^${variable}=.*[0-9a-f]{64}" config/component-lock.env \
       || fail "falta SHA-256 bloqueado para $variable"
   done
-  for variable in HEXTUNNEL_ZIVPN_AMD64_BINARY_URL HEXTUNNEL_ZIVPN_ARM64_BINARY_URL; do
+  for variable in NEXORA_TUNNEL_ZIVPN_AMD64_BINARY_URL NEXORA_TUNNEL_ZIVPN_ARM64_BINARY_URL; do
     grep -Eq "^${variable}=.+" config/component-lock.env \
       || fail "falta URL bloqueada para $variable"
   done
@@ -104,10 +104,10 @@ if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
   bash tests/integration/test-dry-run.sh \
     || fail "falló la etapa: integration-dry-run"
 elif command -v sudo >/dev/null 2>&1; then
-  root_lock="$(mktemp /tmp/hextunnel-component-lock.XXXXXX.env)"
+  root_lock="$(mktemp /tmp/nexora-tunnel-component-lock.XXXXXX.env)"
   trap 'sudo rm -f "${root_lock:-}"; rm -rf "${DIST:-}"' EXIT
   sudo install -m 600 -o root -g root config/component-lock.env "$root_lock"
-  sudo -E env HEXTUNNEL_COMPONENT_LOCK_FILE="$root_lock" \
+  sudo -E env NEXORA_TUNNEL_COMPONENT_LOCK_FILE="$root_lock" \
     bash tests/integration/test-dry-run.sh \
     || fail "falló la etapa: integration-dry-run"
   sudo rm -f "$root_lock"
@@ -117,37 +117,37 @@ else
 fi
 
 printf '\n=== GATE: reproducible-package ===\n'
-DIST="$(mktemp -d /tmp/hextunnel-release-gate.XXXXXX)"
+DIST="$(mktemp -d /tmp/nexora-tunnel-release-gate.XXXXXX)"
 trap 'rm -rf "${DIST:-}"' EXIT
 SOURCE_DATE_EPOCH=1700000000 bash scripts/build-release.sh "$DIST" \
   || fail "no se pudo construir el paquete reproducible"
-ARCHIVE="$DIST/hextunnel-$VERSION.tar.gz"
+ARCHIVE="$DIST/nexora-tunnel-$VERSION.tar.gz"
 [[ -s "$ARCHIVE" && -s "$ARCHIVE.sha256" ]] || fail "no se generó el paquete de release"
 (
   cd "$DIST"
   sha256sum -c "$(basename "$ARCHIVE.sha256")"
 ) || fail "falló la verificación SHA-256 del paquete"
-archive_listing="$DIST/hextunnel-$VERSION.archive-list.txt"
+archive_listing="$DIST/nexora-tunnel-$VERSION.archive-list.txt"
 tar -tzf "$ARCHIVE" > "$archive_listing"
-grep -Fqx "hextunnel-$VERSION/RELEASE-MANIFEST.sha256" "$archive_listing" \
+grep -Fqx "nexora-tunnel-$VERSION/RELEASE-MANIFEST.sha256" "$archive_listing" \
   || fail "el paquete no contiene RELEASE-MANIFEST.sha256"
-if [[ "${HEXTUNNEL_RELEASE_BUILD:-0}" == 1 ]]; then
-  grep -Fqx "hextunnel-$VERSION/config/component-lock.env" "$archive_listing" \
+if [[ "${NEXORA_TUNNEL_RELEASE_BUILD:-0}" == 1 ]]; then
+  grep -Fqx "nexora-tunnel-$VERSION/config/component-lock.env" "$archive_listing" \
     || fail "el paquete no contiene config/component-lock.env"
 fi
 for packaged in \
-  bin/hextunnel-license \
-  bin/hextunnel-private-upgrade \
-  bin/hextunnel-install-license-runtime \
-  bin/hextunnel-arm64-menu \
-  bin/hextunnel-package-manager \
-  bin/hextunnel-cloudflare-warp \
-  bin/hextunnel-recover-legacy-partial \
+  bin/nexora-tunnel-license \
+  bin/nexora-tunnel-private-upgrade \
+  bin/nexora-tunnel-install-license-runtime \
+  bin/nexora-tunnel-arm64-menu \
+  bin/nexora-tunnel-package-manager \
+  bin/nexora-tunnel-cloudflare-warp \
+  bin/nexora-tunnel-recover-legacy-partial \
   lib/install-runtime-guards.sh \
   lib/network-policy.sh \
   lib/account-display.sh \
   lib/account-runtime-guards.sh; do
-  grep -Fqx "hextunnel-$VERSION/$packaged" "$archive_listing" \
+  grep -Fqx "nexora-tunnel-$VERSION/$packaged" "$archive_listing" \
     || fail "el paquete no contiene $packaged"
 done
 

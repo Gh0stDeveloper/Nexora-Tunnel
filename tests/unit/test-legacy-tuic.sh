@@ -82,17 +82,17 @@ if grep -q '^TUIC_PORT="443"$' "$PROMPTS"; then
 else
   fail "TUIC_PORT=443 definido en 30-prompts.sh"
 fi
-_udp_line="$(grep -F '_hextunnel_fw_udp_ports=(' "$BASE" | head -n 1)"
+_udp_line="$(grep -F '_nexora_tunnel_fw_udp_ports=(' "$BASE" | head -n 1)"
 if printf '%s' "$_udp_line" | grep -Eq '(^|[[:space:]])"\$TUIC_PORT"([[:space:]]|\))'; then
-  ok "UDP 443 (\$TUIC_PORT) en _hextunnel_fw_udp_ports de 40-base.sh"
+  ok "UDP 443 (\$TUIC_PORT) en _nexora_tunnel_fw_udp_ports de 40-base.sh"
 else
-  fail "UDP 443 (\$TUIC_PORT) en _hextunnel_fw_udp_ports de 40-base.sh"
+  fail "UDP 443 (\$TUIC_PORT) en _nexora_tunnel_fw_udp_ports de 40-base.sh"
 fi
-_tcp_line="$(grep -F '_hextunnel_fw_tcp_ports=(' "$BASE" | head -n 1)"
+_tcp_line="$(grep -F '_nexora_tunnel_fw_tcp_ports=(' "$BASE" | head -n 1)"
 if printf '%s' "$_tcp_line" | grep -Eq '(^|[[:space:]])443([[:space:]]|\))'; then
-  ok "TCP 443 sigue en _hextunnel_fw_tcp_ports (Xray)"
+  ok "TCP 443 sigue en _nexora_tunnel_fw_tcp_ports (Xray)"
 else
-  fail "TCP 443 sigue en _hextunnel_fw_tcp_ports (Xray)"
+  fail "TCP 443 sigue en _nexora_tunnel_fw_tcp_ports (Xray)"
 fi
 if grep -q 'iptables -C INPUT -p udp --dport "\$TUIC_PORT" -j ACCEPT' "$MODULE" &&
    grep -q 'iptables -I INPUT -p udp --dport "\$TUIC_PORT" -j ACCEPT' "$MODULE"; then
@@ -176,7 +176,7 @@ else
 fi
 
 # 6. Simulación con stubs (no toca el sistema: todo bajo $WORK).
-WORK="$(mktemp -d /tmp/hextunnel-tuic-test.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-tuic-test.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 mkdir -p "$WORK/bin" "$WORK/tuic" "$WORK/libexec" "$WORK/lock" "$WORK/deekayvpn"
 printf 'ghostservers.xyz\n' > "$WORK/deekayvpn/domain.txt"
@@ -212,7 +212,7 @@ export TUIC_TEST_LOGGER_LOG="$WORK/logger.log"
 
 # Extrae tuic-sync-config del módulo y re-enraíza rutas a $WORK.
 awk "/^cat <<'EOF_TUIC_SYNC'/{f=1; next} /^EOF_TUIC_SYNC$/{f=0} f" "$MODULE" > "$WORK/libexec/tuic-sync-config"
-sed -i -e "s|/etc/tuic|$WORK/tuic|g" -e "s|/etc/deekayvpn/domain.txt|$WORK/deekayvpn/domain.txt|g" "$WORK/libexec/tuic-sync-config"
+sed -i -e "s|/etc/tuic|$WORK/tuic|g" -e "s|/etc/nexora-tunnel/deekayvpn/domain.txt|$WORK/deekayvpn/domain.txt|g" "$WORK/libexec/tuic-sync-config"
 chmod +x "$WORK/libexec/tuic-sync-config"
 if bash -n "$WORK/libexec/tuic-sync-config"; then
   ok "bash -n tuic-sync-config extraído"

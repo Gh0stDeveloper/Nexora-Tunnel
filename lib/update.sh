@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 
-HEXTUNNEL_UPDATE_CHANNEL="${HEXTUNNEL_UPDATE_CHANNEL:-stable}"
-HEXTUNNEL_UPDATE_PUBLIC_KEY="${HEXTUNNEL_UPDATE_PUBLIC_KEY:-/etc/hextunnel/update-public.pem}"
+NEXORA_TUNNEL_UPDATE_CHANNEL="${NEXORA_TUNNEL_UPDATE_CHANNEL:-stable}"
+NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="${NEXORA_TUNNEL_UPDATE_PUBLIC_KEY:-/etc/nexora-tunnel/update-public.pem}"
 # MEN-H7: URL estable del manifiesto firmado. Apunta al manifest.json del
 # último release NO preliminar en GitHub (releases/latest/download). Es el
-# mismo literal que en config/hextunnel.env.example, en el actualizador que
-# genera bin/hextunnel-install-license-runtime y en
+# mismo literal que en config/nexora-tunnel.env.example, en el actualizador que
+# genera bin/nexora-tunnel-install-license-runtime y en
 # scripts/build-update-manifest.sh: si cambia, cambia en los cuatro sitios.
 # Sin un release publicado, la URL responde 404 y la actualización falla
 # cerrada; publica primero con .github/workflows/publish-update-manifest.yml.
-HEXTUNNEL_STABLE_MANIFEST_URL="${HEXTUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Nexora-Tunnel/releases/latest/download/manifest.json}"
-HEXTUNNEL_TESTING_MANIFEST_URL="${HEXTUNNEL_TESTING_MANIFEST_URL:-}"
+NEXORA_TUNNEL_STABLE_MANIFEST_URL="${NEXORA_TUNNEL_STABLE_MANIFEST_URL:-https://github.com/Gh0stDeveloper/Nexora-Tunnel/releases/latest/download/manifest.json}"
+NEXORA_TUNNEL_TESTING_MANIFEST_URL="${NEXORA_TUNNEL_TESTING_MANIFEST_URL:-}"
 UPDATE_ARTIFACT_SHA256=""
 
 update_manifest_url() {
-  case "$HEXTUNNEL_UPDATE_CHANNEL" in
-    stable) printf '%s' "$HEXTUNNEL_STABLE_MANIFEST_URL" ;;
-    testing) printf '%s' "$HEXTUNNEL_TESTING_MANIFEST_URL" ;;
-    *) die "Canal de actualización inválido: $HEXTUNNEL_UPDATE_CHANNEL" ;;
+  case "$NEXORA_TUNNEL_UPDATE_CHANNEL" in
+    stable) printf '%s' "$NEXORA_TUNNEL_STABLE_MANIFEST_URL" ;;
+    testing) printf '%s' "$NEXORA_TUNNEL_TESTING_MANIFEST_URL" ;;
+    *) die "Canal de actualización inválido: $NEXORA_TUNNEL_UPDATE_CHANNEL" ;;
   esac
 }
 
@@ -26,7 +26,7 @@ update_validate_url() {
   if [[ "$url" == https://* ]]; then
     return 0
   fi
-  if [[ "${HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK:-0}" == 1 \
+  if [[ "${NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK:-0}" == 1 \
     && "$url" =~ ^http://(127\.0\.0\.1|localhost)(:[0-9]+)?/ ]]; then
     return 0
   fi
@@ -34,9 +34,9 @@ update_validate_url() {
 }
 
 update_validate_public_key() {
-  [[ -s "$HEXTUNNEL_UPDATE_PUBLIC_KEY" ]] || die "Falta la clave pública de actualización: $HEXTUNNEL_UPDATE_PUBLIC_KEY"
-  validate_private_env_file "$HEXTUNNEL_UPDATE_PUBLIC_KEY"
-  openssl pkey -pubin -in "$HEXTUNNEL_UPDATE_PUBLIC_KEY" -noout >/dev/null 2>&1 \
+  [[ -s "$NEXORA_TUNNEL_UPDATE_PUBLIC_KEY" ]] || die "Falta la clave pública de actualización: $NEXORA_TUNNEL_UPDATE_PUBLIC_KEY"
+  validate_private_env_file "$NEXORA_TUNNEL_UPDATE_PUBLIC_KEY"
+  openssl pkey -pubin -in "$NEXORA_TUNNEL_UPDATE_PUBLIC_KEY" -noout >/dev/null 2>&1 \
     || die "La clave pública de actualización no es válida."
 }
 
@@ -67,14 +67,14 @@ update_validate_manifest_schema() {
     )
   ' "$manifest" >/dev/null || die "El manifiesto firmado no cumple el esquema requerido."
   channel="$(jq -r '.channel' "$manifest")"
-  [[ "$channel" == "$HEXTUNNEL_UPDATE_CHANNEL" ]] \
-    || die "El manifiesto pertenece al canal $channel, no a $HEXTUNNEL_UPDATE_CHANNEL."
+  [[ "$channel" == "$NEXORA_TUNNEL_UPDATE_CHANNEL" ]] \
+    || die "El manifiesto pertenece al canal $channel, no a $NEXORA_TUNNEL_UPDATE_CHANNEL."
 }
 
 update_fetch_verified_manifest() {
   local directory="$1" url saved_dry_run
   url="$(update_manifest_url)"
-  [[ -n "$url" ]] || die "Configura la URL del manifiesto para el canal $HEXTUNNEL_UPDATE_CHANNEL."
+  [[ -n "$url" ]] || die "Configura la URL del manifiesto para el canal $NEXORA_TUNNEL_UPDATE_CHANNEL."
   update_validate_url "$url"
   update_validate_public_key
   # La descarga del manifiesto es solo lectura (directorio temporal) y
@@ -82,22 +82,22 @@ update_fetch_verified_manifest() {
   # leer la versión y muere con "Componente desconocido" (la ruta
   # individual `apply <componente> --dry-run` y `check --dry-run`
   # estaban rotas para todos los componentes; el orquestador ya
-  # descargaba así, con HEXTUNNEL_DRY_RUN=0 temporal). La firma se
+  # descargaba así, con NEXORA_TUNNEL_DRY_RUN=0 temporal). La firma se
   # sigue omitiendo en dry-run (return de más abajo).
-  saved_dry_run="${HEXTUNNEL_DRY_RUN:-0}"
-  HEXTUNNEL_DRY_RUN=0
-  export HEXTUNNEL_DRY_RUN
+  saved_dry_run="${NEXORA_TUNNEL_DRY_RUN:-0}"
+  NEXORA_TUNNEL_DRY_RUN=0
+  export NEXORA_TUNNEL_DRY_RUN
   run_cmd curl -fL --retry 3 --connect-timeout 10 -o "$directory/manifest.json" "$url"
   run_cmd curl -fL --retry 3 --connect-timeout 10 -o "$directory/manifest.sig" "${url}.sig"
-  HEXTUNNEL_DRY_RUN="$saved_dry_run"
-  export HEXTUNNEL_DRY_RUN
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  NEXORA_TUNNEL_DRY_RUN="$saved_dry_run"
+  export NEXORA_TUNNEL_DRY_RUN
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   # MEN-H7: la firma se verifica ANTES de descargar o ejecutar ningún
   # artefacto. Un manifiesto o una firma vacíos (descarga truncada) también
   # se rechazan aquí, nunca se aceptan como "sin firma".
   [[ -s "$directory/manifest.json" && -s "$directory/manifest.sig" ]] \
     || die "El manifiesto o su firma llegaron vacíos."
-  openssl dgst -sha256 -verify "$HEXTUNNEL_UPDATE_PUBLIC_KEY" \
+  openssl dgst -sha256 -verify "$NEXORA_TUNNEL_UPDATE_PUBLIC_KEY" \
     -signature "$directory/manifest.sig" "$directory/manifest.json" >/dev/null \
     || die "La firma del manifiesto de actualización no es válida."
   jq empty "$directory/manifest.json" >/dev/null || die "El manifiesto no es JSON válido."
@@ -113,7 +113,7 @@ update_manifest_component_name() {
 
 update_manifest_artifact_fields() {
   local manifest="$1" component="$2" arch
-  arch="${HEXTUNNEL_ARCH:-$(normalize_architecture)}"
+  arch="${NEXORA_TUNNEL_ARCH:-$(normalize_architecture)}"
   jq -r --arg component "$(update_manifest_component_name "$component")" --arg arch "$arch" '
     (.components[$component].artifacts[$arch] // .components[$component].artifacts.all // empty)
     | [.url, .sha256] | @tsv
@@ -125,15 +125,15 @@ update_download_artifact() {
   fields="$(update_manifest_artifact_fields "$manifest" "$component")"
   IFS=$'\t' read -r url expected <<< "$fields"
   [[ -n "$url" && "$expected" =~ ^[A-Fa-f0-9]{64}$ ]] \
-    || die "El manifiesto no contiene $component para ${HEXTUNNEL_ARCH:-$(normalize_architecture)}."
+    || die "El manifiesto no contiene $component para ${NEXORA_TUNNEL_ARCH:-$(normalize_architecture)}."
   # Fase 3: si el orquestador ya descargó y verificó este artefacto en la
   # fase de prefetch, se reutiliza la copia (se re-verifica su SHA aquí).
-  if [[ -n "${HEXTUNNEL_UPDATE_PREFETCH_DIR:-}" && -s "$HEXTUNNEL_UPDATE_PREFETCH_DIR/$component" ]]; then
-    actual="$(sha256sum "$HEXTUNNEL_UPDATE_PREFETCH_DIR/$component" | awk '{print tolower($1)}')"
+  if [[ -n "${NEXORA_TUNNEL_UPDATE_PREFETCH_DIR:-}" && -s "$NEXORA_TUNNEL_UPDATE_PREFETCH_DIR/$component" ]]; then
+    actual="$(sha256sum "$NEXORA_TUNNEL_UPDATE_PREFETCH_DIR/$component" | awk '{print tolower($1)}')"
     if [[ "$actual" == "${expected,,}" ]]; then
       UPDATE_ARTIFACT_SHA256="${expected,,}"
       install -d -m 700 "$(dirname "$destination")"
-      cp -f "$HEXTUNNEL_UPDATE_PREFETCH_DIR/$component" "$destination"
+      cp -f "$NEXORA_TUNNEL_UPDATE_PREFETCH_DIR/$component" "$destination"
       log_debug "Artefacto reutilizado desde el prefetch verificado: $component"
       return 0
     fi
@@ -142,7 +142,7 @@ update_download_artifact() {
   update_validate_url "$url"
   run_cmd curl -fL --retry 3 --connect-timeout 10 -o "$destination" "$url"
   UPDATE_ARTIFACT_SHA256="${expected,,}"
-  [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
+  [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] && return 0
   actual="$(sha256sum "$destination" | awk '{print tolower($1)}')"
   [[ "$actual" == "$UPDATE_ARTIFACT_SHA256" ]] \
     || die "El SHA-256 del componente $component no coincide."
@@ -172,7 +172,7 @@ update_validate_zip_paths() {
 
 update_install_xray_archive() {
   local archive="$1" expected="$2" work actual
-  work="$(mktemp -d /tmp/hextunnel-update-xray.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-update-xray.XXXXXX)"
   actual="$(sha256sum "$archive" | awk '{print tolower($1)}')"
   [[ "$actual" == "${expected,,}" ]] || { rm -rf "$work"; die "El archivo Xray cambió después de verificarse."; }
   # INF-M7: validar las rutas del zip antes de extraerlo (zip-slip).
@@ -225,17 +225,17 @@ update_install_hysteria_singbox() {
   local artifact="$1" expected="$2" actual work root binary
   actual="$(sha256sum "$artifact" | awk '{print tolower($1)}')"
   [[ "$actual" == "${expected,,}" ]] || die "El paquete Sing-box cambió después de verificarse."
-  work="$(mktemp -d /tmp/hextunnel-update-singbox.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-update-singbox.XXXXXX)"
   dpkg-deb -x "$artifact" "$work/root"
   binary="$(find "$work/root" -type f -path '*/bin/sing-box' | head -n1)"
   [[ -n "$binary" && -f "$binary" ]] || { rm -rf "$work"; die "El paquete firmado de Sing-box no contiene el binario."; }
-  backup_path /usr/local/bin/sing-box-hextunnel
-  install -m 755 "$binary" /usr/local/bin/sing-box-hextunnel.new
+  backup_path /usr/local/bin/sing-box-nexora-tunnel
+  install -m 755 "$binary" /usr/local/bin/sing-box-nexora-tunnel.new
   if [[ -s /etc/hysteria1/config.json ]]; then
-    /usr/local/bin/sing-box-hextunnel.new check -c /etc/hysteria1/config.json \
-      || { rm -f /usr/local/bin/sing-box-hextunnel.new; rm -rf "$work"; die "La versión Sing-box rechazó la configuración Hysteria v1."; }
+    /usr/local/bin/sing-box-nexora-tunnel.new check -c /etc/hysteria1/config.json \
+      || { rm -f /usr/local/bin/sing-box-nexora-tunnel.new; rm -rf "$work"; die "La versión Sing-box rechazó la configuración Hysteria v1."; }
   fi
-  mv -f /usr/local/bin/sing-box-hextunnel.new /usr/local/bin/sing-box-hextunnel
+  mv -f /usr/local/bin/sing-box-nexora-tunnel.new /usr/local/bin/sing-box-nexora-tunnel
   rm -rf "$work"
 }
 
@@ -289,20 +289,20 @@ update_slipstream_config_preserving() {
   local domain slowdns_ns
   domain="$(grep -Eo "slipstreamSuffixes:add\(newDNSName\('[^']+'\)\)" /etc/dnsdist/dnsdist.conf 2>/dev/null \
     | sed -E "s/.*newDNSName\('([^']+)'\).*/\1/" | head -n1)"
-  slowdns_ns="$(awk -F= '$1=="SLOWDNS_NS" {print $2; exit}' /etc/default/hextunnel-slowdns 2>/dev/null)"
+  slowdns_ns="$(awk -F= '$1=="SLOWDNS_NS" {print $2; exit}' /etc/default/nexora-tunnel-slowdns 2>/dev/null)"
   [[ -n "$domain" && -n "$slowdns_ns" ]] \
     || die "No se pudo recuperar el dominio SlipStream y el NS SlowDNS instalados; actualiza SlipStream reinstalando el módulo."
-  HEXTUNNEL_SLIPSTREAM_DOMAIN="$domain" HEXTUNNEL_SLOWDNS_NS="$slowdns_ns" \
-    HEXTUNNEL_NON_INTERACTIVE=1 slipstream_install
+  NEXORA_TUNNEL_SLIPSTREAM_DOMAIN="$domain" NEXORA_TUNNEL_SLOWDNS_NS="$slowdns_ns" \
+    NEXORA_TUNNEL_NON_INTERACTIVE=1 slipstream_install
   slipstream_validate
 }
 
 update_framework_from_manifest() {
   local manifest="$1" work archive root
-  work="$(mktemp -d /tmp/hextunnel-update-framework.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-update-framework.XXXXXX)"
   archive="$work/framework.tar.gz"
   update_download_artifact "$manifest" framework "$archive"
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     rm -rf "$work"
     return 0
   fi
@@ -314,26 +314,26 @@ update_framework_from_manifest() {
     || { rm -rf "$work"; die "El paquete firmado del framework es inválido."; }
   bash -n "$root/install.sh"
   while IFS= read -r -d '' file; do bash -n "$file"; done < <(find "$root" -type f -name '*.sh' -print0)
-  backup_path "$HEXTUNNEL_INSTALL_DIR"
-  rm -rf "$HEXTUNNEL_INSTALL_DIR"
-  install -d -m 755 "$HEXTUNNEL_INSTALL_DIR"
-  tar -C "$root" --exclude=.git -cf - . | tar -C "$HEXTUNNEL_INSTALL_DIR" -xf -
-  chmod 755 "$HEXTUNNEL_INSTALL_DIR/install.sh" "$HEXTUNNEL_INSTALL_DIR"/bin/*
+  backup_path "$NEXORA_TUNNEL_INSTALL_DIR"
+  rm -rf "$NEXORA_TUNNEL_INSTALL_DIR"
+  install -d -m 755 "$NEXORA_TUNNEL_INSTALL_DIR"
+  tar -C "$root" --exclude=.git -cf - . | tar -C "$NEXORA_TUNNEL_INSTALL_DIR" -xf -
+  chmod 755 "$NEXORA_TUNNEL_INSTALL_DIR/install.sh" "$NEXORA_TUNNEL_INSTALL_DIR"/bin/*
   rm -rf "$work"
 }
 
 # MEN-H7: verifica que la versión instalada tras ejecutar el instalador
-# firmado coincide con la del manifiesto. Si /opt/hextunnel/VERSION no
+# firmado coincide con la del manifiesto. Si /opt/nexora-tunnel/VERSION no
 # existe (instalación antigua sin ese archivo), se avisa y no se bloquea;
 # si existe y difiere, la actualización se niega.
 update_verify_installed_version() {
   local expected="$1" installed=""
   [[ -n "$expected" ]] || die "El manifiesto firmado no indica la versión esperada."
-  if [[ ! -s "${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}/VERSION" ]]; then
-    log_warn "No se encontró ${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}/VERSION; no se pudo verificar la versión instalada."
+  if [[ ! -s "${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}/VERSION" ]]; then
+    log_warn "No se encontró ${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}/VERSION; no se pudo verificar la versión instalada."
     return 0
   fi
-  installed="$(tr -d '\r\n' < "${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}/VERSION")"
+  installed="$(tr -d '\r\n' < "${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}/VERSION")"
   [[ "$installed" == "$expected" ]] \
     || die "La versión instalada ($installed) no coincide con la del manifiesto firmado ($expected)."
   log_success "Versión instalada verificada: $installed"
@@ -342,7 +342,7 @@ update_verify_installed_version() {
 # Fase 3: BadVPN viaja con udp-custom (no tiene artefacto: se compila en la
 # caja). Si el manifiesto trae un ref distinto del registrado, se recompila
 # con udp_custom_install_badvpn. La recompilación exige el SHA-256 bloqueado
-# del fuente (config/component-lock.env) o HEXTUNNEL_ALLOW_UNVERIFIED_
+# del fuente (config/component-lock.env) o NEXORA_TUNNEL_ALLOW_UNVERIFIED_
 # DOWNLOADS=1; sin él, se avisa y BadVPN queda pendiente (el check lo
 # seguirá mostrando como desactualizado) en lugar de compilar sin verificar.
 update_badvpn_from_manifest() {
@@ -360,13 +360,13 @@ update_badvpn_from_manifest() {
     log_warn "No se pudo recompilar BadVPN (falta udp_custom_install_badvpn); queda en ${installed_ref:-desconocido}."
     return 0
   fi
-  if [[ -z "${HEXTUNNEL_BADVPN_SHA256:-}" && "${HEXTUNNEL_ALLOW_UNVERIFIED_DOWNLOADS:-0}" != 1 ]]; then
+  if [[ -z "${NEXORA_TUNNEL_BADVPN_SHA256:-}" && "${NEXORA_TUNNEL_ALLOW_UNVERIFIED_DOWNLOADS:-0}" != 1 ]]; then
     log_warn "BadVPN $ref no se recompila: falta el SHA-256 bloqueado del fuente (config/component-lock.env)."
     return 0
   fi
   log_info "Recompilando BadVPN $ref (ref registrado: ${installed_ref:-ninguno})."
-  HEXTUNNEL_BADVPN_REF="$ref" udp_custom_install_badvpn
-  safe_restart_service hextunnel-badvpn "test -x /usr/local/libexec/hextunnel-badvpn-udpgw"
+  NEXORA_TUNNEL_BADVPN_REF="$ref" udp_custom_install_badvpn
+  safe_restart_service nexora-tunnel-badvpn "test -x /usr/local/libexec/nexora-tunnel-badvpn-udpgw"
 }
 
 # Fase 3: registra la versión instalada tras una actualización correcta.
@@ -431,7 +431,7 @@ update_record_component_version() {
 #      menú vivo: si el árbol del framework no corresponde al manifiesto
 #      (p. ej. framework sin actualizar), se muere cerrado.
 #   2. bash -n del instalador saneado y del menú saneado generado.
-#   3. El menú generado debe llevar `# hextunnel-version:
+#   3. El menú generado debe llevar `# nexora-tunnel-version:
 #      <FRAMEWORK_VERSION>`; si no, se aborta sin sustituir.
 #   4. backup_path de los tres menús instalados ANTES de tocarlos (el
 #      rollback restaura el menú anterior).
@@ -439,7 +439,7 @@ update_record_component_version() {
 #      chmod +x + copias a /usr/bin/menu y /usr/bin/Menu (el mismo flujo
 #      que legacy/modules/70-menu.sh). El menú actual no lleva el
 #      placeholder (lee el dominio en runtime de
-#      /etc/deekayvpn/domain.txt), así que el sed es hoy un no-op que se
+#      /etc/nexora-tunnel/deekayvpn/domain.txt), así que el sed es hoy un no-op que se
 #      conserva por paridad con el instalador.
 #   6. Valida que las funciones de cuentas estén presentes en el menú
 #      generado (create_user, delete_user, add_xray, del_xray, list_xray,
@@ -447,34 +447,34 @@ update_record_component_version() {
 #   7. El registro de versión lo escribe update_component después del
 #      éxito (update_record_component_version); en dry-run no se registra.
 #   8. Reinicio: ninguno. No se toca Xray ni ningún binario, ni cuentas,
-#      límites, DBs ni /etc/deekayvpn/*.
+#      límites, DBs ni /etc/nexora-tunnel/deekayvpn/*.
 #
 # En dry-run las verificaciones (1-3, 6) se ejecutan —solo leen el árbol
 # del framework y escriben en un temporal— y la sustitución solo se
 # registra con log_dry; no se toca nada instalado.
 #
 # Overrides para tests (nunca en producción):
-#   HEXTUNNEL_MENU_FILE_ALT      ruta de /usr/bin/menu.
-#   HEXTUNNEL_MENU_FILE_ALT_CAP  ruta de /usr/bin/Menu.
-#   HEXTUNNEL_DOMAIN_FILE        ruta de /etc/deekayvpn/domain.txt.
+#   NEXORA_TUNNEL_MENU_FILE_ALT      ruta de /usr/bin/menu.
+#   NEXORA_TUNNEL_MENU_FILE_ALT_CAP  ruta de /usr/bin/Menu.
+#   NEXORA_TUNNEL_DOMAIN_FILE        ruta de /etc/nexora-tunnel/deekayvpn/domain.txt.
 update_legacy_runtime_menu() {
   local version="$1"
   local root framework_version menu_source installer_source preparer
   local work sane_installer sane_menu generated_menu marker domain
   local primary alt alt_cap actual fn
-  root="${HEXTUNNEL_ROOT:-/opt/hextunnel}"
+  root="${NEXORA_TUNNEL_ROOT:-/opt/nexora-tunnel}"
   framework_version="$(versions_env_value FRAMEWORK_VERSION 2>/dev/null || true)"
   [[ -n "$framework_version" ]] || die "No se pudo leer FRAMEWORK_VERSION de versions.env."
   menu_source="$root/legacy/menu/menu.sh"
   installer_source="$root/legacy/install-all.sh"
   preparer="$root/scripts/prepare-legacy-runtime.sh"
-  primary="${HEXTUNNEL_MENU_FILE:-/usr/local/bin/menu}"
-  alt="${HEXTUNNEL_MENU_FILE_ALT:-/usr/bin/menu}"
-  alt_cap="${HEXTUNNEL_MENU_FILE_ALT_CAP:-/usr/bin/Menu}"
+  primary="${NEXORA_TUNNEL_MENU_FILE:-/usr/local/bin/menu}"
+  alt="${NEXORA_TUNNEL_MENU_FILE_ALT:-/usr/bin/menu}"
+  alt_cap="${NEXORA_TUNNEL_MENU_FILE_ALT_CAP:-/usr/bin/Menu}"
   [[ -r "$menu_source" ]] || die "No se encontró el menú del framework: $menu_source"
   [[ -r "$installer_source" ]] || die "No se encontró el instalador legacy: $installer_source"
   [[ -r "$preparer" ]] || die "No se encontró el saneador legacy: $preparer"
-  work="$(mktemp -d /tmp/hextunnel-update-legacy-runtime.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-update-legacy-runtime.XXXXXX)"
   sane_installer="$work/install-all.sh"
   sane_menu="$work/menu.sh"
   generated_menu="$work/menu.generated"
@@ -495,7 +495,7 @@ update_legacy_runtime_menu() {
   bash -n "$sane_installer" || { rm -rf "$work"; die "El instalador saneado no pasó la revisión de sintaxis."; }
   bash -n "$sane_menu" || { rm -rf "$work"; die "El menú generado no pasó la revisión de sintaxis."; }
   # 3. El menú generado debe llevar el marcador de la versión del framework.
-  marker="# hextunnel-version: $framework_version"
+  marker="# nexora-tunnel-version: $framework_version"
   grep -Fq "$marker" "$sane_menu" || { rm -rf "$work"; die "El menú generado no lleva el marcador $marker; se aborta sin sustituir."; }
   # 6. Funciones de cuentas presentes en el menú generado.
   for fn in create_user delete_user add_xray del_xray list_xray online_users add_zivpn add_hysteria2; do
@@ -507,7 +507,7 @@ update_legacy_runtime_menu() {
   backup_path "$alt_cap"
   # 5. Regenerar desde el menú saneado (el mismo flujo que 70-menu.sh).
   cp -f "$sane_menu" "$generated_menu"
-  domain="$(cat "${HEXTUNNEL_DOMAIN_FILE:-/etc/deekayvpn/domain.txt}" 2>/dev/null || true)"
+  domain="$(cat "${NEXORA_TUNNEL_DOMAIN_FILE:-/etc/nexora-tunnel/deekayvpn/domain.txt}" 2>/dev/null || true)"
   if [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]]; then
     sed -i "s|DOMAIN_PLACEHOLDER|$domain|g" "$generated_menu"
   elif [[ -n "$domain" ]]; then
@@ -515,7 +515,7 @@ update_legacy_runtime_menu() {
   fi
   chmod +x "$generated_menu"
   bash -n "$generated_menu" || { rm -rf "$work"; die "El menú regenerado no pasó la revisión de sintaxis."; }
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
     log_dry "regenerar $primary desde $menu_source (menú saneado verificado, $marker)"
     log_dry "copiar $primary a $alt y $alt_cap"
     rm -rf "$work"
@@ -535,7 +535,7 @@ update_legacy_runtime_menu() {
 
 update_component() {
   local component="$1" work manifest version changelog artifact=""
-  work="$(mktemp -d /tmp/hextunnel-update.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-update.XXXXXX)"
   update_fetch_verified_manifest "$work"
   manifest="$work/manifest.json"
   version="$(jq -r --arg component "$(update_manifest_component_name "$component")" '.components[$component].version // empty' "$manifest")"
@@ -555,12 +555,12 @@ update_component() {
     xray)
       artifact="$work/xray.zip"
       update_download_artifact "$manifest" xray "$artifact"
-      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_xray_archive "$artifact" "$UPDATE_ARTIFACT_SHA256"
+      [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_xray_archive "$artifact" "$UPDATE_ARTIFACT_SHA256"
       xray_validate
-      # Fase 3: con HEXTUNNEL_UPDATE_DEFER_XRAY_RESTART=1 el orquestador
+      # Fase 3: con NEXORA_TUNNEL_UPDATE_DEFER_XRAY_RESTART=1 el orquestador
       # difiere el reinicio al final de la corrida (Xray se reinicia el
       # último); sin él, el comportamiento es el de siempre.
-      if [[ "${HEXTUNNEL_UPDATE_DEFER_XRAY_RESTART:-0}" == 1 ]]; then
+      if [[ "${NEXORA_TUNNEL_UPDATE_DEFER_XRAY_RESTART:-0}" == 1 ]]; then
         log_info "Reinicio de Xray diferido al final de la corrida."
       else
         safe_restart_service xray "/usr/local/bin/xray run -test -config /etc/xray/config.json"
@@ -569,33 +569,33 @@ update_component() {
     hysteria2)
       artifact="$work/hysteria2"
       update_download_artifact "$manifest" hysteria2 "$artifact"
-      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_hysteria2_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
+      [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_hysteria2_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
       hysteria2_validate
       safe_restart_service hysteria2
       ;;
     zivpn)
       artifact="$work/zivpn"
       update_download_artifact "$manifest" zivpn "$artifact"
-      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_zivpn_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
+      [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_zivpn_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
       zivpn_validate
       safe_restart_service zivpn "jq empty /etc/zivpn/config.json"
       ;;
     ssh)
-      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_ssh_config_preserving
+      [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || update_ssh_config_preserving
       ;;
     hysteria)
       artifact="$work/sing-box.deb"
       update_download_artifact "$manifest" hysteria "$artifact"
-      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_hysteria_singbox "$artifact" "$UPDATE_ARTIFACT_SHA256"
+      [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_hysteria_singbox "$artifact" "$UPDATE_ARTIFACT_SHA256"
       hysteria_validate
-      safe_restart_service hextunnel-hysteria "/usr/local/bin/sing-box-hextunnel check -c /etc/hysteria1/config.json"
+      safe_restart_service nexora-tunnel-hysteria "/usr/local/bin/sing-box-nexora-tunnel check -c /etc/hysteria1/config.json"
       ;;
     slowdns)
       artifact="$work/sldns-server"
       update_download_artifact "$manifest" slowdns "$artifact"
-      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_slowdns_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
+      [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_slowdns_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
       slowdns_validate
-      safe_restart_service server-sldns "test -s /etc/default/hextunnel-slowdns"
+      safe_restart_service server-sldns "test -s /etc/default/nexora-tunnel-slowdns"
       ;;
     slipstream)
       update_slipstream_config_preserving
@@ -603,15 +603,15 @@ update_component() {
     udp-custom)
       artifact="$work/udp-custom"
       update_download_artifact "$manifest" udp-custom "$artifact"
-      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_udp_custom_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
+      [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || update_install_udp_custom_binary "$artifact" "$UPDATE_ARTIFACT_SHA256"
       # Fase 3: BadVPN viaja con udp-custom (se compila en la caja; ver
       # update_badvpn_from_manifest). Sin SHA bloqueado no se recompila.
-      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_badvpn_from_manifest "$manifest"
+      [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || update_badvpn_from_manifest "$manifest"
       udp_custom_validate
       safe_restart_service udp-custom "jq empty /etc/udp-custom/config.json"
       ;;
     webmin)
-      [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || update_webmin_via_apt
+      [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]] || update_webmin_via_apt
       ;;
     # MEN-H7: el artefacto "installer" es el install.sh del release. Ya se
     # descargó con el manifiesto firmado verificado y su SHA-256 comprobado
@@ -623,13 +623,13 @@ update_component() {
     installer)
       artifact="$work/installer.sh"
       update_download_artifact "$manifest" installer "$artifact"
-      if [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]]; then
+      if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" == 1 ]]; then
         log_info "Dry-run: el instalador firmado no se ejecuta."
       else
         bash -n "$artifact" || die "El instalador firmado no pasó la revisión de sintaxis."
         chmod 700 "$artifact"
-        HEXTUNNEL_UPGRADE_MANIFEST_URL="$(update_manifest_url)" \
-        HEXTUNNEL_UPGRADE_EXPECTED_VERSION="$version" \
+        NEXORA_TUNNEL_UPGRADE_MANIFEST_URL="$(update_manifest_url)" \
+        NEXORA_TUNNEL_UPGRADE_EXPECTED_VERSION="$version" \
           bash "$artifact" upgrade \
           || die "El instalador firmado terminó con error."
         update_verify_installed_version "$version"
@@ -642,7 +642,7 @@ update_component() {
   # Fase 3: registrar la versión instalada tras el éxito, antes del commit
   # (el registro queda cubierto por el backup transaccional). Mejor
   # esfuerzo: si no se puede registrar, se avisa y no falla la actualización.
-  if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]]; then
+  if [[ "${NEXORA_TUNNEL_DRY_RUN:-0}" != 1 ]]; then
     update_record_component_version "$component" "$version" "$manifest" \
       || log_warn "No se pudo registrar la versión instalada de $component."
   fi
@@ -654,7 +654,7 @@ update_component() {
 
 update_show_manifest() {
   local work status=0
-  work="$(mktemp -d /tmp/hextunnel-update.XXXXXX)"
+  work="$(mktemp -d /tmp/nexora-tunnel-update.XXXXXX)"
   if update_fetch_verified_manifest "$work"; then
     jq '{channel, released_at, components: (.components | with_entries(.value |= {version, changelog}))}' "$work/manifest.json"
   else

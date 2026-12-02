@@ -13,19 +13,19 @@ key_expires_at="$(date -u -d '-2 days' +%Y-%m-%dT%H:%M:%SZ)"
 activated_at="$(date -u -d '-3 days' +%Y-%m-%dT%H:%M:%SZ)"
 lease_at="$(date -u -d '+6 hours' +%Y-%m-%dT%H:%M:%SZ)"
 cat > "$TMP/license-state.env" <<EOF
-HEXTUNNEL_KEY_EXPIRES_AT='$key_expires_at'
-HEXTUNNEL_ACTIVATED_AT='$activated_at'
-HEXTUNNEL_INSTALLATION_PERMANENT=1
-HEXTUNNEL_RESELLER='Reseller Norte'
-HEXTUNNEL_LEASE_EXPIRES_AT='$lease_at'
-HEXTUNNEL_LICENSE_SUBJECT='203.0.113.10'
-HEXTUNNEL_INSTALLED_VERSION='1.0.0-rc.4'
-HEXTUNNEL_LAST_OPERATION='install'
+NEXORA_TUNNEL_KEY_EXPIRES_AT='$key_expires_at'
+NEXORA_TUNNEL_ACTIVATED_AT='$activated_at'
+NEXORA_TUNNEL_INSTALLATION_PERMANENT=1
+NEXORA_TUNNEL_RESELLER='Reseller Norte'
+NEXORA_TUNNEL_LEASE_EXPIRES_AT='$lease_at'
+NEXORA_TUNNEL_LICENSE_SUBJECT='203.0.113.10'
+NEXORA_TUNNEL_INSTALLED_VERSION='1.0.0-rc.4'
+NEXORA_TUNNEL_LAST_OPERATION='install'
 EOF
 printf 'test-activation-token\n' > "$TMP/activation.token"
 chmod 600 "$TMP/license-state.env" "$TMP/activation.token"
 
-status_output="$(HEXTUNNEL_LICENSE_STATE_DIR="$TMP" bash "$ROOT/bin/hextunnel-license" status)"
+status_output="$(NEXORA_TUNNEL_LICENSE_STATE_DIR="$TMP" bash "$ROOT/bin/nexora-tunnel-license" status)"
 grep -Fq '1.0.0-rc.4' <<< "$status_output"
 grep -Fq '203.0.113.10' <<< "$status_output"
 grep -Fq 'Estado: permanente' <<< "$status_output"
@@ -35,20 +35,20 @@ grep -Fq 'solo termina por revocación' <<< "$status_output"
 
 # MEN-L5: con un lease registrado, `remaining` mide la cuenta atrás del
 # lease (aquí ~6 h), no "permanente"; "permanente" solo sale sin lease.
-remaining_output="$(HEXTUNNEL_LICENSE_STATE_DIR="$TMP" bash "$ROOT/bin/hextunnel-license" remaining)"
+remaining_output="$(NEXORA_TUNNEL_LICENSE_STATE_DIR="$TMP" bash "$ROOT/bin/nexora-tunnel-license" remaining)"
 [[ "$remaining_output" =~ ^0d\ 0[56]h\ [0-9]{2}m$ ]]
 mkdir -p "$TMP/no-lease"
 cp "$TMP/activation.token" "$TMP/no-lease/activation.token"
-grep -v '^HEXTUNNEL_LEASE_EXPIRES_AT=' "$TMP/license-state.env" > "$TMP/no-lease/license-state.env"
+grep -v '^NEXORA_TUNNEL_LEASE_EXPIRES_AT=' "$TMP/license-state.env" > "$TMP/no-lease/license-state.env"
 chmod 600 "$TMP/no-lease/license-state.env" "$TMP/no-lease/activation.token"
-[[ "$(HEXTUNNEL_LICENSE_STATE_DIR="$TMP/no-lease" bash "$ROOT/bin/hextunnel-license" remaining)" == permanente ]]
-[[ "$(HEXTUNNEL_LICENSE_STATE_DIR="$TMP" bash "$ROOT/bin/hextunnel-license" reseller)" == 'Reseller Norte' ]]
+[[ "$(NEXORA_TUNNEL_LICENSE_STATE_DIR="$TMP/no-lease" bash "$ROOT/bin/nexora-tunnel-license" remaining)" == permanente ]]
+[[ "$(NEXORA_TUNNEL_LICENSE_STATE_DIR="$TMP" bash "$ROOT/bin/nexora-tunnel-license" reseller)" == 'Reseller Norte' ]]
 
 for file in \
-  "$ROOT/bin/hextunnel-license" \
-  "$ROOT/bin/hextunnel-install-license-runtime" \
-  "$ROOT/bin/hextunnel-private-install" \
-  "$ROOT/bin/hextunnel-private-upgrade"; do
+  "$ROOT/bin/nexora-tunnel-license" \
+  "$ROOT/bin/nexora-tunnel-install-license-runtime" \
+  "$ROOT/bin/nexora-tunnel-private-install" \
+  "$ROOT/bin/nexora-tunnel-private-upgrade"; do
   bash -n "$file"
 done
 
@@ -57,43 +57,43 @@ done
 # 0700 y ejecutarlo mediante bash, no informar que el archivo está ausente.
 private_package="$TMP/private-package"
 mkdir -p "$private_package/bin"
-cp "$ROOT/bin/hextunnel-private-install" "$private_package/bin/hextunnel-private-install"
-cat > "$private_package/bin/hextunnel-private-upgrade" <<'UPGRADE'
+cp "$ROOT/bin/nexora-tunnel-private-install" "$private_package/bin/nexora-tunnel-private-install"
+cat > "$private_package/bin/nexora-tunnel-private-upgrade" <<'UPGRADE'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 printf 'private-upgrade-executed\n'
 UPGRADE
-chmod 0600 "$private_package/bin/hextunnel-private-upgrade"
+chmod 0600 "$private_package/bin/nexora-tunnel-private-upgrade"
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
   private_upgrade_output="$(
     env \
-      HEXTUNNEL_LICENSE_PREVALIDATED=1 \
-      HEXTUNNEL_OPERATION=upgrade \
-      HEXTUNNEL_PRIVATE_PACKAGE_ROOT="$private_package" \
-      bash "$private_package/bin/hextunnel-private-install"
+      NEXORA_TUNNEL_LICENSE_PREVALIDATED=1 \
+      NEXORA_TUNNEL_OPERATION=upgrade \
+      NEXORA_TUNNEL_PRIVATE_PACKAGE_ROOT="$private_package" \
+      bash "$private_package/bin/nexora-tunnel-private-install"
   )"
 else
   private_upgrade_output="$(
     sudo -E env \
-      HEXTUNNEL_LICENSE_PREVALIDATED=1 \
-      HEXTUNNEL_OPERATION=upgrade \
-      HEXTUNNEL_PRIVATE_PACKAGE_ROOT="$private_package" \
-      bash "$private_package/bin/hextunnel-private-install"
+      NEXORA_TUNNEL_LICENSE_PREVALIDATED=1 \
+      NEXORA_TUNNEL_OPERATION=upgrade \
+      NEXORA_TUNNEL_PRIVATE_PACKAGE_ROOT="$private_package" \
+      bash "$private_package/bin/nexora-tunnel-private-install"
   )"
 fi
 [[ "$private_upgrade_output" == private-upgrade-executed ]]
-[[ "$(privileged stat -c '%a' "$private_package/bin/hextunnel-private-upgrade")" == 700 ]]
+[[ "$(privileged stat -c '%a' "$private_package/bin/nexora-tunnel-private-upgrade")" == 700 ]]
 
-grep -Fq '[[ -f "$private_updater" && -r "$private_updater" ]]' "$ROOT/bin/hextunnel-private-install"
-grep -Fq 'chmod 0700 "$private_updater"' "$ROOT/bin/hextunnel-private-install"
+grep -Fq '[[ -f "$private_updater" && -r "$private_updater" ]]' "$ROOT/bin/nexora-tunnel-private-install"
+grep -Fq 'chmod 0700 "$private_updater"' "$ROOT/bin/nexora-tunnel-private-install"
 
-license_runtime="$ROOT/bin/hextunnel-license"
+license_runtime="$ROOT/bin/nexora-tunnel-license"
 grep -Fq 'flock -w 30 9' "$license_runtime"
 grep -Fq 'atomic_update_lease' "$license_runtime"
 grep -Fq 'PUBLIC_KEY_FILE=' "$license_runtime"
 grep -Fq 'verify_public_key "$PUBLIC_KEY_FILE"' "$license_runtime"
 grep -Fq -- '--data-binary "@$request_file"' "$license_runtime"
-grep -Fq 'HEXTUNNEL_INSTALLATION_PERMANENT' "$license_runtime"
+grep -Fq 'NEXORA_TUNNEL_INSTALLATION_PERMANENT' "$license_runtime"
 ! grep -Fq 'expires_at <= current_time' "$license_runtime"
 
 # Ejercita una renovación firmada cuando la key informativa ya venció.
@@ -148,12 +148,12 @@ renew_env=(
   PATH="$TMP/mock-bin:$PATH"
   MOCK_CURL_LOG="$TMP/curl.log"
   MOCK_LEASE_RESPONSE="$TMP/lease-response.json"
-  HEXTUNNEL_LICENSE_STATE_DIR="$TMP"
-  HEXTUNNEL_LICENSE_PUBLIC_KEY_FILE="$TMP/license-public.pem"
-  HEXTUNNEL_LICENSE_PUBLIC_KEY_SHA256="$public_sha"
-  HEXTUNNEL_LICENSE_LOCK_FILE="$TMP/license.lock"
-  HEXTUNNEL_LEASE_ENDPOINT=https://license.test/lease
-  HEXTUNNEL_LICENSE_PUBLIC_KEY_URL=https://keys.test/public.pem
+  NEXORA_TUNNEL_LICENSE_STATE_DIR="$TMP"
+  NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_FILE="$TMP/license-public.pem"
+  NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_SHA256="$public_sha"
+  NEXORA_TUNNEL_LICENSE_LOCK_FILE="$TMP/license.lock"
+  NEXORA_TUNNEL_LEASE_ENDPOINT=https://license.test/lease
+  NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_URL=https://keys.test/public.pem
 )
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
   env "${renew_env[@]}" bash "$license_runtime" renew --quiet
@@ -161,59 +161,59 @@ else
   sudo -E env "${renew_env[@]}" bash "$license_runtime" renew --quiet
 fi
 
-privileged grep -Fq "HEXTUNNEL_LEASE_EXPIRES_AT=$new_lease" "$TMP/license-state.env"
-[[ "$(privileged grep -c '^HEXTUNNEL_LEASE_EXPIRES_AT=' "$TMP/license-state.env")" == 1 ]]
-privileged grep -Fq "HEXTUNNEL_KEY_EXPIRES_AT='$key_expires_at'" "$TMP/license-state.env"
-privileged grep -Fq "HEXTUNNEL_RESELLER='Reseller Norte'" "$TMP/license-state.env"
+privileged grep -Fq "NEXORA_TUNNEL_LEASE_EXPIRES_AT=$new_lease" "$TMP/license-state.env"
+[[ "$(privileged grep -c '^NEXORA_TUNNEL_LEASE_EXPIRES_AT=' "$TMP/license-state.env")" == 1 ]]
+privileged grep -Fq "NEXORA_TUNNEL_KEY_EXPIRES_AT='$key_expires_at'" "$TMP/license-state.env"
+privileged grep -Fq "NEXORA_TUNNEL_RESELLER='Reseller Norte'" "$TMP/license-state.env"
 [[ "$(privileged stat -c '%a' "$TMP/license-state.env")" == 600 ]]
 grep -Fq 'https://license.test/lease' "$TMP/curl.log"
 ! grep -Fq 'https://keys.test/public.pem' "$TMP/curl.log"
 
-runtime_installer="$ROOT/bin/hextunnel-install-license-runtime"
-grep -Fq 'hextunnel-license-renew.timer' "$runtime_installer"
+runtime_installer="$ROOT/bin/nexora-tunnel-install-license-runtime"
+grep -Fq 'nexora-tunnel-license-renew.timer' "$runtime_installer"
 # MEN-H7: el actualizador ya no descarga install.sh sin firmar; usa el
 # manifiesto firmado (URL + clave pública + firma .sig + artefacto installer).
 ! grep -Fq 'duckdns.org/install.sh' "$runtime_installer"
-grep -Fq 'HEXTUNNEL_STABLE_MANIFEST_URL' "$runtime_installer"
+grep -Fq 'NEXORA_TUNNEL_STABLE_MANIFEST_URL' "$runtime_installer"
 grep -Fq 'releases/latest/download/manifest.json' "$runtime_installer"
 grep -Fq 'manifest.json.sig' "$runtime_installer"
 grep -Fq 'openssl dgst -sha256 -verify' "$runtime_installer"
 grep -Fq -- '--arg component installer' "$runtime_installer"
-grep -Fq 'HEXTUNNEL_UPGRADE_EXPECTED_VERSION' "$runtime_installer"
+grep -Fq 'NEXORA_TUNNEL_UPGRADE_EXPECTED_VERSION' "$runtime_installer"
 grep -Fq 'update-public.pem' "$runtime_installer"
 grep -Fq 'install.sh" upgrade' "$runtime_installer"
-grep -Fq 'HEXTUNNEL_BRANDED_MENU=1' "$runtime_installer"
-grep -Fq 'hextunnel-arm64-menu' "$runtime_installer"
+grep -Fq 'NEXORA_TUNNEL_BRANDED_MENU=1' "$runtime_installer"
+grep -Fq 'nexora-tunnel-arm64-menu' "$runtime_installer"
 grep -Fq 'Activación: permanente' "$runtime_installer"
-grep -Fq 'hextunnel-license reseller' "$runtime_installer"
+grep -Fq 'nexora-tunnel-license reseller' "$runtime_installer"
 grep -Fq '@Gh0stDeveloper' "$runtime_installer"
 grep -Fq '@Jotchua_DevzZ' "$runtime_installer"
 
-optimized_menu="$ROOT/bin/hextunnel-arm64-menu"
+optimized_menu="$ROOT/bin/nexora-tunnel-arm64-menu"
 # El panel optimizado inserta códigos de color entre la etiqueta y el valor.
 # Validamos los elementos semánticos y la consulta dinámica al runtime, no una
 # cadena literal acoplada al formato visual del menú anterior.
 grep -Fq 'ACTIVACIÓN:' "$optimized_menu"
 grep -Fq 'permanente' "$optimized_menu"
-grep -Fq 'hextunnel-license reseller' "$optimized_menu"
+grep -Fq 'nexora-tunnel-license reseller' "$optimized_menu"
 grep -Fq 'Estado de licencia' "$optimized_menu"
 
-upgrade="$ROOT/bin/hextunnel-private-upgrade"
+upgrade="$ROOT/bin/nexora-tunnel-private-upgrade"
 grep -Fq 'transaction_begin licensed-framework-upgrade' "$upgrade"
 grep -Fq 'backup_paths' "$upgrade"
 grep -Fq 'install_framework' "$upgrade"
-grep -Fq 'hextunnel-install-license-runtime' "$upgrade"
+grep -Fq 'nexora-tunnel-install-license-runtime' "$upgrade"
 grep -Fq 'module_validate "$module"' "$upgrade"
-grep -Fq 'hextunnel-license status' "$upgrade"
-grep -Fq 'systemctl is-active --quiet hextunnel-license-renew.timer' "$upgrade"
+grep -Fq 'nexora-tunnel-license status' "$upgrade"
+grep -Fq 'systemctl is-active --quiet nexora-tunnel-license-renew.timer' "$upgrade"
 commit_line="$(grep -nF 'transaction_commit' "$upgrade" | cut -d: -f1)"
 validation_line="$(grep -nF 'module_validate "$module"' "$upgrade" | cut -d: -f1)"
-runtime_line="$(grep -nF 'hextunnel-install-license-runtime' "$upgrade" | tail -n1 | cut -d: -f1)"
+runtime_line="$(grep -nF 'nexora-tunnel-install-license-runtime' "$upgrade" | tail -n1 | cut -d: -f1)"
 [[ "$commit_line" -gt "$validation_line" && "$commit_line" -gt "$runtime_line" ]]
 
 commit_line="$(grep -nF 'transaction_commit' "$upgrade" | cut -d: -f1)"
 validation_line="$(grep -nF 'module_validate "$module"' "$upgrade" | cut -d: -f1)"
-runtime_line="$(grep -nF 'hextunnel-install-license-runtime' "$upgrade" | tail -n1 | cut -d: -f1)"
+runtime_line="$(grep -nF 'nexora-tunnel-install-license-runtime' "$upgrade" | tail -n1 | cut -d: -f1)"
 [[ "$commit_line" -gt "$validation_line" && "$commit_line" -gt "$runtime_line" ]]
 # MEN-H7: la actualización privada verifica la versión instalada contra la
 # del paquete antes de confirmar.
@@ -222,13 +222,13 @@ grep -Fq 'no coincide con la del paquete' "$upgrade"
 
 # MEN-H7: cableado del manifiesto firmado (URL por defecto, caso installer,
 # comando upgrade, clave pública). La URL estable es el mismo literal en
-# lib/update.sh, config/hextunnel.env.example y el actualizador generado.
+# lib/update.sh, config/nexora-tunnel.env.example y el actualizador generado.
 update_lib="$ROOT/lib/update.sh"
 grep -Fq 'releases/latest/download/manifest.json' "$update_lib"
 grep -Fq 'installer)' "$update_lib"
 grep -Fq 'update_verify_installed_version' "$update_lib"
-grep -Fq 'HEXTUNNEL_UPGRADE_EXPECTED_VERSION' "$update_lib"
-grep -Fq 'HEXTUNNEL_UPGRADE_MANIFEST_URL' "$update_lib"
+grep -Fq 'NEXORA_TUNNEL_UPGRADE_EXPECTED_VERSION' "$update_lib"
+grep -Fq 'NEXORA_TUNNEL_UPGRADE_MANIFEST_URL' "$update_lib"
 grep -Fq 'El manifiesto o su firma llegaron vacíos' "$update_lib"
 installer_sh="$ROOT/install.sh"
 grep -Fq 'upgrade)' "$installer_sh"
@@ -237,14 +237,14 @@ grep -Fq 'bootstrap_validate_url' "$installer_sh"
 grep -Fq 'upgrade_verify_installed_version' "$installer_sh"
 grep -Fq 'install_update_public_key_if_shipped' "$installer_sh"
 grep -Fq 'upgrade_installed_modules' "$installer_sh"
-grep -Fq 'releases/latest/download/manifest.json' "$ROOT/config/hextunnel.env.example"
+grep -Fq 'releases/latest/download/manifest.json' "$ROOT/config/nexora-tunnel.env.example"
 grep -Fq 'releases/latest/download/manifest.json' "$runtime_installer"
 for file in \
   "$ROOT/lib/update.sh" \
   "$ROOT/install.sh" \
-  "$ROOT/bin/hextunnel-update" \
-  "$ROOT/bin/hextunnel-install-license-runtime" \
-  "$ROOT/bin/hextunnel-private-upgrade" \
+  "$ROOT/bin/nexora-tunnel-update" \
+  "$ROOT/bin/nexora-tunnel-install-license-runtime" \
+  "$ROOT/bin/nexora-tunnel-private-upgrade" \
   "$ROOT/scripts/build-update-manifest.sh"; do
   bash -n "$file"
 done
@@ -255,7 +255,7 @@ if command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' 2>/dev/null; t
 fi
 # El publicador de releases exige la clave privada como secreto y la pública
 # en el repo; el constructor del manifiesto exige que sean pareja.
-grep -Fq 'HEXTUNNEL_UPDATE_SIGNING_KEY' "$ROOT/.github/workflows/publish-update-manifest.yml"
+grep -Fq 'NEXORA_TUNNEL_UPDATE_SIGNING_KEY' "$ROOT/.github/workflows/publish-update-manifest.yml"
 grep -Fq 'config/update-public.pem' "$ROOT/.github/workflows/publish-update-manifest.yml"
 grep -Fq 'manifest.json.sig' "$ROOT/.github/workflows/publish-update-manifest.yml"
 grep -Fq 'build-update-manifest.sh' "$ROOT/.github/workflows/publish-update-manifest.yml"
@@ -276,12 +276,12 @@ if command -v python3 >/dev/null 2>&1; then
   cat > "$manifest_dir/install.sh" <<'STUB'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-marker="${HEXTUNNEL_INSTALLER_MARKER:-/tmp/hextunnel-installer-marker}"
+marker="${NEXORA_TUNNEL_INSTALLER_MARKER:-/tmp/nexora-tunnel-installer-marker}"
 printf 'args:%s\n' "$*" >> "$marker"
-printf 'expected:%s\n' "${HEXTUNNEL_UPGRADE_EXPECTED_VERSION:-}" >> "$marker"
-install_dir="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
+printf 'expected:%s\n' "${NEXORA_TUNNEL_UPGRADE_EXPECTED_VERSION:-}" >> "$marker"
+install_dir="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}"
 mkdir -p "$install_dir"
-printf '%s\n' "${HEXTUNNEL_UPGRADE_EXPECTED_VERSION:-}" > "$install_dir/VERSION"
+printf '%s\n' "${NEXORA_TUNNEL_UPGRADE_EXPECTED_VERSION:-}" > "$install_dir/VERSION"
 STUB
   chmod 700 "$manifest_dir/install.sh"
   printf 'framework-dummy\n' > "$manifest_dir/framework.tar.gz"
@@ -346,15 +346,15 @@ STUB
     transaction_fail() { :; }
     backup_path() { :; }
     backup_paths() { :; }
-    export HEXTUNNEL_UPDATE_CHANNEL="${HEXTUNNEL_UPDATE_CHANNEL:-stable}"
-    export HEXTUNNEL_ARCH=amd64
-    export HEXTUNNEL_STABLE_MANIFEST_URL="${HEXTUNNEL_STABLE_MANIFEST_URL:-http://127.0.0.1:$manifest_port/manifest.json}"
-    export HEXTUNNEL_TESTING_MANIFEST_URL=""
-    export HEXTUNNEL_UPDATE_PUBLIC_KEY="${HEXTUNNEL_UPDATE_PUBLIC_KEY:-$TMP/update-public.pem}"
-    export HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
-    export HEXTUNNEL_DRY_RUN=0
-    export HEXTUNNEL_INSTALL_DIR="$TMP/fake-install"
-    export HEXTUNNEL_INSTALLER_MARKER="$TMP/installer.marker"
+    export NEXORA_TUNNEL_UPDATE_CHANNEL="${NEXORA_TUNNEL_UPDATE_CHANNEL:-stable}"
+    export NEXORA_TUNNEL_ARCH=amd64
+    export NEXORA_TUNNEL_STABLE_MANIFEST_URL="${NEXORA_TUNNEL_STABLE_MANIFEST_URL:-http://127.0.0.1:$manifest_port/manifest.json}"
+    export NEXORA_TUNNEL_TESTING_MANIFEST_URL=""
+    export NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="${NEXORA_TUNNEL_UPDATE_PUBLIC_KEY:-$TMP/update-public.pem}"
+    export NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1
+    export NEXORA_TUNNEL_DRY_RUN=0
+    export NEXORA_TUNNEL_INSTALL_DIR="$TMP/fake-install"
+    export NEXORA_TUNNEL_INSTALLER_MARKER="$TMP/installer.marker"
     # shellcheck disable=SC1091
     source "$ROOT/lib/update.sh"
   }
@@ -386,12 +386,12 @@ STUB
   mv "$manifest_dir/manifest.json.sig.bak" "$manifest_dir/manifest.json.sig"
   [[ ! -e "$TMP/installer.marker" ]]
   # Sin clave pública -> falla cerrado antes de descargar nada.
-  if ( HEXTUNNEL_UPDATE_PUBLIC_KEY="$TMP/no-such-key.pem" update_test_env; update_fetch_verified_manifest "$TMP/w-missing-key" ); then
+  if ( NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="$TMP/no-such-key.pem" update_test_env; update_fetch_verified_manifest "$TMP/w-missing-key" ); then
     echo 'MEN-H7: manifiesto aceptado sin clave pública' >&2
     exit 1
   fi
   # Canal inválido -> falla cerrado.
-  if ( HEXTUNNEL_UPDATE_CHANNEL=bogus update_test_env; update_fetch_verified_manifest "$TMP/w-bad-channel" ); then
+  if ( NEXORA_TUNNEL_UPDATE_CHANNEL=bogus update_test_env; update_fetch_verified_manifest "$TMP/w-bad-channel" ); then
     echo 'MEN-H7: canal inválido aceptado' >&2
     exit 1
   fi
@@ -425,9 +425,9 @@ STUB
   openssl dgst -sha256 -sign "$TMP/update-private.pem" \
     -out "$manifest_dir/manifest.json.sig" "$manifest_dir/manifest.json"
   if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
-    standalone_cmd=(env HEXTUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$manifest_port/manifest.json" HEXTUNNEL_UPDATE_PUBLIC_KEY="$TMP/update-public.pem" HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1 bash "$TMP/standalone/install.sh" upgrade)
+    standalone_cmd=(env NEXORA_TUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$manifest_port/manifest.json" NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="$TMP/update-public.pem" NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1 bash "$TMP/standalone/install.sh" upgrade)
   else
-    standalone_cmd=(sudo -E env HEXTUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$manifest_port/manifest.json" HEXTUNNEL_UPDATE_PUBLIC_KEY="$TMP/update-public.pem" HEXTUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1 bash "$TMP/standalone/install.sh" upgrade)
+    standalone_cmd=(sudo -E env NEXORA_TUNNEL_STABLE_MANIFEST_URL="http://127.0.0.1:$manifest_port/manifest.json" NEXORA_TUNNEL_UPDATE_PUBLIC_KEY="$TMP/update-public.pem" NEXORA_TUNNEL_UPDATE_ALLOW_HTTP_LOOPBACK=1 bash "$TMP/standalone/install.sh" upgrade)
   fi
   if (cd "$TMP/standalone" && "${standalone_cmd[@]}" > "$TMP/standalone.out" 2>&1); then
     echo 'MEN-H7: install.sh autónomo aceptó un manifiesto sin framework' >&2
@@ -445,7 +445,7 @@ fi
 # El estado simulado anterior permanece en rc.4 para comprobar compatibilidad.
 # La fuente actual debe conservar un número de versión válido (release o
 # release candidate) sin acoplar este test a cada incremento de versión:
-# el framework ya está en 1.1.0, así que 1.0.0-rc.N dejó de ser la forma.
+# el framework ya está en 1.2.0, así que 1.0.0-rc.N dejó de ser la forma.
 current_version="$(tr -d '\r\n' < "$ROOT/VERSION")"
 [[ "$current_version" =~ ^1\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
 echo 'permanent activation runtime: ok'

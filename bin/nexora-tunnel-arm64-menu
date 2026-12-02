@@ -6,39 +6,39 @@ RED='\033[1;31m'; GREEN='\033[1;32m'; YELLOW='\033[1;33m'; CYAN='\033[1;36m'
 WHITE='\033[1;37m'; GRAY='\033[38;5;245m'; ACC='\033[38;5;44m'; NC='\033[0m'; BOLD='\033[1m'
 
 # MEN-H6: este menú es solo para el flujo privado (con licencia). En una
-# instalación sin licencia, hextunnel-license y hextunnel-upgrade no existen:
+# instalación sin licencia, nexora-tunnel-license y nexora-tunnel-upgrade no existen:
 # las opciones que los usan muestran un aviso en lugar de fallar con
 # "command not found". Los flags se calculan una vez al arrancar.
 HAVE_LICENSE=0
 HAVE_UPGRADE=0
-if command -v hextunnel-license >/dev/null 2>&1; then HAVE_LICENSE=1; fi
-if command -v hextunnel-upgrade >/dev/null 2>&1; then HAVE_UPGRADE=1; fi
+if command -v nexora-tunnel-license >/dev/null 2>&1; then HAVE_LICENSE=1; fi
+if command -v nexora-tunnel-upgrade >/dev/null 2>&1; then HAVE_UPGRADE=1; fi
 
 license_status_or_unavailable() {
   if ((HAVE_LICENSE == 1)); then
-    hextunnel-license status
+    nexora-tunnel-license status
   else
     printf 'La activación por licencia no está disponible en esta instalación sin licencia.\n'
   fi
 }
 license_reseller_or_unavailable() {
   if ((HAVE_LICENSE == 1)); then
-    hextunnel-license status
-    printf '\nReseller: '; hextunnel-license reseller
+    nexora-tunnel-license status
+    printf '\nReseller: '; nexora-tunnel-license reseller
   else
     printf 'La activación por licencia no está disponible en esta instalación sin licencia.\n'
   fi
 }
 license_renew_or_unavailable() {
   if ((HAVE_LICENSE == 1)); then
-    hextunnel-license renew
+    nexora-tunnel-license renew
   else
     printf 'La renovación de licencia no está disponible en esta instalación sin licencia.\n'
   fi
 }
 upgrade_or_unavailable() {
   if ((HAVE_UPGRADE == 1)); then
-    hextunnel-upgrade
+    nexora-tunnel-upgrade
   else
     printf 'La actualización privada no está disponible en esta instalación sin licencia.\n'
   fi
@@ -67,15 +67,15 @@ confirm() { local a; read -r -p "$1 [s/N]: " a; [[ "$a" =~ ^[SsYy]$ ]]; }
 
 public_ip() { curl -4 -fsS --connect-timeout 2 --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}'; }
 public_host() {
-  local host="${HEXTUNNEL_DOMAIN:-}"
-  [[ -n "$host" ]] || host="$(awk -F= '$1=="HEXTUNNEL_DOMAIN" {gsub(/[\047\042]/,"",$2); print $2}' /etc/hextunnel/hextunnel.env 2>/dev/null | tail -n1)"
-  [[ -n "$host" ]] || host="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || true)"
+  local host="${NEXORA_TUNNEL_DOMAIN:-}"
+  [[ -n "$host" ]] || host="$(awk -F= '$1=="NEXORA_TUNNEL_DOMAIN" {gsub(/[\047\042]/,"",$2); print $2}' /etc/nexora-tunnel/nexora-tunnel.env 2>/dev/null | tail -n1)"
+  [[ -n "$host" ]] || host="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || true)"
   [[ -n "$host" ]] || host="$(public_ip)"
   printf '%s' "$host"
 }
 health() {
   local u active=0 total=0
-  for u in ssh xray hextunnel-hysteria hysteria2 zivpn webmin; do
+  for u in ssh xray nexora-tunnel-hysteria hysteria2 zivpn webmin; do
     systemctl show "$u" >/dev/null 2>&1 || continue
     total=$((total+1)); systemctl is-active --quiet "$u" && active=$((active+1))
   done
@@ -85,13 +85,13 @@ header() {
   local os arch ip host version reseller ram activation_label
   os="$(. /etc/os-release 2>/dev/null; printf '%s %s' "${ID:-linux}" "${VERSION_ID:-}")"
   arch="$(uname -m)"; ip="$(public_ip)"; host="$(public_host)"
-  # MEN-L10: la versión nunca queda vacía: si hextunnel no existe o no
+  # MEN-L10: la versión nunca queda vacía: si nexora-tunnel no existe o no
   # devuelve nada, se muestra "desconocida".
-  version="$(hextunnel version 2>/dev/null | awk '{print $3}' || true)"
+  version="$(nexora-tunnel version 2>/dev/null | awk '{print $3}' || true)"
   [[ -n "$version" ]] || version=desconocida
   # MEN-H6: sin licencia no hay reseller que mostrar.
   if ((HAVE_LICENSE == 1)); then
-    reseller="$(hextunnel-license reseller 2>/dev/null || printf 'sin licencia')"
+    reseller="$(nexora-tunnel-license reseller 2>/dev/null || printf 'sin licencia')"
     activation_label="${GREEN}permanente${NC}"
   else
     reseller='sin licencia'
@@ -110,7 +110,7 @@ header() {
 }
 
 expiry() { [[ "$1" =~ ^[1-9][0-9]*$ ]] && date -d "+$1 days" +%Y-%m-%d; }
-list_accounts() { hextunnel-account list 2>/dev/null | awk -v p="$1" 'NR==1 || $1==p' || true; }
+list_accounts() { nexora-tunnel-account list 2>/dev/null | awk -v p="$1" 'NR==1 || $1==p' || true; }
 create_account() {
   local p="$1" user days exp sessions=0
   clear_screen; top; title "${WHITE}${BOLD}CREAR CUENTA ${p^^}${NC}"; bottom
@@ -121,11 +121,11 @@ create_account() {
   if [[ "$p" == ssh ]]; then
     read -r -p 'Máximo de sesiones [1]: ' sessions; sessions="${sessions:-1}"
   fi
-  if hextunnel-account create "$p" "$user" "$exp" "$sessions" 0 0; then
-    hextunnel-account show "$p" "$user" || true
+  if nexora-tunnel-account create "$p" "$user" "$exp" "$sessions" 0 0; then
+    nexora-tunnel-account show "$p" "$user" || true
   else
     # MEN-L10: el menú muestra su propio error; antes, si create fallaba,
-    # solo quedaba el mensaje de hextunnel-account y el menú seguía como si
+    # solo quedaba el mensaje de nexora-tunnel-account y el menú seguía como si
     # nada (o el usuario no veía por qué no apareció la cuenta).
     printf "${RED}No se pudo crear la cuenta %s/%s. Revisa el usuario, la fecha y los registros de Nexora Tunnel.${NC}\n" "$p" "$user"
   fi
@@ -135,14 +135,14 @@ renew_account() {
   local p="$1" user days exp
   clear_screen; list_accounts "$p"; read -r -p 'Usuario: ' user; read -r -p 'Nueva validez en días: ' days
   exp="$(expiry "$days")" || { printf "${RED}Validez inválida.${NC}\n"; pause_menu; return; }
-  hextunnel-account renew "$p" "$user" "$exp"; pause_menu
+  nexora-tunnel-account renew "$p" "$user" "$exp"; pause_menu
 }
 account_action() {
   local action="$1" p="$2" user
   clear_screen; list_accounts "$p"; read -r -p 'Usuario: ' user
   [[ -n "$user" ]] || { printf 'Usuario vacío.\n'; pause_menu; return; }
   if [[ "$action" == delete ]] && ! confirm "Eliminar definitivamente $p/$user"; then return; fi
-  hextunnel-account "$action" "$p" "$user"; pause_menu
+  nexora-tunnel-account "$action" "$p" "$user"; pause_menu
 }
 account_menu() {
   local p="$1" label="$2" op
@@ -168,8 +168,8 @@ xray_menu() {
     read -r -p 'Selecciona una opción: ' op
     case "$op" in
       1) account_menu vless VLESS;; 2) account_menu vmess VMESS;; 3) account_menu trojan TROJAN;;
-      4) clear_screen; hextunnel-account list | awk 'NR==1 || $1=="vless" || $1=="vmess" || $1=="trojan"'; pause_menu;;
-      5) /usr/local/sbin/hextunnel-xray-expire; pause_menu;; 0) return;;
+      4) clear_screen; nexora-tunnel-account list | awk 'NR==1 || $1=="vless" || $1=="vmess" || $1=="trojan"'; pause_menu;;
+      5) /usr/local/sbin/nexora-tunnel-xray-expire; pause_menu;; 0) return;;
       *) invalid_option "$op";;
     esac
   done
@@ -185,7 +185,7 @@ connections_menu() {
       2) clear_screen; ss -Htnp state established 2>/dev/null || true; pause_menu;;
       3) clear_screen; ss -Hunp 2>/dev/null || true; pause_menu;;
       4) clear_screen; ss -lntup 2>/dev/null || true; pause_menu;;
-      5) clear_screen; hextunnel-account monitor; pause_menu;; 0) return;;
+      5) clear_screen; nexora-tunnel-account monitor; pause_menu;; 0) return;;
       *) invalid_option "$op";;
     esac
   done
@@ -193,19 +193,19 @@ connections_menu() {
 managed_units() {
   cat <<'UNITS'
 ssh
-hextunnel-sslh
+nexora-tunnel-sslh
 stunnel4
 fail2ban
 xray
-hextunnel-haproxy
-hextunnel-hysteria-nat
-hextunnel-hysteria
+nexora-tunnel-haproxy
+nexora-tunnel-hysteria-nat
+nexora-tunnel-hysteria
 hysteria2
-hextunnel-zivpn-nat
+nexora-tunnel-zivpn-nat
 zivpn
 webmin
-hextunnel-health.timer
-hextunnel-license-renew.timer
+nexora-tunnel-health.timer
+nexora-tunnel-license-renew.timer
 UNITS
 }
 service_table() {
@@ -251,17 +251,17 @@ backup_menu() {
     item 1 'Crear respaldo'; item 2 'Listar respaldos'; item 3 'Verificar respaldo'; item 4 'Mostrar contenido'; item 5 'Restaurar respaldo'; item 0 "${GRAY}Atrás${NC}"; bottom
     read -r -p 'Selecciona una opción: ' op
     case "$op" in
-      1) clear_screen; hextunnel-backup create; pause_menu;;
-      2) clear_screen; find /var/backups/hextunnel -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.age' \) -printf '%TY-%Tm-%Td %TH:%TM %10s %p\n' 2>/dev/null | sort -r; pause_menu;;
-      3) read -r -p 'Ruta: ' file; hextunnel-backup verify "$file"; pause_menu;;
-      4) read -r -p 'Ruta: ' file; hextunnel-backup list "$file"; pause_menu;;
-      5) read -r -p 'Ruta: ' file; host="$(hostname)"; confirm "Restaurar $file" && hextunnel-backup restore "$file" --confirm-host "$host"; pause_menu;; 0) return;;
+      1) clear_screen; nexora-tunnel-backup create; pause_menu;;
+      2) clear_screen; find /var/backups/nexora-tunnel -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.age' \) -printf '%TY-%Tm-%Td %TH:%TM %10s %p\n' 2>/dev/null | sort -r; pause_menu;;
+      3) read -r -p 'Ruta: ' file; nexora-tunnel-backup verify "$file"; pause_menu;;
+      4) read -r -p 'Ruta: ' file; nexora-tunnel-backup list "$file"; pause_menu;;
+      5) read -r -p 'Ruta: ' file; host="$(hostname)"; confirm "Restaurar $file" && nexora-tunnel-backup restore "$file" --confirm-host "$host"; pause_menu;; 0) return;;
       *) invalid_option "$op";;
     esac
   done
 }
 enable_bbr() {
-  cat > /etc/sysctl.d/99-hextunnel-bbr.conf <<'BBRCONF'
+  cat > /etc/sysctl.d/99-nexora-tunnel-bbr.conf <<'BBRCONF'
 net.core.default_qdisc=fq
 net.ipv4.tcp_congestion_control=bbr
 BBRCONF
@@ -275,7 +275,7 @@ utilities_menu() {
     item 6 'Activar BBR'; item 7 'Errores recientes'; item 8 'Estado de licencia'; item 9 'Actualizar Nexora Tunnel'; item 0 "${GRAY}Atrás${NC}"; bottom
     read -r -p 'Selecciona una opción: ' op
     case "$op" in
-      1) clear_screen; hextunnel status; pause_menu;; 2) clear_screen; hextunnel doctor || true; pause_menu;; 3) clear_screen; ss -lntup; pause_menu;;
+      1) clear_screen; nexora-tunnel status; pause_menu;; 2) clear_screen; nexora-tunnel doctor || true; pause_menu;; 3) clear_screen; ss -lntup; pause_menu;;
       4) clear_screen; command -v nft >/dev/null && nft list ruleset || iptables -S; pause_menu;; 5) clear_screen; uptime; free -h; df -h /; pause_menu;;
       6) clear_screen; printf 'Actual: %s\n' "$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || true)"; confirm 'Activar BBR' && enable_bbr; pause_menu;;
       7) clear_screen; journalctl -p err -n 100 --no-pager; pause_menu;; 8) clear_screen; license_status_or_unavailable; pause_menu;; 9) clear_screen; upgrade_or_unavailable; pause_menu;; 0) return;;
@@ -284,12 +284,12 @@ utilities_menu() {
   done
 }
 change_domain() {
-  local domain config=/etc/hextunnel/hextunnel.env tmp
+  local domain config=/etc/nexora-tunnel/nexora-tunnel.env tmp
   read -r -p 'Nuevo dominio o IP: ' domain
   [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || { printf 'Valor inválido.\n'; return 1; }
-  install -d -m 700 /etc/hextunnel; touch "$config"; chmod 600 "$config"
-  tmp="$(mktemp /tmp/hextunnel-domain.XXXXXX)"; awk '$0 !~ /^HEXTUNNEL_DOMAIN=/' "$config" > "$tmp"
-  printf 'HEXTUNNEL_DOMAIN=%q\n' "$domain" >> "$tmp"; install -m 600 "$tmp" "$config"; rm -f "$tmp"
+  install -d -m 700 /etc/nexora-tunnel; touch "$config"; chmod 600 "$config"
+  tmp="$(mktemp /tmp/nexora-tunnel-domain.XXXXXX)"; awk '$0 !~ /^NEXORA_TUNNEL_DOMAIN=/' "$config" > "$tmp"
+  printf 'NEXORA_TUNNEL_DOMAIN=%q\n' "$domain" >> "$tmp"; install -m 600 "$tmp" "$config"; rm -f "$tmp"
 }
 advanced_menu() {
   local op module
@@ -300,13 +300,13 @@ advanced_menu() {
     read -r -p 'Selecciona una opción: ' op
     case "$op" in
       1) clear_screen; change_domain; pause_menu;;
-      2) printf 'Módulos: ssh xray hysteria hysteria2 zivpn webmin\n'; read -r -p 'Módulo: ' module; hextunnel install "$module" --no-reboot; pause_menu;;
-      3) read -r -p 'Módulo: ' module; confirm "Desinstalar $module" && hextunnel uninstall "$module"; pause_menu;;
+      2) printf 'Módulos: ssh xray hysteria hysteria2 zivpn webmin\n'; read -r -p 'Módulo: ' module; nexora-tunnel install "$module" --no-reboot; pause_menu;;
+      3) read -r -p 'Módulo: ' module; confirm "Desinstalar $module" && nexora-tunnel uninstall "$module"; pause_menu;;
       4) clear_screen; license_reseller_or_unavailable; pause_menu;;
       5) license_renew_or_unavailable; pause_menu;;
-      6) clear_screen; find /var/lib/hextunnel/transactions -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -r | head -n 20; pause_menu;;
-      7) clear_screen; hextunnel preflight ssh xray hysteria hysteria2 zivpn webmin; pause_menu;;
-      8) confirm 'Desinstalar todos los módulos' && hextunnel uninstall --all; pause_menu;; 0) return;;
+      6) clear_screen; find /var/lib/nexora-tunnel/transactions -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -r | head -n 20; pause_menu;;
+      7) clear_screen; nexora-tunnel preflight ssh xray hysteria hysteria2 zivpn webmin; pause_menu;;
+      8) confirm 'Desinstalar todos los módulos' && nexora-tunnel uninstall --all; pause_menu;; 0) return;;
       *) invalid_option "$op";;
     esac
   done

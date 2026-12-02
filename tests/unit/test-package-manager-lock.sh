@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-TMP="$(mktemp -d /tmp/hextunnel-package-manager-test.XXXXXX)"
+TMP="$(mktemp -d /tmp/nexora-tunnel-package-manager-test.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/mock-bin"
@@ -53,14 +53,14 @@ export PATH="$TMP/mock-bin:$PATH"
 export MOCK_APT_LOG="$TMP/apt.log"
 export MOCK_DPKG_LOG="$TMP/dpkg.log"
 export MOCK_LOCK_FILE="$TMP/dpkg-lock"
-export HEXTUNNEL_APT_LOCK_FILES="$MOCK_LOCK_FILE"
-export HEXTUNNEL_TMP_DIR="$TMP/test-tmp"
-export HEXTUNNEL_ROOT="$ROOT"
-export HEXTUNNEL_DRY_RUN=0
-export HEXTUNNEL_APT_LOCK_TIMEOUT=37
-export HEXTUNNEL_APT_LOCK_POLL_INTERVAL=1
-export HEXTUNNEL_APT_LOCK_HEARTBEAT=2
-export HEXTUNNEL_PREFETCH_ENABLED=0
+export NEXORA_TUNNEL_APT_LOCK_FILES="$MOCK_LOCK_FILE"
+export NEXORA_TUNNEL_TMP_DIR="$TMP/test-tmp"
+export NEXORA_TUNNEL_ROOT="$ROOT"
+export NEXORA_TUNNEL_DRY_RUN=0
+export NEXORA_TUNNEL_APT_LOCK_TIMEOUT=37
+export NEXORA_TUNNEL_APT_LOCK_POLL_INTERVAL=1
+export NEXORA_TUNNEL_APT_LOCK_HEARTBEAT=2
+export NEXORA_TUNNEL_PREFETCH_ENABLED=0
 
 # shellcheck disable=SC1091
 source "$ROOT/lib/common.sh"
@@ -76,7 +76,7 @@ package_manager_busy
 snapshot="$(package_manager_process_snapshot)"
 grep -Fq 'pid=24846' <<< "$snapshot"
 grep -Fq 'command=unattended-upgr' <<< "$snapshot"
-[[ "$(stat -c '%a' "$HEXTUNNEL_TMP_DIR")" == 1777 ]]
+[[ "$(stat -c '%a' "$NEXORA_TUNNEL_TMP_DIR")" == 1777 ]]
 
 export MOCK_PACKAGE_MANAGER_BUSY=0
 if package_manager_busy; then
@@ -85,10 +85,10 @@ if package_manager_busy; then
 fi
 [[ -z "$(package_manager_process_snapshot)" ]]
 
-chmod 700 "$HEXTUNNEL_TMP_DIR"
+chmod 700 "$NEXORA_TUNNEL_TMP_DIR"
 run_cmd apt-get update
 run_cmd dpkg --configure -a
-[[ "$(stat -c '%a' "$HEXTUNNEL_TMP_DIR")" == 1777 ]]
+[[ "$(stat -c '%a' "$NEXORA_TUNNEL_TMP_DIR")" == 1777 ]]
 
 grep -Fq -- '-o DPkg::Lock::Timeout=37' "$MOCK_APT_LOG"
 grep -Fq -- '-o APT::Update::Lock::Timeout=37' "$MOCK_APT_LOG"
@@ -96,7 +96,7 @@ grep -Eq '(^|[[:space:]])update($|[[:space:]])' "$MOCK_APT_LOG"
 grep -Fqx -- '--configure -a' "$MOCK_DPKG_LOG"
 
 if (
-  HEXTUNNEL_APT_LOCK_TIMEOUT=invalid
+  NEXORA_TUNNEL_APT_LOCK_TIMEOUT=invalid
   package_manager_wait
 ); then
   echo 'invalid package manager timeout was accepted' >&2
@@ -104,15 +104,15 @@ if (
 fi
 
 if (
-  HEXTUNNEL_APT_LOCK_HEARTBEAT=invalid
+  NEXORA_TUNNEL_APT_LOCK_HEARTBEAT=invalid
   package_manager_wait
 ); then
   echo 'invalid package manager heartbeat was accepted' >&2
   exit 1
 fi
 
-HEXTUNNEL_REQUESTED_MODULES=(ssh xray)
-HEXTUNNEL_PROGRESS_CURRENT=0
+NEXORA_TUNNEL_REQUESTED_MODULES=(ssh xray)
+NEXORA_TUNNEL_PROGRESS_CURRENT=0
 progress_output="$({
   install_progress_begin_module ssh
   install_progress_end_module ssh

@@ -1,58 +1,58 @@
 # Manual del actualizador de Nexora Tunnel
 
 Actualizaciones por componente con manifiesto firmado, una transacción por
-componente y registro de corridas. Comandos: `hextunnel update`.
+componente y registro de corridas. Comandos: `nexora-tunnel update`.
 
 ## Comandos
 
 ```bash
 # Ver qué hay disponible (solo lectura: descarga y verifica el manifiesto
 # firmado, compara con lo instalado; no toca nada).
-sudo hextunnel update check
+sudo nexora-tunnel update check
 
 # Aplicar todas las actualizaciones pendientes.
-sudo hextunnel update apply
+sudo nexora-tunnel update apply
 
 # Aplicar solo algunos componentes (en orden de dependencias).
-sudo hextunnel update apply --only xray,zivpn
+sudo nexora-tunnel update apply --only xray,zivpn
 
 # Simular sin tocar nada (ni instala, ni registra, ni reinicia).
-sudo hextunnel update apply --dry-run
+sudo nexora-tunnel update apply --dry-run
 
 # Aplicar en primer plano (por defecto apply se desacopla).
-sudo hextunnel update apply --foreground
+sudo nexora-tunnel update apply --foreground
 
 # Seguir aplicando aunque un componente falle (por defecto se detiene).
-sudo hextunnel update apply --continue-on-error
+sudo nexora-tunnel update apply --continue-on-error
 
 # Usar el canal testing en lugar de stable.
-sudo hextunnel update apply --channel testing
+sudo nexora-tunnel update apply --channel testing
 
 # Ver el estado de la corrida más reciente.
-sudo hextunnel update status
+sudo nexora-tunnel update status
 
 # Revertir un componente a su estado anterior.
-sudo hextunnel update rollback --component xray
+sudo nexora-tunnel update rollback --component xray
 
 # Revertir una corrida completa (en orden inverso).
-sudo hextunnel update rollback --run 20261201-073000-1234
+sudo nexora-tunnel update rollback --run 20261201-073000-1234
 
 # Las transacciones confirmadas exigen --force (decisión consciente).
-sudo hextunnel update rollback --component xray --force
+sudo nexora-tunnel update rollback --component xray --force
 
 # Migrar una caja legacy al modelo moderno, SIN reinstalar (Fase 4).
-sudo hextunnel update migrate
+sudo nexora-tunnel update migrate
 
 # Simular la migración sin escribir nada.
-sudo hextunnel update migrate --dry-run
+sudo nexora-tunnel update migrate --dry-run
 ```
 
-`hextunnel update apply <componente>` (un solo componente, sin banderas)
+`nexora-tunnel update apply <componente>` (un solo componente, sin banderas)
 sigue funcionando como antes: aplica ese componente en primer plano.
 
 ## Qué hace `apply`, paso a paso
 
-1. **Respaldo obligatorio.** `hextunnel-backup create` corre primero; si
+1. **Respaldo obligatorio.** `nexora-tunnel-backup create` corre primero; si
    falla, la corrida se detiene sin tocar nada.
 2. **Manifiesto.** Descarga el manifiesto firmado del canal, verifica la
    firma RSA y el esquema, y compara con lo instalado
@@ -83,12 +83,12 @@ sigue funcionando como antes: aplica ese componente en primer plano.
 | framework | Re-ejecuta el código nuevo (sin reiniciar servicios). |
 | ssh | Re-aplica la configuración (drop-ins + validación). No reinicia `sshd`. |
 | xray | Reinicia `xray` **al final de la corrida**, solo si su binario o su unidad cambiaron. |
-| hysteria (sing-box) | Reinicia `hextunnel-hysteria` tras validar la configuración con el binario nuevo. |
+| hysteria (sing-box) | Reinicia `nexora-tunnel-hysteria` tras validar la configuración con el binario nuevo. |
 | hysteria2 | Reinicia `hysteria2` tras validar. |
 | zivpn | Reinicia `zivpn` tras validar la configuración. |
 | slowdns | Reinicia `server-sldns` tras validar. |
 | slipstream | Reconstruye desde git y re-aplica la configuración. |
-| udp-custom | Reinicia `udp-custom` tras validar la configuración; `badvpn` reinicia `hextunnel-badvpn` si se recompiló. |
+| udp-custom | Reinicia `udp-custom` tras validar la configuración; `badvpn` reinicia `nexora-tunnel-badvpn` si se recompiló. |
 | webmin | Reinicia `webmin` tras validar. |
 
 Antes de reiniciar Xray, `apply` avisa si la sesión que lanzó la
@@ -102,21 +102,21 @@ corrida. Si la IP pública no se puede determinar, también avisa y sigue.
 padre imprime el PID y la ruta del log, y sale:
 
 ```text
-Actualización desacoplada: PID 1234, log /var/log/hextunnel/update-20261201-073000.log
+Actualización desacoplada: PID 1234, log /var/log/nexora-tunnel/update-20261201-073000.log
 ```
 
 Para seguirla:
 
 ```bash
 # Ver el log en vivo.
-sudo tail -f /var/log/hextunnel/update-20261201-073000.log
+sudo tail -f /var/log/nexora-tunnel/update-20261201-073000.log
 
 # Estado resumido (running / done / failed, y qué componente va).
-sudo hextunnel update status
+sudo nexora-tunnel update status
 ```
 
 Cada corrida deja su registro en
-`/var/lib/hextunnel/update-runs/<fecha>-<id>/`: el manifiesto usado
+`/var/lib/nexora-tunnel/update-runs/<fecha>-<id>/`: el manifiesto usado
 (`manifest.json`), el resultado por componente (`components.tsv`:
 componente, versión anterior, versión nueva, resultado, id de
 transacción) y el estado (`status`).
@@ -129,14 +129,14 @@ sesión), el componente en curso se revierte, la corrida queda marcada
 
 Una caja instalada con el instalador legacy completo (`legacy-all`) no
 tiene marcadores por componente: `status` la muestra como
-`not-installed` salvo `webmin` y `legacy-all`. `hextunnel update migrate`
+`not-installed` salvo `webmin` y `legacy-all`. `nexora-tunnel update migrate`
 la adopta en el modelo moderno **sin reinstalar nada, sin reiniciar
 ningún servicio y sin tocar ninguna config, cuenta ni binario**. Solo
 lee el sistema vivo y escribe registros.
 
 Pasos, en orden:
 
-1. **Respaldo obligatorio.** `hextunnel-backup create` corre primero; si
+1. **Respaldo obligatorio.** `nexora-tunnel-backup create` corre primero; si
    falla, no se migra nada.
 2. **Inventario en vivo (solo lectura).** Servicios activos
    (`systemctl is-active`), binarios + versiones (`xray version`,
@@ -144,7 +144,7 @@ Pasos, en orden:
    de `sldns-server`/`udp-custom`/`badvpn`, `git rev-parse HEAD` de
    SlipStream, `dpkg -l` de webmin/openssh), configs presentes y cuentas
    (usuarios SSH del sistema, clientes Xray en `config.json` + `.txt`,
-   `users.txt` por protocolo, `/etc/deekayvpn/ssh_accounts.txt`).
+   `users.txt` por protocolo, `/etc/nexora-tunnel/deekayvpn/ssh_accounts.txt`).
 3. **Backfill del registro SSH.** Las cuentas SSH creadas antes de la
    corrección del monitor no están en `ssh_accounts.txt`: se reconstruye
    desde los usuarios del sistema con UID ≥ 1000 que tengan expiración o
@@ -154,9 +154,9 @@ Pasos, en orden:
    y el monitor lee cada línea como un usuario, así que el marcador no
    cabe dentro).
 4. **Estado moderno (solo registros).** Por cada protocolo detectado: el
-   marcador `/var/lib/hextunnel/modules/<módulo>` (`installed_at` =
+   marcador `/var/lib/nexora-tunnel/modules/<módulo>` (`installed_at` =
    fecha de migración, `version` = detectada, `origin=legacy-adopt`) y
-   el registro `/etc/hextunnel/versions/<componente>` (versión + SHA +
+   el registro `/etc/nexora-tunnel/versions/<componente>` (versión + SHA +
    `adopted_from=legacy`).
 5. **Rutas legacy adoptadas en su sitio.** Donde legacy y moderno
    difieren se registra la ruta real y **no se mueve nada**: UDP Custom
@@ -170,17 +170,17 @@ Pasos, en orden:
    `install.sh upgrade` ya no muestra el aviso de "reinstala
    manualmente" para esta caja: los componentes adoptados se actualizan
    por el nuevo flujo.
-7. **Verificación sin reiniciar nada.** Al final corre `hextunnel
-   doctor` + `hextunnel status` + `hextunnel update check` (o imprime
+7. **Verificación sin reiniciar nada.** Al final corre `nexora-tunnel
+   doctor` + `nexora-tunnel status` + `nexora-tunnel update check` (o imprime
    los comandos exactos si no se pueden correr) y escribe el informe en
-   `/var/lib/hextunnel/migrations/<fecha>-<id>/report.md` (inventario,
+   `/var/lib/nexora-tunnel/migrations/<fecha>-<id>/report.md` (inventario,
    discrepancias, verificación). Prueba las conexiones reales desde los
    clientes antes de dar por terminada la migración.
 8. **El menú se queda.** `/usr/local/bin/menu` sigue siendo el gestor de
-   cuentas. El menú generado lleva el marcador `# hextunnel-version:
+   cuentas. El menú generado lleva el marcador `# nexora-tunnel-version:
    X.Y.Z` (leído por el `check`); si el menú vivo no lo lleva
    (instalado antes de la Fase 4), `migrate` escribe
-   `/etc/hextunnel/menu-version` indicando que la versión es desconocida
+   `/etc/nexora-tunnel/menu-version` indicando que la versión es desconocida
    hasta que el instalador legacy lo regenere.
 
 **Aborto (sin escribir nada).** Si un protocolo instalado no se detecta
@@ -200,13 +200,13 @@ conserva el primer `adopted_at`.
 
 ```bash
 # Revertir el último estado aplicado de un componente.
-sudo hextunnel update rollback --component xray
+sudo nexora-tunnel update rollback --component xray
 
 # Revertir una corrida completa, en orden inverso.
-sudo hextunnel update rollback --run 20261201-073000-1234
+sudo nexora-tunnel update rollback --run 20261201-073000-1234
 
 # Las transacciones confirmadas exigen --force.
-sudo hextunnel update rollback --component xray --force
+sudo nexora-tunnel update rollback --component xray --force
 ```
 
 - Una transacción RUNNING (huérfana o en curso) **nunca** se revierte a
@@ -222,7 +222,7 @@ sudo hextunnel update rollback --component xray --force
 ## Canales
 
 - `stable` (por defecto): el manifiesto de producción.
-- `testing`: `sudo hextunnel update apply --channel testing`.
+- `testing`: `sudo nexora-tunnel update apply --channel testing`.
 
 ## Notas y límites de la v1
 
@@ -234,11 +234,11 @@ sudo hextunnel update rollback --component xray --force
   `apt` fuera del actualizador, el registro sigue mandando y el `check`
   lo verá "al día". Es una limitación documentada de la v1.
 - `badvpn` se recompila solo cuando el manifiesto trae un SHA bloqueado
-  para su fuente (o con `HEXTUNNEL_ALLOW_UNVERIFIED_DOWNLOADS=1`); si
+  para su fuente (o con `NEXORA_TUNNEL_ALLOW_UNVERIFIED_DOWNLOADS=1`); si
   no, se avisa y queda pendiente.
 - `legacy/install-all.sh` está CONGELADO: el actualizador no lo toca.
   `apply` no actualiza módulos legacy-all; la adopción de una caja
-  legacy es `hextunnel update migrate` (Fase 4), que no reinstala nada.
+  legacy es `nexora-tunnel update migrate` (Fase 4), que no reinstala nada.
 - `install.sh` (upgrade) ya usa el orquestador: `upgrade_installed_modules`
   llama a `update_apply_all` en lugar de reinstalar módulo por módulo.
   Si la caja fue adoptada por `migrate`, el aviso de "reinstala

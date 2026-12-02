@@ -41,7 +41,7 @@
 #     del manifiesto, no el origen.
 #
 # La clave privada NUNCA se escribe en el repositorio: en CI llega por el
-# secreto HEXTUNNEL_UPDATE_SIGNING_KEY. Falla cerrado si falta la clave
+# secreto NEXORA_TUNNEL_UPDATE_SIGNING_KEY. Falla cerrado si falta la clave
 # privada, si la clave pública no coincide con ella o si algún artefacto
 # falta o no tiene SHA-256 válido. Lo usa
 # .github/workflows/publish-update-manifest.yml; también puede correrse a
@@ -53,7 +53,7 @@ usage() {
   cat <<'EOF'
 Uso:
   build-update-manifest.sh --tag v1.0.0 --channel stable --version 1.0.0 \
-    --installer install.sh --framework dist/hextunnel-1.0.0.tar.gz \
+    --installer install.sh --framework dist/nexora-tunnel-1.0.0.tar.gz \
     --private-key /tmp/update-private.pem \
     --public-key config/update-public.pem --out dist
 
@@ -189,7 +189,7 @@ done
 # también sigue a la versión del framework (PLAN.md §3.2).
 
 # --- Resolución de URL+SHA ------------------------------------------------
-WORK="$(mktemp -d /tmp/hextunnel-manifest.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-manifest.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 
 # github_release_metadata <repo> <tag>: JSON del release (API GitHub).
@@ -278,28 +278,28 @@ if [[ "$NO_LOCK" == 0 && -f "$COMPONENT_LOCK" ]]; then
   USE_LOCK=1
   # shellcheck disable=SC1090
   source "$COMPONENT_LOCK"
-  [[ "${HEXTUNNEL_COMPONENT_LOCK_VERSION:-}" == 1 ]] \
-    || manifest_error "component-lock.env con versión no soportada: ${HEXTUNNEL_COMPONENT_LOCK_VERSION:-vacía}; regenera el lock."
-  XRAY_AMD64_URL="$(lock_value HEXTUNNEL_XRAY_AMD64_BINARY_URL)"
-  XRAY_AMD64_SHA="$(lock_value HEXTUNNEL_XRAY_AMD64_SHA256)"
-  XRAY_ARM64_URL="$(lock_value HEXTUNNEL_XRAY_ARM64_BINARY_URL)"
-  XRAY_ARM64_SHA="$(lock_value HEXTUNNEL_XRAY_ARM64_SHA256)"
-  HYSTERIA2_AMD64_URL="$(lock_value HEXTUNNEL_HYSTERIA2_AMD64_BINARY_URL)"
-  HYSTERIA2_AMD64_SHA="$(lock_value HEXTUNNEL_HYSTERIA2_AMD64_SHA256)"
-  HYSTERIA2_ARM64_URL="$(lock_value HEXTUNNEL_HYSTERIA2_ARM64_BINARY_URL)"
-  HYSTERIA2_ARM64_SHA="$(lock_value HEXTUNNEL_HYSTERIA2_ARM64_SHA256)"
-  SINGBOX_AMD64_URL="$(lock_value HEXTUNNEL_SINGBOX_BINARY_URL)"
-  SINGBOX_AMD64_SHA="$(lock_value HEXTUNNEL_SINGBOX_SHA256)"
-  SINGBOX_ARM64_URL="$(lock_value HEXTUNNEL_SINGBOX_ARM64_BINARY_URL)"
-  SINGBOX_ARM64_SHA="$(lock_value HEXTUNNEL_SINGBOX_ARM64_SHA256)"
-  ZIVPN_AMD64_URL="$(lock_value HEXTUNNEL_ZIVPN_AMD64_BINARY_URL)"
-  ZIVPN_AMD64_SHA="$(lock_value HEXTUNNEL_ZIVPN_AMD64_SHA256)"
-  ZIVPN_ARM64_URL="$(lock_value HEXTUNNEL_ZIVPN_ARM64_BINARY_URL)"
-  ZIVPN_ARM64_SHA="$(lock_value HEXTUNNEL_ZIVPN_ARM64_SHA256)"
-  SLOWDNS_LOCK_URL="$(lock_value HEXTUNNEL_SLOWDNS_BINARY_URL)"
-  SLOWDNS_SHA="$(lock_value HEXTUNNEL_SLOWDNS_SHA256)"
-  UDPCUSTOM_LOCK_URL="$(lock_value HEXTUNNEL_UDP_CUSTOM_BINARY_URL)"
-  UDPCUSTOM_SHA="$(lock_value HEXTUNNEL_UDP_CUSTOM_SHA256)"
+  [[ "${NEXORA_TUNNEL_COMPONENT_LOCK_VERSION:-}" == 1 ]] \
+    || manifest_error "component-lock.env con versión no soportada: ${NEXORA_TUNNEL_COMPONENT_LOCK_VERSION:-vacía}; regenera el lock."
+  XRAY_AMD64_URL="$(lock_value NEXORA_TUNNEL_XRAY_AMD64_BINARY_URL)"
+  XRAY_AMD64_SHA="$(lock_value NEXORA_TUNNEL_XRAY_AMD64_SHA256)"
+  XRAY_ARM64_URL="$(lock_value NEXORA_TUNNEL_XRAY_ARM64_BINARY_URL)"
+  XRAY_ARM64_SHA="$(lock_value NEXORA_TUNNEL_XRAY_ARM64_SHA256)"
+  HYSTERIA2_AMD64_URL="$(lock_value NEXORA_TUNNEL_HYSTERIA2_AMD64_BINARY_URL)"
+  HYSTERIA2_AMD64_SHA="$(lock_value NEXORA_TUNNEL_HYSTERIA2_AMD64_SHA256)"
+  HYSTERIA2_ARM64_URL="$(lock_value NEXORA_TUNNEL_HYSTERIA2_ARM64_BINARY_URL)"
+  HYSTERIA2_ARM64_SHA="$(lock_value NEXORA_TUNNEL_HYSTERIA2_ARM64_SHA256)"
+  SINGBOX_AMD64_URL="$(lock_value NEXORA_TUNNEL_SINGBOX_BINARY_URL)"
+  SINGBOX_AMD64_SHA="$(lock_value NEXORA_TUNNEL_SINGBOX_SHA256)"
+  SINGBOX_ARM64_URL="$(lock_value NEXORA_TUNNEL_SINGBOX_ARM64_BINARY_URL)"
+  SINGBOX_ARM64_SHA="$(lock_value NEXORA_TUNNEL_SINGBOX_ARM64_SHA256)"
+  ZIVPN_AMD64_URL="$(lock_value NEXORA_TUNNEL_ZIVPN_AMD64_BINARY_URL)"
+  ZIVPN_AMD64_SHA="$(lock_value NEXORA_TUNNEL_ZIVPN_AMD64_SHA256)"
+  ZIVPN_ARM64_URL="$(lock_value NEXORA_TUNNEL_ZIVPN_ARM64_BINARY_URL)"
+  ZIVPN_ARM64_SHA="$(lock_value NEXORA_TUNNEL_ZIVPN_ARM64_SHA256)"
+  SLOWDNS_LOCK_URL="$(lock_value NEXORA_TUNNEL_SLOWDNS_BINARY_URL)"
+  SLOWDNS_SHA="$(lock_value NEXORA_TUNNEL_SLOWDNS_SHA256)"
+  UDPCUSTOM_LOCK_URL="$(lock_value NEXORA_TUNNEL_UDP_CUSTOM_BINARY_URL)"
+  UDPCUSTOM_SHA="$(lock_value NEXORA_TUNNEL_UDP_CUSTOM_SHA256)"
   [[ "$SLOWDNS_LOCK_URL" == "$SLOWDNS_URL" ]] \
     || manifest_error "El lock fija SlowDNS para otro ref que versions.env ($SLOWDNS_LOCK_URL); regenera el lock."
   [[ "$UDPCUSTOM_LOCK_URL" == "$UDPCUSTOM_URL" ]] \

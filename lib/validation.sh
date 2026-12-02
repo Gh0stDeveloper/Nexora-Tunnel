@@ -17,7 +17,7 @@ validate_operating_system() {
   case "${ID:-}:${VERSION_ID:-}" in
     debian:12|ubuntu:22.04|ubuntu:24.04) ;;
     *)
-      if [[ "${HEXTUNNEL_ALLOW_UNTESTED_PLATFORM:-0}" == 1 ]]; then
+      if [[ "${NEXORA_TUNNEL_ALLOW_UNTESTED_PLATFORM:-0}" == 1 ]]; then
         log_warn "Plataforma no validada habilitada explícitamente: ${ID:-desconocido} ${VERSION_ID:-}."
       else
         die "Plataforma de producción no soportada: ${ID:-desconocido} ${VERSION_ID:-}. Usa Debian 12, Ubuntu 22.04 o Ubuntu 24.04."
@@ -27,26 +27,26 @@ validate_operating_system() {
 }
 
 validate_architecture() {
-  HEXTUNNEL_ARCH="$(normalize_architecture)" || die "Arquitectura no reconocida: $(uname -m)."
-  case "$HEXTUNNEL_ARCH" in
+  NEXORA_TUNNEL_ARCH="$(normalize_architecture)" || die "Arquitectura no reconocida: $(uname -m)."
+  case "$NEXORA_TUNNEL_ARCH" in
     amd64|arm64) ;;
     *)
-      if [[ "${HEXTUNNEL_ALLOW_UNTESTED_PLATFORM:-0}" == 1 ]]; then
-        log_warn "Arquitectura experimental habilitada: $HEXTUNNEL_ARCH"
+      if [[ "${NEXORA_TUNNEL_ALLOW_UNTESTED_PLATFORM:-0}" == 1 ]]; then
+        log_warn "Arquitectura experimental habilitada: $NEXORA_TUNNEL_ARCH"
       else
-        die "Arquitectura de producción no soportada: $HEXTUNNEL_ARCH. Usa amd64/x86_64 o arm64/aarch64."
+        die "Arquitectura de producción no soportada: $NEXORA_TUNNEL_ARCH. Usa amd64/x86_64 o arm64/aarch64."
       fi
       ;;
   esac
-  export HEXTUNNEL_ARCH
+  export NEXORA_TUNNEL_ARCH
 }
 
 validate_resources() {
   local mem_kb disk_kb
   mem_kb="$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
   disk_kb="$(df -Pk / | awk 'NR==2 {print $4}')"
-  ((mem_kb >= ${HEXTUNNEL_MIN_RAM_KB:-524288})) || die "Se requieren al menos 512 MiB de RAM."
-  ((disk_kb >= ${HEXTUNNEL_MIN_DISK_KB:-1048576})) || die "Se requiere al menos 1 GiB libre en /."
+  ((mem_kb >= ${NEXORA_TUNNEL_MIN_RAM_KB:-524288})) || die "Se requieren al menos 512 MiB de RAM."
+  ((disk_kb >= ${NEXORA_TUNNEL_MIN_DISK_KB:-1048576})) || die "Se requiere al menos 1 GiB libre en /."
   ((mem_kb >= 1048576)) || log_warn "Se recomienda al menos 1 GiB de RAM para instalar todos los módulos."
   ((disk_kb >= 2097152)) || log_warn "Se recomiendan al menos 2 GiB libres para instalación, compilación y respaldos."
 }
@@ -121,7 +121,7 @@ validate_requested_ports() {
           ui_success "Puerto $protocol/$port conservado: listener compatible existente"
           continue
         fi
-        [[ "${HEXTUNNEL_FORCE:-0}" == 1 ]] || die "El puerto $protocol/$port ya está ocupado: ${owner_summary:-proceso desconocido}."
+        [[ "${NEXORA_TUNNEL_FORCE:-0}" == 1 ]] || die "El puerto $protocol/$port ya está ocupado: ${owner_summary:-proceso desconocido}."
         log_warn "Puerto ocupado permitido por --force: $protocol/$port"
       else
         ui_success "Puerto $protocol/$port disponible"

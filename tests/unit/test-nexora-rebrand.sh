@@ -3,9 +3,11 @@
 #
 # Comprueba:
 #   (a) ninguna cadena visible "Hex Tunnel"/"HEX TUNNEL" fuera de las
-#       excepciones documentadas, y "HexTunnel" solo en sus 5 ocurrencias
-#       documentadas (enlace externo, credencial obfs, comentario que la
-#       explica, lista de patrones prohibidos, instalador ensamblado);
+#       excepciones documentadas, y "NexoraTunnel" solo en sus 8 ocurrencias
+#       documentadas (credencial obfs, comentario que la explica, lista de
+#       patrones prohibidos, instalador ensamblado, nombre de cliente
+#       Brook); "HexTunnel" queda solo en 1 ocurrencia (el enlace externo
+#       HexTunnelWeb del README);
 #   (b) legacy/menu/menu.sh no contiene GREEN, CYAN ni MAGENTA;
 #   (c) el banner de bloque NEXORA TUNNEL y la línea
 #       "Desarrollado @Gh0stDeveloper" están presentes en menu.sh;
@@ -17,22 +19,24 @@
 #
 # Excepciones documentadas (no tocar):
 #   - docs/releases/1.0.0-rc.* — historia de versiones pasadas.
-#   - README.md -> github.com/Gh0stDeveloper/HexTunnelWeb (repo externo).
-#   - legacy/menu/menu.sh: credencial obfs por defecto "HexTunnel"
-#     (clientes existentes; cambiarla los rompería).
+#   - README.md -> github.com/Gh0stDeveloper/HexTunnelWeb (repo externo):
+#     única ocurrencia que queda de "HexTunnel" en todo el árbol.
+#   - legacy/menu/menu.sh: credencial obfs por defecto "NexoraTunnel"
+#     (Fase 10: el literal pasó de "HexTunnel" a "NexoraTunnel"; sigue
+#     siendo solo un fallback de visualización, no el valor vivo).
 #   - legacy/modules/30-prompts.sh: comentario que explica esa credencial.
 #   - scripts/prepare-legacy-runtime.sh: la lista de patrones prohibidos
-#     busca los literales "HexTunnel" (obfs y contraseña por defecto viejos)
-#     para rechazarlos; el valor completo de la contraseña no se escribe
-#     en este test, solo su prefijo.
+#     busca los literales "NexoraTunnel" (obfs y contraseña por defecto
+#     viejos) para rechazarlos; el valor completo de la contraseña no se
+#     escribe en este test, solo su prefijo.
 #   - legacy/install-all.sh: ensamblado; solo lleva el comentario de
-#     30-prompts.sh con "HexTunnel".
-#   - Identificadores internos (/etc/hextunnel, hextunnel, HEXTUNNEL_*,
-#     "# hextunnel-version:") quedan fuera de este test. La constante
-#     "HTTP/1.1 101" del código ws-proxy (menu.sh) tampoco es nombre
-#     visible y se queda; PERO el mensaje de status por defecto que la
-#     acompaña en el instalador (40-base.sh, proxy.js) SÍ es marca
-#     visible y debe decir "Nexora Tunnel" — ver (e).
+#     30-prompts.sh con "NexoraTunnel".
+#   - Identificadores internos (/etc/nexora-tunnel, nexora-tunnel,
+#     NEXORA_TUNNEL_*, "# nexora-tunnel-version:") quedan fuera de este
+#     test. La constante "HTTP/1.1 101" del código ws-proxy (menu.sh)
+#     tampoco es nombre visible y se queda; PERO el mensaje de status
+#     por defecto que la acompaña en el instalador (40-base.sh, proxy.js)
+#     SÍ es marca visible y debe decir "Nexora Tunnel" — ver (e).
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -55,21 +59,30 @@ leftover="$(grep -rn -e 'Hex Tunnel' -e 'HEX TUNNEL' "${EXCLUDES[@]}" "$ROOT" \
   | grep -v '/docs/releases/' || true)"
 [[ -z "$leftover" ]] || fail "quedan 'Hex Tunnel'/'HEX TUNNEL' fuera de docs/releases/: $leftover"
 
-# --- (a2) "HexTunnel": solo las 6 ocurrencias documentadas ---
-matches="$(grep -rn 'HexTunnel' "${EXCLUDES[@]}" "$ROOT" || true)"
-[[ -n "$matches" ]] || fail "no se encontró ninguna ocurrencia 'HexTunnel' (se esperaban las 6 documentadas)"
+# --- (a2) "NexoraTunnel": solo las 8 ocurrencias documentadas ---
+matches="$(grep -rn 'NexoraTunnel' "${EXCLUDES[@]}" "$ROOT" || true)"
+[[ -n "$matches" ]] || fail "no se encontró ninguna ocurrencia 'NexoraTunnel' (se esperaban las 8 documentadas)"
 while IFS= read -r line; do
   case "$line" in
-    *'github.com/Gh0stDeveloper/HexTunnelWeb'*) ;;
-    *'echo "HexTunnel"'*) ;;
-    *'"HexTunnel" credential'*) ;;
-    *"_default_obfs='HexTunnel'"*) ;;
-    *"_default_password='HexTunnel"*) ;;
-    *) fail "ocurrencia 'HexTunnel' no documentada: $line" ;;
+    *'echo "NexoraTunnel"'*) ;;
+    *'"NexoraTunnel" credential'*) ;;
+    *"_default_obfs='NexoraTunnel'"*) ;;
+    *"_default_password='NexoraTunnel"*) ;;
+    *"'NexoraTunnel-Brook'"*) ;;
+    *) fail "ocurrencia 'NexoraTunnel' no documentada: $line" ;;
   esac
 done <<< "$matches"
 count="$(printf '%s\n' "$matches" | grep -c .)"
-[[ "$count" == 6 ]] || fail "ocurrencias 'HexTunnel': $count (se esperaban 6: README, menu.sh, 30-prompts.sh, install-all.sh, prepare-legacy-runtime.sh x2)"
+[[ "$count" == 8 ]] || fail "ocurrencias 'NexoraTunnel': $count (se esperaban 8: menu.sh, 30-prompts.sh, install-all.sh, prepare-legacy-runtime.sh x2, Brook x3)"
+
+# --- (a2b) "HexTunnel": solo el enlace externo HexTunnelWeb del README ---
+hex_matches="$(grep -rn 'HexTunnel' "${EXCLUDES[@]}" "$ROOT" || true)"
+hex_count="$(printf '%s\n' "$hex_matches" | grep -c .)"
+[[ "$hex_count" == 1 ]] || fail "ocurrencias 'HexTunnel': $hex_count (se esperaba 1: README.md HexTunnelWeb)"
+case "$hex_matches" in
+  *'github.com/Gh0stDeveloper/HexTunnelWeb'*) ;;
+  *) fail "ocurrencia 'HexTunnel' no documentada: $hex_matches" ;;
+esac
 
 # --- (b) menu.sh sin GREEN / CYAN / MAGENTA ---
 if grep -q -e 'GREEN' -e 'CYAN' -e 'MAGENTA' "$MENU"; then
@@ -108,10 +121,10 @@ grep -Fq 'Nexora Tunnel' "$ROOT/legacy/install-all.sh" || fail "install-all.sh n
 # --- (c3) lo que NO debía cambiar sigue intacto ---
 [[ "$(grep -c 'HTTP/1.1 101' "$MENU")" == 2 ]] \
   || fail "la constante de protocolo 'HTTP/1.1 101' cambió en menu.sh (se esperaban 2)"
-grep -Fq 'echo "HexTunnel"' "$MENU" \
-  || fail "la credencial obfs por defecto 'HexTunnel' cambió en menu.sh"
-grep -Fq '# hextunnel-version:' "$MENU" \
-  || fail "el marcador '# hextunnel-version:' cambió en menu.sh"
+grep -Fq 'echo "NexoraTunnel"' "$MENU" \
+  || fail "la credencial obfs por defecto 'NexoraTunnel' cambió en menu.sh"
+grep -Fq '# nexora-tunnel-version:' "$MENU" \
+  || fail "el marcador '# nexora-tunnel-version:' cambió en menu.sh"
 
 # --- (d) no quedan "Hex Auto" ni "Por JotchuaDevz" visibles ---
 leftover2="$(grep -rn -e 'Hex Auto' -e 'Por JotchuaDevz' "${EXCLUDES[@]}" "$ROOT" || true)"

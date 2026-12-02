@@ -30,20 +30,20 @@ sed -i "s|IP-ADDRESS|$IPADDR|g" /etc/squid/squid.conf; sed -i "s|Squid_Port1|$Sq
 systemctl restart "$SQUID_SERVICE" || { echo "ERROR: no se pudo reiniciar Squid." >&2; exit 1; }
 
 # Health Checks
-mkdir -p /etc/deekayvpn/health
-cat <<'ServiceChecker' > /etc/deekayvpn/service_checker.sh
+mkdir -p /etc/nexora-tunnel/deekayvpn/health
+cat <<'ServiceChecker' > /etc/nexora-tunnel/deekayvpn/service_checker.sh
 #!/bin/bash
-# Telegram credentials come from /etc/hextunnel/secrets.env (mode 600);
+# Telegram credentials come from /etc/nexora-tunnel/secrets.env (mode 600);
 # the token is never embedded in this script.
-if [[ -r /etc/hextunnel/secrets.env ]]; then
+if [[ -r /etc/nexora-tunnel/secrets.env ]]; then
   # shellcheck disable=SC1091
-  source /etc/hextunnel/secrets.env
+  source /etc/nexora-tunnel/secrets.env
 fi
-MYID="${HEXTUNNEL_TELEGRAM_CHAT_ID:-}"; KEY="${HEXTUNNEL_TELEGRAM_BOT_TOKEN:-}"
+MYID="${NEXORA_TUNNEL_TELEGRAM_CHAT_ID:-}"; KEY="${NEXORA_TUNNEL_TELEGRAM_BOT_TOKEN:-}"
 URL="https://api.telegram.org/bot${KEY}/sendMessage"
 send_telegram_message() { [[ -n "$KEY" && -n "$MYID" ]] || return 0; curl -s --max-time 10 --retry 5 --retry-delay 2 --retry-max-time 10 -d "chat_id=${MYID}&text=$1&disable_web_page_preview=true&parse_mode=markdown" "${URL}" >/dev/null 2>&1; }
 server_ip="IPADDRESS"; datenow=$(date +"%Y-%m-%d %T"); IPCOUNTRY=$(curl -s "https://freeipapi.com/api/json/${server_ip}" | jq -r '.countryName')
-STATE_DIR="/etc/deekayvpn/health"
+STATE_DIR="/etc/nexora-tunnel/deekayvpn/health"
 check_port() { ss -lnt | awk '{print $4}' | grep -q ":$1$"; }
 mark_fail() { local f="$STATE_DIR/$1.fail"; local n=0; [ -f "$f" ] && n=$(cat "$f"); n=$((n+1)); echo "$n" > "$f"; echo "$n"; }
 clear_fail() { rm -f "$STATE_DIR/$1.fail"; }
@@ -65,31 +65,31 @@ if check_port 443 && systemctl is-active --quiet xray; then clear_fail xray; els
 if systemctl is-active --quiet hysteria-server; then clear_fail hysteria-server; else restart_after_3_fails hysteria-server hysteria-server "UDP"; fi
 ServiceChecker
 
-chmod 700 /etc/deekayvpn/service_checker.sh
-sed -i "s|IPADDRESS|$IPADDR|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|STUNNELPORT|$Stunnel_Port_Num|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|SSLHPORT|$MainPort|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|SQUIDPORT1|$Squid_Port1|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|SQUIDPORT2|$Squid_Port2|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|NGINXPORT|$Nginx_Port|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|SSHPORT1|$SSH_Port1|g" /etc/deekayvpn/service_checker.sh
-sed -i "s|SSHPORT2|$SSH_Port2|g" /etc/deekayvpn/service_checker.sh
+chmod 700 /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|IPADDRESS|$IPADDR|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|STUNNELPORT|$Stunnel_Port_Num|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|SSLHPORT|$MainPort|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|SQUIDPORT1|$Squid_Port1|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|SQUIDPORT2|$Squid_Port2|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|NGINXPORT|$Nginx_Port|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|SSHPORT1|$SSH_Port1|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
+sed -i "s|SSHPORT2|$SSH_Port2|g" /etc/nexora-tunnel/deekayvpn/service_checker.sh
 
-echo "*/3 * * * * root /bin/bash /etc/deekayvpn/service_checker.sh >/dev/null 2>&1" > /etc/cron.d/service-checker
+echo "*/3 * * * * root /bin/bash /etc/nexora-tunnel/deekayvpn/service_checker.sh >/dev/null 2>&1" > /etc/cron.d/service-checker
 
-mkdir -p /etc/deekayvpn 2>/dev/null
-touch /etc/deekayvpn/ssh_limits.txt
-cat <<'SSHLimitChecker' > /etc/deekayvpn/ssh_limit_checker.sh
+mkdir -p /etc/nexora-tunnel/deekayvpn 2>/dev/null
+touch /etc/nexora-tunnel/deekayvpn/ssh_limits.txt
+cat <<'SSHLimitChecker' > /etc/nexora-tunnel/deekayvpn/ssh_limit_checker.sh
 #!/bin/bash
 # Enforce per-user SSH session limits (ACC-M5). Canonical store:
-# /etc/hextunnel/ssh-limits.tsv (user<TAB>max_sessions; 0 = unlimited).
-# Falls back to the legacy /etc/deekayvpn/ssh_limits.txt (user limit) until
+# /etc/nexora-tunnel/ssh-limits.tsv (user<TAB>max_sessions; 0 = unlimited).
+# Falls back to the legacy /etc/nexora-tunnel/deekayvpn/ssh_limits.txt (user limit) until
 # the TSV exists. Excess OLDEST sessions are killed with TERM; the newest
 # session survives. Mirrors the modern limiter in modules/ssh.sh.
-DB="/etc/hextunnel/ssh-limits.tsv"
-[ -s "$DB" ] || DB="/etc/deekayvpn/ssh_limits.txt"
+DB="/etc/nexora-tunnel/ssh-limits.tsv"
+[ -s "$DB" ] || DB="/etc/nexora-tunnel/deekayvpn/ssh_limits.txt"
 [ -s "$DB" ] || exit 0
-exec 9>/run/lock/hextunnel-ssh-limit.lock 2>/dev/null || exit 0
+exec 9>/run/lock/nexora-tunnel-ssh-limit.lock 2>/dev/null || exit 0
 flock -n 9 || exit 0
 while IFS=$'\t ' read -r suser slimit _; do
   [ -n "$suser" ] || continue
@@ -111,13 +111,13 @@ while IFS=$'\t ' read -r suser slimit _; do
   done
 done < "$DB"
 SSHLimitChecker
-chmod 755 /etc/deekayvpn/ssh_limit_checker.sh
-echo "* * * * * root /bin/bash /etc/deekayvpn/ssh_limit_checker.sh >/dev/null 2>&1" > /etc/cron.d/ssh-limit-checker
+chmod 755 /etc/nexora-tunnel/deekayvpn/ssh_limit_checker.sh
+echo "* * * * * root /bin/bash /etc/nexora-tunnel/deekayvpn/ssh_limit_checker.sh >/dev/null 2>&1" > /etc/cron.d/ssh-limit-checker
 # INF-M4: keep the distro logrotate config (backed up once) instead of
 # deleting it, rotate more history, and drop the every-5-minutes forced run;
 # the daily config below is enough.
-if [[ -f /etc/logrotate.d/rsyslog && ! -f /etc/logrotate.d/rsyslog.hextunnel-orig ]]; then
-  cp -p /etc/logrotate.d/rsyslog /etc/logrotate.d/rsyslog.hextunnel-orig
+if [[ -f /etc/logrotate.d/rsyslog && ! -f /etc/logrotate.d/rsyslog.nexora-tunnel-orig ]]; then
+  cp -p /etc/logrotate.d/rsyslog /etc/logrotate.d/rsyslog.nexora-tunnel-orig
 fi
 cat <<'logrotate' > /etc/logrotate.d/rsyslog
 /var/log/syslog /var/log/kern.log /var/log/auth.log /var/log/xray/access.log /var/log/xray/error.log { rotate 14; daily; missingok; notifempty; compress; delaycompress; sharedscripts; postrotate; /usr/lib/rsyslog/rsyslog-rotate; endscript; }

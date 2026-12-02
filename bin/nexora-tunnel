@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}"
+ROOT="${NEXORA_TUNNEL_INSTALL_DIR:-/opt/nexora-tunnel}"
 [[ -f "$ROOT/lib/common.sh" ]] || ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 for file in common logging backup rollback systemd firewall secrets validation modules; do
   # shellcheck disable=SC1090
@@ -8,22 +8,22 @@ for file in common logging backup rollback systemd firewall secrets validation m
 done
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
 
 usage() {
   cat <<'EOF'
-hextunnel version
-hextunnel preflight [modulo...]
-hextunnel doctor [--report archivo]
-hextunnel status
-hextunnel install <modulo...>
-hextunnel uninstall <modulo|--all>
-hextunnel account <comando...>
-hextunnel backup <comando...>
-hextunnel update <comando...>
-hextunnel rollback [id] [--force]
-hextunnel legacy-menu
+nexora-tunnel version
+nexora-tunnel preflight [modulo...]
+nexora-tunnel doctor [--report archivo]
+nexora-tunnel status
+nexora-tunnel install <modulo...>
+nexora-tunnel uninstall <modulo|--all>
+nexora-tunnel account <comando...>
+nexora-tunnel backup <comando...>
+nexora-tunnel update <comando...>
+nexora-tunnel rollback [id] [--force]
+nexora-tunnel legacy-menu
 EOF
 }
 
@@ -31,26 +31,26 @@ doctor_dns() {
   local public_ip domain value
   public_ip="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
   printf 'IP pública: %s\n' "${public_ip:-no disponible}"
-  domain="${HEXTUNNEL_DOMAIN:-}"
+  domain="${NEXORA_TUNNEL_DOMAIN:-}"
   if [[ -n "$domain" ]]; then
     value="$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
     printf 'DNS A %s: %s' "$domain" "${value:-sin resolución}"
     [[ -n "$public_ip" && "$value" == "$public_ip" ]] && printf ' [correcto]' || true
     printf '\n'
   fi
-  if [[ -n "${HEXTUNNEL_SLOWDNS_NS:-}" ]]; then
-    printf 'SlowDNS NS %s: ' "$HEXTUNNEL_SLOWDNS_NS"
+  if [[ -n "${NEXORA_TUNNEL_SLOWDNS_NS:-}" ]]; then
+    printf 'SlowDNS NS %s: ' "$NEXORA_TUNNEL_SLOWDNS_NS"
     if command_exists dig; then
-      { dig +short NS "$HEXTUNNEL_SLOWDNS_NS" 2>/dev/null || true; } | paste -sd ',' -
+      { dig +short NS "$NEXORA_TUNNEL_SLOWDNS_NS" 2>/dev/null || true; } | paste -sd ',' -
     else
       printf 'dig no instalado'
     fi
     printf '\n'
   fi
-  if [[ -n "${HEXTUNNEL_SLIPSTREAM_DOMAIN:-}" ]]; then
-    printf 'SlipStream NS %s: ' "$HEXTUNNEL_SLIPSTREAM_DOMAIN"
+  if [[ -n "${NEXORA_TUNNEL_SLIPSTREAM_DOMAIN:-}" ]]; then
+    printf 'SlipStream NS %s: ' "$NEXORA_TUNNEL_SLIPSTREAM_DOMAIN"
     if command_exists dig; then
-      { dig +short NS "$HEXTUNNEL_SLIPSTREAM_DOMAIN" 2>/dev/null || true; } | paste -sd ',' -
+      { dig +short NS "$NEXORA_TUNNEL_SLIPSTREAM_DOMAIN" 2>/dev/null || true; } | paste -sd ',' -
     else
       printf 'dig no instalado'
     fi
@@ -91,7 +91,7 @@ doctor_certificates() {
 
 doctor_transactions() {
   local transaction count=0
-  if [[ ! -d "$HEXTUNNEL_STATE/transactions" ]]; then
+  if [[ ! -d "$NEXORA_TUNNEL_STATE/transactions" ]]; then
     printf 'No se encontraron transacciones.\n'
     return 0
   fi
@@ -103,22 +103,22 @@ doctor_transactions() {
     count=$((count + 1))
     ((count >= 10)) && break
   done < <(
-    find "$HEXTUNNEL_STATE/transactions" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort -r
+    find "$NEXORA_TUNNEL_STATE/transactions" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort -r
   )
   ((count > 0)) || printf 'No se encontraron transacciones.\n'
 }
 
 doctor() {
   local report="${1:-}" output raw sanitized module status=0 checked=0 cleanup_command
-  raw="$(mktemp /tmp/hextunnel-doctor-raw.XXXXXX)"
-  sanitized="$(mktemp /tmp/hextunnel-doctor.XXXXXX)"
+  raw="$(mktemp /tmp/nexora-tunnel-doctor-raw.XXXXXX)"
+  sanitized="$(mktemp /tmp/nexora-tunnel-doctor.XXXXXX)"
   printf -v cleanup_command 'rm -f -- %q %q' "$raw" "$sanitized"
   trap "$cleanup_command" EXIT
 
   {
     echo "Nexora Tunnel Doctor"
-    echo "Versión: $HEXTUNNEL_VERSION"
-    echo "Canal: $HEXTUNNEL_RELEASE_CHANNEL"
+    echo "Versión: $NEXORA_TUNNEL_VERSION"
+    echo "Canal: $NEXORA_TUNNEL_RELEASE_CHANNEL"
     echo "Fecha: $(date -Is)"
     echo "Host: $(hostname)"
     echo "OS: $(. /etc/os-release; echo "$PRETTY_NAME")"
@@ -136,7 +136,7 @@ doctor() {
     echo "Firewall: $(firewall_backend)"
     case "$(firewall_backend)" in
       ufw) ufw status verbose 2>/dev/null || true ;;
-      nft) nft list table inet hextunnel 2>/dev/null || nft list ruleset 2>/dev/null || true ;;
+      nft) nft list table inet nexora_tunnel 2>/dev/null || nft list ruleset 2>/dev/null || true ;;
       iptables) iptables -S INPUT 2>/dev/null || true ;;
     esac
     echo
@@ -147,7 +147,7 @@ doctor() {
     doctor_certificates
     echo
     echo "Módulos administrados:"
-    for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do
+    for module in "${NEXORA_TUNNEL_AVAILABLE_MODULES[@]}"; do
       module_is_installed "$module" || continue
       checked=$((checked + 1))
       printf '[%s] ' "$module"
@@ -165,7 +165,7 @@ doctor() {
   } > "$raw"
 
   sanitize_text < "$raw" > "$sanitized"
-  output="${report:-$HEXTUNNEL_LOG_DIR/doctor-$(date +%Y%m%d-%H%M%S).txt}"
+  output="${report:-$NEXORA_TUNNEL_LOG_DIR/doctor-$(date +%Y%m%d-%H%M%S).txt}"
   install -m 600 "$sanitized" "$output"
   rm -f -- "$raw" "$sanitized"
   trap - EXIT
@@ -175,13 +175,13 @@ doctor() {
 
 rollback_command() {
   local id="" argument
-  HEXTUNNEL_FORCE=0
+  NEXORA_TUNNEL_FORCE=0
   while (($# > 0)); do
     argument="$1"
     case "$argument" in
-      --force) HEXTUNNEL_FORCE=1 ;;
+      --force) NEXORA_TUNNEL_FORCE=1 ;;
       --help|-h)
-        printf 'Uso: hextunnel rollback [id] [--force]\n'
+        printf 'Uso: nexora-tunnel rollback [id] [--force]\n'
         return 0
         ;;
       --*) die "Opción de rollback desconocida: $argument" ;;
@@ -192,7 +192,7 @@ rollback_command() {
     esac
     shift
   done
-  export HEXTUNNEL_FORCE
+  export NEXORA_TUNNEL_FORCE
   rollback_transaction "$id"
 }
 
@@ -200,7 +200,7 @@ case "${1:-help}" in
   version|--version|-V)
     # MEN-L5: version no acepta argumentos.
     (($# <= 1)) || { usage; exit 64; }
-    printf 'Nexora Tunnel %s (%s)\n' "$HEXTUNNEL_VERSION" "$HEXTUNNEL_RELEASE_CHANNEL"
+    printf 'Nexora Tunnel %s (%s)\n' "$NEXORA_TUNNEL_VERSION" "$NEXORA_TUNNEL_RELEASE_CHANNEL"
     ;;
   preflight)
     shift
@@ -233,7 +233,7 @@ case "${1:-help}" in
   status)
     # MEN-L5: status no acepta argumentos.
     (($# <= 1)) || { usage; exit 64; }
-    for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do
+    for module in "${NEXORA_TUNNEL_AVAILABLE_MODULES[@]}"; do
       if module_is_installed "$module"; then
         printf '%-14s ' "$module"
         module_doctor "$module" || true
@@ -252,15 +252,15 @@ case "${1:-help}" in
     ;;
   account)
     shift
-    exec "$ROOT/bin/hextunnel-account" "$@"
+    exec "$ROOT/bin/nexora-tunnel-account" "$@"
     ;;
   backup)
     shift
-    exec "$ROOT/bin/hextunnel-backup" "$@"
+    exec "$ROOT/bin/nexora-tunnel-backup" "$@"
     ;;
   update)
     shift
-    exec "$ROOT/bin/hextunnel-update" "$@"
+    exec "$ROOT/bin/nexora-tunnel-update" "$@"
     ;;
   rollback)
     shift

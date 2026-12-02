@@ -17,13 +17,13 @@ systemctl disable systemd-resolved 2>/dev/null
 
 SSH_SERVICE="ssh"; STUNNEL_SERVICE="stunnel4"; SQUID_SERVICE="squid"; SSLH_SERVICE="sslh"; NGINX_SERVICE="nginx"; SFTP_SUBSYSTEM="internal-sftp"
 
-mkdir -p /etc/stunnel /etc/nginx/conf.d /etc/deekayvpn /var/run/sslh /etc/xray
-echo "$DOMAIN" > /etc/deekayvpn/domain.txt
-echo "$SlipstreamDomain" > /etc/deekayvpn/slipstream_domain.txt
+mkdir -p /etc/stunnel /etc/nginx/conf.d /etc/nexora-tunnel/deekayvpn /var/run/sslh /etc/xray
+echo "$DOMAIN" > /etc/nexora-tunnel/deekayvpn/domain.txt
+echo "$SlipstreamDomain" > /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt
 # INF-M15: persist the SlowDNS nameserver so the beta finalizer can find it
 # even if the systemd unit is later replaced.
-echo "$Nameserver" > /etc/deekayvpn/slowdns_ns.txt
-chmod 600 /etc/deekayvpn/slowdns_ns.txt
+echo "$Nameserver" > /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt
+chmod 600 /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt
 ssh-keygen -A >/dev/null 2>&1 || true
 
 command -v ss >/dev/null 2>&1 || apt-get install -y iproute2
@@ -65,12 +65,12 @@ fi
 
 SSH_CLIENT_IP="$(echo "${SSH_CONNECTION:-}" | awk '{print $1}')"
 # INF-M3: record the pre-install IPv6 state so uninstall can restore it.
-mkdir -p /etc/deekayvpn
+mkdir -p /etc/nexora-tunnel/deekayvpn
 {
   printf 'all=%s\n' "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 0)"
   printf 'default=%s\n' "$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6 2>/dev/null || echo 0)"
-} > /etc/deekayvpn/ipv6-state.env
-chmod 600 /etc/deekayvpn/ipv6-state.env
+} > /etc/nexora-tunnel/deekayvpn/ipv6-state.env
+chmod 600 /etc/nexora-tunnel/deekayvpn/ipv6-state.env
 if [[ "$SSH_CLIENT_IP" == *:* ]]; then
     echo "Tu sesion SSH actual usa IPv6 ($SSH_CLIENT_IP) - se omite deshabilitar IPv6 para no cortar la conexion."
 else
@@ -97,30 +97,30 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y "${AVAILABLE_PACKAGES[@]}"
 # the current SSH session is never cut, and only if every accept succeeds.
 # Ports come from this installer's own variables; the rules are added
 # idempotently (iptables -C first) so re-runs do not duplicate them.
-_hextunnel_fw_ok=1
-_hextunnel_fw_add() { iptables -C "$@" 2>/dev/null || iptables -A "$@" || _hextunnel_fw_ok=0; }
+_nexora_tunnel_fw_ok=1
+_nexora_tunnel_fw_add() { iptables -C "$@" 2>/dev/null || iptables -A "$@" || _nexora_tunnel_fw_ok=0; }
 # 80/8080/8880: Xray NTLS (vless-plain-public) — sin ellos las cuentas
 # VMess/VLESS sin TLS agotan el tiempo tras el DROP por defecto.
-_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880 8443 8388 8389 1194 8447 8444 8445 8446 9999)
-_hextunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" "$TUIC_PORT" 53 8388 8389 51820 1194 500 4500 9999)
-_hextunnel_fw_add INPUT -i lo -j ACCEPT
-_hextunnel_fw_add INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-for _fw_port in "${_hextunnel_fw_tcp_ports[@]}"; do
-  _hextunnel_fw_add INPUT -p tcp --dport "$_fw_port" -j ACCEPT
+_nexora_tunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880 8443 8388 8389 1194 8447 8444 8445 8446 9999)
+_nexora_tunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" "$TUIC_PORT" 53 8388 8389 51820 1194 500 4500 9999)
+_nexora_tunnel_fw_add INPUT -i lo -j ACCEPT
+_nexora_tunnel_fw_add INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+for _fw_port in "${_nexora_tunnel_fw_tcp_ports[@]}"; do
+  _nexora_tunnel_fw_add INPUT -p tcp --dport "$_fw_port" -j ACCEPT
 done
-for _fw_port in "${_hextunnel_fw_udp_ports[@]}"; do
-  _hextunnel_fw_add INPUT -p udp --dport "$_fw_port" -j ACCEPT
+for _fw_port in "${_nexora_tunnel_fw_udp_ports[@]}"; do
+  _nexora_tunnel_fw_add INPUT -p udp --dport "$_fw_port" -j ACCEPT
 done
 unset _fw_port
-if [[ "$_hextunnel_fw_ok" == 1 ]]; then
+if [[ "$_nexora_tunnel_fw_ok" == 1 ]]; then
   iptables -P INPUT DROP || true
   netfilter-persistent save >/dev/null 2>&1 || iptables-save > /etc/iptables/rules.v4 2>/dev/null || true
   echo "Firewall con política por defecto DENY aplicado y persistido."
 else
   echo "ADVERTENCIA: no se pudieron aplicar todas las reglas de firewall; se conserva la política anterior." >&2
 fi
-unset _hextunnel_fw_ok _hextunnel_fw_tcp_ports _hextunnel_fw_udp_ports
-unset -f _hextunnel_fw_add
+unset _nexora_tunnel_fw_ok _nexora_tunnel_fw_tcp_ports _nexora_tunnel_fw_udp_ports
+unset -f _nexora_tunnel_fw_add
 
 systemctl enable "$SSH_SERVICE" || { echo "ERROR: no se pudo habilitar SSH." >&2; exit 1; }
 systemctl enable rsyslog || echo "ADVERTENCIA: no se pudo habilitar rsyslog." >&2
@@ -137,7 +137,7 @@ rm -rf webmin_2.111_all.deb
 # INF-H9: the ssl=0 downgrade was removed; Webmin keeps TLS enabled.
 systemctl restart webmin || true
 
-cat <<'deekay77' > /etc/nexora-tunnel-banner
+cat <<'nexora77' > /etc/nexora-tunnel-banner
 <br><font color="#C12267">NEXORA TUNNEL | VPN | SERVICE<br></font><br>
 <font color="#b3b300"> x No DDOS<br></font>
 <font color="#00cc00"> x No Torrent<br></font>
@@ -145,7 +145,7 @@ cat <<'deekay77' > /etc/nexora-tunnel-banner
 <font color="blue"> x No Phishing<br></font>
 <font color="#A810FF"> x No Hacking<br></font><br>
 <font color="red">• BROUGHT TO YOU BY <br></font><font color="#00cccc">https://t.me/RequestLab_X_Canal !<br></font>
-deekay77
+nexora77
 
 
 # OpenSSH

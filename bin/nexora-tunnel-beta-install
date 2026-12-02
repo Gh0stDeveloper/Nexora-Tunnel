@@ -8,15 +8,15 @@ beta_install_error() {
 }
 
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || beta_install_error "La instalación beta debe ejecutarse como root."
-[[ "${HEXTUNNEL_BETA_MODE:-0}" == 1 ]] \
+[[ "${NEXORA_TUNNEL_BETA_MODE:-0}" == 1 ]] \
   || beta_install_error "Este entrypoint solo puede ejecutarse mediante beta-install.sh."
-[[ "${HEXTUNNEL_BETA_SOURCE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] \
+[[ "${NEXORA_TUNNEL_BETA_SOURCE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] \
   || beta_install_error "No se recibió un commit beta válido."
 
-ROOT="${HEXTUNNEL_BETA_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
+ROOT="${NEXORA_TUNNEL_BETA_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 LEGACY_INSTALLER="$ROOT/legacy/install-all.sh"
-PREFLIGHT="$ROOT/bin/hextunnel-legacy-preflight"
-FINALIZER="$ROOT/bin/hextunnel-finalize-install"
+PREFLIGHT="$ROOT/bin/nexora-tunnel-legacy-preflight"
+FINALIZER="$ROOT/bin/nexora-tunnel-finalize-install"
 PREPARER="$ROOT/scripts/prepare-legacy-runtime.sh"
 VERSION_FILE="$ROOT/VERSION"
 LEGACY_MENU="$ROOT/legacy/menu/menu.sh"
@@ -28,7 +28,7 @@ VERSION="$(tr -d '\r\n' < "$VERSION_FILE")"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
   || beta_install_error "La versión del paquete es inválida."
 
-export HEXTUNNEL_PACKAGE_ROOT="$ROOT"
+export NEXORA_TUNNEL_PACKAGE_ROOT="$ROOT"
 bash "$PREFLIGHT"
 
 # El paquete beta es un tarball crudo del repo y no trae config/component-lock.env
@@ -38,31 +38,31 @@ if [[ ! -s "$ROOT/config/component-lock.env" ]]; then
   bash "$ROOT/scripts/resolve-component-lock.sh" "$ROOT/config/component-lock.env"
 fi
 
-runtime_installer="$(mktemp /tmp/hextunnel-beta-original.XXXXXX.sh)"
-runtime_menu="$(mktemp /tmp/hextunnel-beta-menu.XXXXXX.sh)"
+runtime_installer="$(mktemp /tmp/nexora-tunnel-beta-original.XXXXXX.sh)"
+runtime_menu="$(mktemp /tmp/nexora-tunnel-beta-menu.XXXXXX.sh)"
 trap 'rm -f "${runtime_installer:-}" "${runtime_menu:-}"' EXIT
 # Fase 2: el menú es un archivo real y el instalador lo copia desde el
 # paquete; el menú saneado debe estar en el paquete antes de ejecutar el
-# instalador (que corre desde /tmp). Ver hextunnel-private-install.
+# instalador (que corre desde /tmp). Ver nexora-tunnel-private-install.
 bash "$PREPARER" "$LEGACY_INSTALLER" "$runtime_installer" beta \
   "$LEGACY_MENU" "$runtime_menu"
 install -m 644 "$runtime_menu" "$LEGACY_MENU"
 
-export HEXTUNNEL_NO_REBOOT=1
+export NEXORA_TUNNEL_NO_REBOOT=1
 bash "$runtime_installer" "$@"
 bash "$FINALIZER"
 
 trap - EXIT
 rm -f "$runtime_installer" "$runtime_menu"
 
-install -d -m 700 /etc/hextunnel
-cat > /etc/hextunnel/beta-state.env <<EOF
-HEXTUNNEL_CHANNEL=release-candidate
-HEXTUNNEL_VERSION=$(printf '%q' "$VERSION")
-HEXTUNNEL_SOURCE_SHA=$(printf '%q' "$HEXTUNNEL_BETA_SOURCE_SHA")
-HEXTUNNEL_INSTALLED_AT=$(printf '%q' "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+install -d -m 700 /etc/nexora-tunnel
+cat > /etc/nexora-tunnel/beta-state.env <<EOF
+NEXORA_TUNNEL_CHANNEL=release-candidate
+NEXORA_TUNNEL_VERSION=$(printf '%q' "$VERSION")
+NEXORA_TUNNEL_SOURCE_SHA=$(printf '%q' "$NEXORA_TUNNEL_BETA_SOURCE_SHA")
+NEXORA_TUNNEL_INSTALLED_AT=$(printf '%q' "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
 EOF
-chmod 600 /etc/hextunnel/beta-state.env
+chmod 600 /etc/nexora-tunnel/beta-state.env
 
 if [[ -x /usr/local/bin/menu ]]; then
   if [[ -t 0 && -t 1 ]]; then

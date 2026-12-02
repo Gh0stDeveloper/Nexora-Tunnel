@@ -23,7 +23,7 @@ jobs:
       - name: Run production readiness gate
         shell: bash
         env:
-          HEXTUNNEL_RELEASE_BUILD: '1'
+          NEXORA_TUNNEL_RELEASE_BUILD: '1'
         run: |
           set -o pipefail
           bash -x scripts/production-readiness.sh 2>&1 | tee /tmp/production-readiness.log
@@ -32,7 +32,7 @@ jobs:
       - name: Upload release candidate
         uses: actions/upload-artifact@v4
         with:
-          name: hextunnel-release-candidate
+          name: nexora-tunnel-release-candidate
           path: |
             config/component-lock.env
             dist/*.tar.gz

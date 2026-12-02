@@ -14,7 +14,7 @@ read_optional_state_value() {
 }
 
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || finalize_error "La finalización debe ejecutarse como root."
-ROOT="${HEXTUNNEL_PACKAGE_ROOT:-${HEXTUNNEL_PRIVATE_PACKAGE_ROOT:-${HEXTUNNEL_BETA_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}}}"
+ROOT="${NEXORA_TUNNEL_PACKAGE_ROOT:-${NEXORA_TUNNEL_PRIVATE_PACKAGE_ROOT:-${NEXORA_TUNNEL_BETA_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}}}"
 [[ -f "$ROOT/lib/common.sh" ]] || finalize_error "El paquete no contiene el framework Nexora Tunnel."
 [[ -x /usr/local/bin/menu ]] || finalize_error "El instalador completo no creó /usr/local/bin/menu."
 
@@ -25,13 +25,13 @@ done
 
 init_logging
 load_runtime_config
-load_hextunnel_secrets
+load_nexora_tunnel_secrets
 load_module_registry
-HEXTUNNEL_DRY_RUN=0
-HEXTUNNEL_NON_INTERACTIVE=1
-HEXTUNNEL_NO_REBOOT=1
-HEXTUNNEL_FORCE=0
-export HEXTUNNEL_DRY_RUN HEXTUNNEL_NON_INTERACTIVE HEXTUNNEL_NO_REBOOT HEXTUNNEL_FORCE
+NEXORA_TUNNEL_DRY_RUN=0
+NEXORA_TUNNEL_NON_INTERACTIVE=1
+NEXORA_TUNNEL_NO_REBOOT=1
+NEXORA_TUNNEL_FORCE=0
+export NEXORA_TUNNEL_DRY_RUN NEXORA_TUNNEL_NON_INTERACTIVE NEXORA_TUNNEL_NO_REBOOT NEXORA_TUNNEL_FORCE
 
 sshd -t || finalize_error "La configuración final de OpenSSH es inválida."
 module_validate legacy-all
@@ -45,8 +45,8 @@ if ! module_is_installed webmin; then
   module_install webmin
 fi
 
-slipstream_domain="$(read_optional_state_value /etc/deekayvpn/slipstream_domain.txt)"
-slowdns_ns="$(read_optional_state_value /etc/deekayvpn/slowdns_ns.txt)"
+slipstream_domain="$(read_optional_state_value /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt)"
+slowdns_ns="$(read_optional_state_value /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt)"
 # INF-M15: slowdns_ns.txt may not exist on installs predating the installer
 # change that persists it; fall back to the nameserver recorded in the
 # SlowDNS systemd unit (same source the menu's change_slowdns() reads).
@@ -56,9 +56,9 @@ if [[ -z "$slowdns_ns" ]]; then
 fi
 if [[ -n "$slipstream_domain" ]]; then
   [[ -n "$slowdns_ns" ]] || finalize_error "No se encontró el Nameserver de SlowDNS para instalar SlipStream."
-  HEXTUNNEL_SLIPSTREAM_DOMAIN="$slipstream_domain"
-  HEXTUNNEL_SLOWDNS_NS="$slowdns_ns"
-  export HEXTUNNEL_SLIPSTREAM_DOMAIN HEXTUNNEL_SLOWDNS_NS
+  NEXORA_TUNNEL_SLIPSTREAM_DOMAIN="$slipstream_domain"
+  NEXORA_TUNNEL_SLOWDNS_NS="$slowdns_ns"
+  export NEXORA_TUNNEL_SLIPSTREAM_DOMAIN NEXORA_TUNNEL_SLOWDNS_NS
   if ! module_is_installed slowdns; then
     module_install slowdns
   fi
@@ -68,17 +68,17 @@ if [[ -n "$slipstream_domain" ]]; then
 fi
 
 module_mark_installed legacy-all
-write_file "$HEXTUNNEL_ETC/install-mode.env" 600 <<EOF
-HEXTUNNEL_INSTALL_MODE=complete-sanitized-panel
-HEXTUNNEL_VERSION=$(printf '%q' "$HEXTUNNEL_VERSION")
-HEXTUNNEL_RELEASE_CHANNEL=$(printf '%q' "$HEXTUNNEL_RELEASE_CHANNEL")
-HEXTUNNEL_FINALIZED_AT=$(printf '%q' "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
-HEXTUNNEL_SOURCE_SHA=$(printf '%q' "${HEXTUNNEL_BETA_SOURCE_SHA:-${GITHUB_SHA:-unknown}}")
+write_file "$NEXORA_TUNNEL_ETC/install-mode.env" 600 <<EOF
+NEXORA_TUNNEL_INSTALL_MODE=complete-sanitized-panel
+NEXORA_TUNNEL_VERSION=$(printf '%q' "$NEXORA_TUNNEL_VERSION")
+NEXORA_TUNNEL_RELEASE_CHANNEL=$(printf '%q' "$NEXORA_TUNNEL_RELEASE_CHANNEL")
+NEXORA_TUNNEL_FINALIZED_AT=$(printf '%q' "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+NEXORA_TUNNEL_SOURCE_SHA=$(printf '%q' "${NEXORA_TUNNEL_BETA_SOURCE_SHA:-${GITHUB_SHA:-unknown}}")
 EOF
 transaction_commit
 trap - ERR INT TERM
 
-/usr/local/bin/hextunnel version
-printf 'Framework operativo instalado en %s.\n' "$HEXTUNNEL_INSTALL_DIR"
-printf 'Diagnóstico: sudo hextunnel doctor\n'
-printf 'Respaldo: sudo hextunnel backup create\n'
+/usr/local/bin/nexora-tunnel version
+printf 'Framework operativo instalado en %s.\n' "$NEXORA_TUNNEL_INSTALL_DIR"
+printf 'Diagnóstico: sudo nexora-tunnel doctor\n'
+printf 'Respaldo: sudo nexora-tunnel backup create\n'

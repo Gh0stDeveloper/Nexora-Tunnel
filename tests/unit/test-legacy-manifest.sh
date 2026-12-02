@@ -26,7 +26,7 @@ umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 LEGACY="$ROOT/legacy"
 MANIFEST="$LEGACY/manifest.sha256"
-WORK="$(mktemp -d /tmp/hextunnel-legacy-manifest-test.XXXXXX)"
+WORK="$(mktemp -d /tmp/nexora-tunnel-legacy-manifest-test.XXXXXX)"
 trap 'rm -rf "${WORK:-}"' EXIT
 
 [[ -r "$MANIFEST" ]] || { echo "falta legacy/manifest.sha256" >&2; exit 1; }

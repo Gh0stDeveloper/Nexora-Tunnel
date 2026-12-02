@@ -13,43 +13,43 @@
 Listar transacciones recientes:
 
 ```bash
-sudo ls -1 /var/lib/hextunnel/transactions
+sudo ls -1 /var/lib/nexora-tunnel/transactions
 ```
 
 Restaurar una transacción fallida o no confirmada:
 
 ```bash
-sudo hextunnel rollback <ID>
+sudo nexora-tunnel rollback <ID>
 ```
 
 Una transacción confirmada requiere una decisión explícita:
 
 ```bash
-sudo hextunnel rollback <ID> --force
+sudo nexora-tunnel rollback <ID> --force
 ```
 
 ## Crear respaldo
 
 ```bash
-sudo hextunnel-backup create
+sudo nexora-tunnel-backup create
 ```
 
 Con cifrado age:
 
 ```bash
-sudo hextunnel-backup create --age-recipient '<RECIPIENT>'
+sudo nexora-tunnel-backup create --age-recipient '<RECIPIENT>'
 ```
 
 ## Verificar respaldo
 
 ```bash
-sudo hextunnel-backup verify /ruta/respaldo.tar.gz
+sudo nexora-tunnel-backup verify /ruta/respaldo.tar.gz
 ```
 
 Para un archivo cifrado:
 
 ```bash
-sudo hextunnel-backup verify /ruta/respaldo.tar.gz.age --identity /ruta/identity.txt
+sudo nexora-tunnel-backup verify /ruta/respaldo.tar.gz.age --identity /ruta/identity.txt
 ```
 
 ## Restaurar respaldo
@@ -57,14 +57,14 @@ sudo hextunnel-backup verify /ruta/respaldo.tar.gz.age --identity /ruta/identity
 La restauración requiere el hostname actual para evitar ejecuciones accidentales:
 
 ```bash
-sudo hextunnel-backup restore /ruta/respaldo.tar.gz \
+sudo nexora-tunnel-backup restore /ruta/respaldo.tar.gz \
   --confirm-host "$(hostname)"
 ```
 
 Para un respaldo cifrado:
 
 ```bash
-sudo hextunnel-backup restore /ruta/respaldo.tar.gz.age \
+sudo nexora-tunnel-backup restore /ruta/respaldo.tar.gz.age \
   --identity /ruta/identity.txt \
   --confirm-host "$(hostname)"
 ```
@@ -77,16 +77,16 @@ Antes de extraer, la herramienta crea un respaldo preventivo del estado actual. 
 sudo systemctl daemon-reload
 sudo systemctl --failed
 sudo ss -lntup
-sudo hextunnel status
-sudo hextunnel doctor
+sudo nexora-tunnel status
+sudo nexora-tunnel doctor
 ```
 
 Después debe realizarse un reinicio completo y repetir las comprobaciones.
 
 ## Datos que no deben compartirse
 
-- `/etc/hextunnel/license.key`.
-- `/etc/hextunnel/secrets.env`.
+- `/etc/nexora-tunnel/license.key`.
+- `/etc/nexora-tunnel/secrets.env`.
 - claves privadas TLS.
 - contraseñas o credenciales de cuentas.
 - tokens de Telegram.
