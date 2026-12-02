@@ -18,24 +18,31 @@ else
     SERVER_IP=$(curl -4 -s --max-time 2 https://ipv4.icanhazip.com || hostname -I | awk '{print $1}')
     DOMAIN_IP=$(dig +short "$DOMAIN" @8.8.8.8 | tail -1)
     if [ "$DOMAIN_IP" != "$SERVER_IP" ]; then
-        echo "ERROR: El dominio $DOMAIN no apunta a la IP $SERVER_IP."
-        echo "       Crea un registro A en tu DNS y vuelve a ejecutar el script."
-        exit 1
+        # Dominio detrás de un proxy/CDN (por ejemplo Cloudflare): resuelve
+        # a otra IP y Let's Encrypt no puede verificarlo. No se falla: se
+        # omite Let's Encrypt y se sigue con certificado autofirmado.
+        echo "ADVERTENCIA: el dominio $DOMAIN resuelve a ${DOMAIN_IP:-sin respuesta}, no a la IP del servidor $SERVER_IP."
+        echo "             Parece estar detrás de un proxy/CDN (por ejemplo Cloudflare)."
+        echo "             Let's Encrypt no puede verificarlo y se omite."
+        echo "             Se usará un certificado autofirmado para $DOMAIN; los clientes"
+        echo "             deberán activar 'allowInsecure' para el TLS en el puerto 443."
+        USE_LETSENCRYPT=false
+    else
+        echo "Dominio verificado. Solicitando certificado Let's Encrypt..."
+        systemctl stop xray 2>/dev/null || true
+        systemctl stop nginx 2>/dev/null || true
+        if ! certbot certonly --standalone --non-interactive --agree-tos --email "admin@$DOMAIN" -d "$DOMAIN" >> "$LOG_FILE" 2>&1; then
+            echo "ERROR: No se pudo emitir el certificado Let's Encrypt para $DOMAIN."
+            exit 1
+        fi
+        CERT_PATH="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
+        KEY_PATH="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
+        echo "letsencrypt" > /etc/xray/cert_type
     fi
-    echo "Dominio verificado. Solicitando certificado Let's Encrypt..."
-    systemctl stop xray 2>/dev/null || true
-    systemctl stop nginx 2>/dev/null || true
-    if ! certbot certonly --standalone --non-interactive --agree-tos --email "admin@$DOMAIN" -d "$DOMAIN" >> "$LOG_FILE" 2>&1; then
-        echo "ERROR: No se pudo emitir el certificado Let's Encrypt para $DOMAIN."
-        exit 1
-    fi
-    CERT_PATH="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
-    KEY_PATH="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
-    echo "letsencrypt" > /etc/xray/cert_type
 fi
 
 if [ "$USE_LETSENCRYPT" = false ]; then
-    echo "Generando certificado autofirmado para la IP $DOMAIN..."
+    echo "Generando certificado autofirmado para $DOMAIN..."
 if [[ ! -s /etc/xray/xray.key || ! -s /etc/xray/xray.crt ]]; then
     openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
       -keyout /etc/xray/xray.key \

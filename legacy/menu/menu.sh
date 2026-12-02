@@ -1625,26 +1625,41 @@ change_domain() {
         command -v dig >/dev/null 2>&1 || apt-get install -y dnsutils >/dev/null 2>&1
         DOMAIN_IP=$(dig +short "$new_dom" @8.8.8.8 | tail -1)
         if [ "$DOMAIN_IP" != "$SERVER_IP" ]; then
-            echo -e "\n${RED}✘ ERROR: $new_dom no apunta a $SERVER_IP todavía.${NC}"
-            echo -e "  Crea/corrige el registro A en tu DNS y vuelve a intentar. No se cambió nada."
-            pause_return; return
-        fi
-        echo -e "${GREEN}Dominio verificado. Solicitando certificado Let's Encrypt...${NC}"
-        command -v certbot >/dev/null 2>&1 || apt-get install -y certbot >/dev/null 2>&1
-        systemctl stop xray 2>/dev/null || true
-        systemctl stop nginx 2>/dev/null || true
-        if ! certbot certonly --standalone --non-interactive --agree-tos --email "admin@${new_dom}" -d "${new_dom}"; then
-            echo -e "\n${RED}✘ Falló la emisión del certificado Let's Encrypt. No se cambió el dominio.${NC}"
-            systemctl start xray 2>/dev/null || true
-            pause_return; return
-        fi
-        cp "/etc/letsencrypt/live/${new_dom}/fullchain.pem" /etc/xray/xray.crt
-        cp "/etc/letsencrypt/live/${new_dom}/privkey.pem" /etc/xray/xray.key
-        echo "letsencrypt" > /etc/xray/cert_type
-        NEW_CERT_TYPE="letsencrypt"
+            # Dominio detrás de un proxy/CDN (por ejemplo Cloudflare):
+            # resuelve a otra IP y Let's Encrypt no puede verificarlo.
+            # No se falla: se omite Let's Encrypt y se sigue con un
+            # certificado autofirmado para el dominio.
+            echo -e "\n${YELLOW}⚠ ADVERTENCIA: $new_dom resuelve a ${DOMAIN_IP:-sin respuesta}, no a $SERVER_IP.${NC}"
+            echo -e "  Parece estar detrás de un proxy/CDN (por ejemplo Cloudflare)."
+            echo -e "  Let's Encrypt no puede verificarlo y se omite."
+            echo -e "  Se usará un certificado autofirmado para $new_dom; los clientes"
+            echo -e "  deberán activar 'allowInsecure' para el TLS en el puerto 443."
+            echo -e "\n${YELLOW}Generando certificado autofirmado para el dominio $new_dom...${NC}"
+            systemctl stop xray 2>/dev/null || true
+            openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+              -keyout /etc/xray/xray.key \
+              -out /etc/xray/xray.crt \
+              -subj "/CN=${new_dom}/O=HexTunnel/C=US"
+            echo "selfsigned" > /etc/xray/cert_type
+            rm -f /etc/cron.d/certbot-renew
+            NEW_CERT_TYPE="selfsigned"
+        else
+            echo -e "${GREEN}Dominio verificado. Solicitando certificado Let's Encrypt...${NC}"
+            command -v certbot >/dev/null 2>&1 || apt-get install -y certbot >/dev/null 2>&1
+            systemctl stop xray 2>/dev/null || true
+            systemctl stop nginx 2>/dev/null || true
+            if ! certbot certonly --standalone --non-interactive --agree-tos --email "admin@${new_dom}" -d "${new_dom}"; then
+                echo -e "\n${RED}✘ Falló la emisión del certificado Let's Encrypt. No se cambió el dominio.${NC}"
+                systemctl start xray 2>/dev/null || true
+                pause_return; return
+            fi
+            cp "/etc/letsencrypt/live/${new_dom}/fullchain.pem" /etc/xray/xray.crt
+            cp "/etc/letsencrypt/live/${new_dom}/privkey.pem" /etc/xray/xray.key
+            echo "letsencrypt" > /etc/xray/cert_type
+            NEW_CERT_TYPE="letsencrypt"
 
-        mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-        cat <<'EOF_RENEW' > /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
+            mkdir -p /etc/letsencrypt/renewal-hooks/deploy
+            cat <<'EOF_RENEW' > /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
 #!/bin/bash
 set -e
 for domain in $RENEWED_DOMAINS; do
@@ -1657,8 +1672,9 @@ for domain in $RENEWED_DOMAINS; do
     break
 done
 EOF_RENEW
-        chmod +x /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
-        echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh" > /etc/cron.d/certbot-renew
+            chmod +x /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh
+            echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/hex-tunnel.sh" > /etc/cron.d/certbot-renew
+        fi
     fi
 
     chmod 644 /etc/xray/xray.crt
