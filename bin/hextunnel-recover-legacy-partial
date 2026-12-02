@@ -51,7 +51,7 @@ legacy_evidence_paths() {
   fi
 
   cat <<'EOF'
-/etc/zorro-luffy
+/etc/nexora-tunnel-banner
 /etc/deekayvpn
 /etc/systemd/system/ws-proxy@.service
 /etc/systemd/system/server-sldns.service

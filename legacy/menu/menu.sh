@@ -5062,7 +5062,7 @@ change_banner() {
     echo -e " Guarda con ${YELLOW}CTRL+O${NC} + ENTER y sal con ${YELLOW}CTRL+X${NC}.\n"
     read -rp " Presiona ENTER para continuar o escribe 0 para cancelar: " conf
     if [ "$conf" = "0" ]; then echo -e "\n${RED}Acción cancelada.${NC}"; pause_return; return; fi
-    nano /etc/zorro-luffy
+    nano /etc/nexora-tunnel-banner
     systemctl restart ssh stunnel4 2>/dev/null
     echo -e "\n${BLUE}✔ Banner actualizado y servicios reiniciados.${NC}"
     pause_return

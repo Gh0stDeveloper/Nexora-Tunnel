@@ -119,7 +119,7 @@ leftover2="$(grep -rn -e 'Hex Auto' -e 'Por JotchuaDevz' "${EXCLUDES[@]}" "$ROOT
 
 # --- (e) mensaje de status por defecto del ws-proxy + banner SSH ---
 # El instalador escribe /etc/socksproxy/proxy.js con la línea 101 y el
-# banner SSH /etc/zorro-luffy; ambos textos por defecto son marca visible.
+# banner SSH /etc/nexora-tunnel-banner; ambos textos por defecto son marca visible.
 for f in "$ROOT/legacy/modules/40-base.sh" "$ROOT/legacy/install-all.sh"; do
   grep -Fq "clientSocket.write('HTTP/1.1 101 <font color=\"yellow\">Nexora Tunnel</font>" "$f" \
     || fail "mensaje de status por defecto sin 'Nexora Tunnel' en $f"
@@ -127,7 +127,7 @@ for f in "$ROOT/legacy/modules/40-base.sh" "$ROOT/legacy/install-all.sh"; do
     fail "mensaje de status por defecto aún dice 'Hex Tunnel' en $f"
   fi
   grep -Fq 'NEXORA TUNNEL | VPN | SERVICE' "$f" \
-    || fail "banner SSH /etc/zorro-luffy sin 'NEXORA TUNNEL | VPN | SERVICE' en $f"
+    || fail "banner SSH /etc/nexora-tunnel-banner sin 'NEXORA TUNNEL | VPN | SERVICE' en $f"
 done
 
 printf 'nexora rebrand: ok\n'

@@ -137,7 +137,7 @@ rm -rf webmin_2.111_all.deb
 # INF-H9: the ssl=0 downgrade was removed; Webmin keeps TLS enabled.
 systemctl restart webmin || true
 
-cat <<'deekay77' > /etc/zorro-luffy
+cat <<'deekay77' > /etc/nexora-tunnel-banner
 <br><font color="#C12267">NEXORA TUNNEL | VPN | SERVICE<br></font><br>
 <font color="#b3b300"> x No DDOS<br></font>
 <font color="#00cc00"> x No Torrent<br></font>
@@ -172,7 +172,7 @@ PrintMotd no
 ClientAliveInterval 120
 ClientAliveCountMax 3
 UseDNS no
-Banner /etc/zorro-luffy
+Banner /etc/nexora-tunnel-banner
 LogLevel QUIET
 AcceptEnv LANG LC_*
 Subsystem sftp SFTP_SUBSYSTEM
@@ -205,7 +205,7 @@ cat <<'MyStunnelD' > /etc/default/$StunnelDir
 ENABLED=1
 FILES="/etc/stunnel/*.conf"
 OPTIONS=""
-BANNER="/etc/zorro-luffy"
+BANNER="/etc/nexora-tunnel-banner"
 PPP_RESTART=0
 RLIMITS=""
 MyStunnelD

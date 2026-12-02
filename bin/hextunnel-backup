@@ -55,7 +55,7 @@ etc/dnsdist/dnsdist.conf
 etc/danted.conf
 etc/fail2ban/jail.d/hextunnel-sshd.local
 etc/deekaystartup
-etc/zorro-luffy
+etc/nexora-tunnel-banner
 etc/cron.d/service-checker
 etc/cron.d/logrotate
 etc/cron.d/xray-expiry

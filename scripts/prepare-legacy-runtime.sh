@@ -61,24 +61,37 @@ fi
 if [[ -r "$MANIFEST_FILE" ]]; then
   mapfile -t _manifest_mods < <(awk '$1 !~ /^#/ && ($2 ~ /^modules\// || $2 ~ /^menu\//) {print $2}' "$MANIFEST_FILE" | sort -u)
   mapfile -t _registry_mods < <(awk -F'\t' 'NF >= 1 && $1 !~ /^#/ {print $1}' "$REGISTRY" | sort)
-  _dup="$(printf '%s\n' "${_registry_mods[@]}" | uniq -d | head -n 1)"
-  if [[ -n "$_dup" ]]; then
-    printf 'ERROR: módulo duplicado en el registro de anclas: %s\n' "$_dup" >&2
-    exit 42
-  fi
+  # Fase 7: pertenencia por arrays asociativos, SIN tuberías. El patrón
+  # anterior (`printf '%s\n' "${lista[@]}" | grep -Fxq` bajo `pipefail`)
+  # era una carrera: grep -q cierra el tubo al primer acierto y el
+  # printf (builtin: un write() por elemento) muere con SIGPIPE (141),
+  # que pipefail propagaba como "no encontrado" -> exit 42 espurio.
+  # La semántica es idéntica a grep -Fx (coincidencia exacta de línea
+  # completa, sin regex ni globos): un módulo sin clasificar sigue
+  # fallando cerrado con exit 42, igual que un duplicado o uno fuera
+  # del manifiesto.
+  declare -A _registry_set=() _manifest_set=()
+  for _mod in "${_registry_mods[@]}"; do
+    if [[ -n "${_registry_set[$_mod]+x}" ]]; then
+      printf 'ERROR: módulo duplicado en el registro de anclas: %s\n' "$_mod" >&2
+      exit 42
+    fi
+    _registry_set["$_mod"]=1
+  done
   for _mod in "${_manifest_mods[@]}"; do
-    if ! printf '%s\n' "${_registry_mods[@]}" | grep -Fxq -- "$_mod"; then
+    if [[ -z "${_registry_set[$_mod]+x}" ]]; then
       printf 'ERROR: módulo del manifiesto sin clasificar en el registro de anclas: %s\n' "$_mod" >&2
       exit 42
     fi
+    _manifest_set["$_mod"]=1
   done
   for _mod in "${_registry_mods[@]}"; do
-    if ! printf '%s\n' "${_manifest_mods[@]}" | grep -Fxq -- "$_mod"; then
+    if [[ -z "${_manifest_set[$_mod]+x}" ]]; then
       printf 'ERROR: módulo del registro fuera del manifiesto: %s\n' "$_mod" >&2
       exit 42
     fi
   done
-  unset _manifest_mods _registry_mods _dup _mod
+  unset _manifest_mods _registry_mods _registry_set _manifest_set _mod
 fi
 
 awk -v mode="$MODE" -v registry="$REGISTRY" '
