@@ -54,3 +54,8 @@ modules/70-menu.sh	-	-
 modules/80-finishing.sh	-	-
 menu/menu.sh	menu_slip:1	-
 modules/66-tuic.sh	-	-
+modules/67-wireguard.sh	-	-
+modules/68-openvpn.sh	-	-
+modules/69-ikev2.sh	-	-
+modules/6a-openconnect.sh	-	-
+menu/menu-snippet-vpn-classics.sh	-	-

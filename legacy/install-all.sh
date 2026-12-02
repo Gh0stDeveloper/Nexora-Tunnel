@@ -523,8 +523,8 @@ _hextunnel_fw_ok=1
 _hextunnel_fw_add() { iptables -C "$@" 2>/dev/null || iptables -A "$@" || _hextunnel_fw_ok=0; }
 # 80/8080/8880: Xray NTLS (vless-plain-public) — sin ellos las cuentas
 # VMess/VLESS sin TLS agotan el tiempo tras el DROP por defecto.
-_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880 8443 8388 8389)
-_hextunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" "$TUIC_PORT" 53 8388 8389)
+_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880 8443 8388 8389 1194 8447)
+_hextunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" "$TUIC_PORT" 53 8388 8389 51820 1194 500 4500)
 _hextunnel_fw_add INPUT -i lo -j ACCEPT
 _hextunnel_fw_add INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 for _fw_port in "${_hextunnel_fw_tcp_ports[@]}"; do
@@ -2249,6 +2249,730 @@ echo "10 0 * * * root /usr/local/bin/tuic-exp >/dev/null 2>&1" > /etc/cron.d/tui
 
 echo "TUIC instalado (UDP $TUIC_PORT, sing-box; cuenta inicial 'default', expira en 365 días)."
 echo "  Enlace: tuic://<uuid>:<contraseña>@${DOMAIN}:${TUIC_PORT}?sni=${DOMAIN}&alpn=h3&congestion_control=bbr#default-TUIC"
+# === WIREGUARD (UDP 51820) ===
+# VPN clásica por túnel de kernel; si el kernel del VPS no trae el
+# módulo, se usa userspace (wireguard-go). Subred 10.8.0.0/24: no
+# colisiona con ninguna subred del instalador (ningún módulo usa
+# 10.x, 172.16/12 ni 192.168.x — verificado en todos los módulos).
+# Puertos: UDP 51820 (el coordinador lo añade a 40-base.sh; este
+# módulo además abre el puerto en vivo con iptables + persistencia,
+# como hace 64-hysteria2.sh).
+WG_PORT="${WG_PORT:-51820}"
+WG_SUBNET="10.8.0.0/24"
+WG_DIR="/etc/wireguard"
+WG_PEERS_DB="/etc/wireguard/peers.txt"
+WG_CLIENTS_DIR="/etc/wireguard/clients"
+WG_KEYS_DIR="/etc/wireguard/keys"
+
+echo "Instalando WireGuard (UDP $WG_PORT)..."
+DEBIAN_FRONTEND=noninteractive apt-get install -y wireguard wireguard-tools || { echo "ERROR: no se pudo instalar WireGuard." >&2; exit 1; }
+
+mkdir -p "$WG_DIR" "$WG_CLIENTS_DIR" "$WG_KEYS_DIR"
+chmod 700 "$WG_DIR" "$WG_CLIENTS_DIR" "$WG_KEYS_DIR"
+
+# Backend: módulo del kernel si está disponible; si no, userspace
+# (wireguard-go). En Ubuntu 26.04 el módulo viene en el kernel
+# genérico, pero un VPS con kernel propio puede no traerlo: NO se
+# asume. El resultado queda en /etc/wireguard/backend.txt.
+# SIN VERIFICAR EN CAJA REAL: qué backend usa el VPS concreto.
+WG_BACKEND="kernel"
+if ! modprobe wireguard 2>/dev/null || [[ ! -d /sys/module/wireguard ]]; then
+  echo "Módulo wireguard del kernel no disponible; usando wireguard-go (userspace)."
+  DEBIAN_FRONTEND=noninteractive apt-get install -y wireguard-go || { echo "ERROR: no se pudo instalar wireguard-go." >&2; exit 1; }
+  WG_BACKEND="userspace"
+fi
+printf '%s\n' "$WG_BACKEND" > /etc/wireguard/backend.txt
+chmod 600 /etc/wireguard/backend.txt
+if [[ "$WG_BACKEND" == "userspace" ]]; then
+  mkdir -p /etc/systemd/system/wg-quick@wg0.service.d
+  cat > /etc/systemd/system/wg-quick@wg0.service.d/userspace.conf <<'EOF_WG_USERSPACE'
+[Service]
+Environment=WG_QUICK_USERSPACE_IMPLEMENTATION=wireguard-go
+EOF_WG_USERSPACE
+fi
+
+# Claves del servidor (modo 600; la pública se comparte en cada .conf).
+# El umask 077 va en subshell: no debe filtrarse a los módulos que
+# siguen en el instalador ensamblado.
+if [[ ! -s /etc/wireguard/server.key ]]; then
+  (umask 077; wg genkey | tee /etc/wireguard/server.key | wg pubkey > /etc/wireguard/server.pub)
+fi
+chmod 600 /etc/wireguard/server.key
+chmod 644 /etc/wireguard/server.pub
+touch "$WG_PEERS_DB"
+chmod 600 "$WG_PEERS_DB"
+
+# wg-rebuild: reconstruye /etc/wireguard/wg0.conf desde peers.txt
+# (formato canónico de 3 campos: usuario ip expiración) + las claves
+# por peer en keys/<usuario>.keys (línea 1: pública, línea 2: psk).
+# Aplica con `wg syncconf` si la interfaz ya existe, si no reinicia
+# wg-quick@wg0. Lo usa el menú y el cron de expiración.
+cat <<'EOF_WG_REBUILD' > /usr/local/bin/wg-rebuild
+#!/bin/bash
+# Reconstruye wg0.conf desde /etc/wireguard/peers.txt y lo aplica.
+set -o pipefail
+umask 077
+WG_DIR="/etc/wireguard"
+WG_PEERS_DB="/etc/wireguard/peers.txt"
+WG_KEYS_DIR="/etc/wireguard/keys"
+[ -s "$WG_DIR/server.key" ] || { echo "wg-rebuild: falta la clave del servidor." >&2; exit 1; }
+tmp_cfg=$(mktemp /tmp/wg0.conf.XXXXXX) || exit 1
+trap 'rm -f "$tmp_cfg"' EXIT
+{
+  printf '[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = %s\n\n' "$(cat "$WG_DIR/server.key")"
+  while read -r _wg_user _wg_ip _wg_exp; do
+    [ -n "$_wg_user" ] || continue
+    _wg_keys="$WG_KEYS_DIR/$_wg_user.keys"
+    [ -f "$_wg_keys" ] || { echo "wg-rebuild: sin claves para $_wg_user, se omite." >&2; continue; }
+    _wg_pub=$(sed -n '1p' "$_wg_keys")
+    _wg_psk=$(sed -n '2p' "$_wg_keys")
+    [ -n "$_wg_pub" ] || continue
+    printf '[Peer]\nPublicKey = %s\n' "$_wg_pub"
+    [ -n "$_wg_psk" ] && printf 'PresharedKey = %s\n' "$_wg_psk"
+    printf 'AllowedIPs = %s/32\n\n' "$_wg_ip"
+  done < "$WG_PEERS_DB"
+} > "$tmp_cfg" || exit 1
+install -m 600 "$tmp_cfg" /etc/wireguard/wg0.conf || exit 1
+if wg show wg0 >/dev/null 2>&1; then
+  wg syncconf wg0 /etc/wireguard/wg0.conf || { echo "wg-rebuild: wg syncconf falló." >&2; exit 1; }
+else
+  systemctl restart wg-quick@wg0 || { echo "wg-rebuild: no se pudo iniciar wg-quick@wg0." >&2; exit 1; }
+fi
+EOF_WG_REBUILD
+chmod 700 /usr/local/bin/wg-rebuild
+
+# Reenvío IPv4 (persistido) + NAT/MASQUERADE para la subred WG.
+# Sigue el patrón de 63/65: servicio oneshot que restaura las reglas.
+mkdir -p /etc/sysctl.d
+printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-wireguard.conf
+sysctl -p /etc/sysctl.d/99-wireguard.conf >/dev/null 2>&1 || sysctl -w net.ipv4.ip_forward=1 || true
+cat > /etc/systemd/system/wireguard-nat.service <<EOF
+[Unit]
+Description=Restore WireGuard NAT rules
+After=network-online.target
+Wants=network-online.target
+Before=wg-quick@wg0.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'IFACE=\$(ip -4 route ls|grep default|grep -Po "(?<=dev )(\\\\S+)"|head -1); [ -n "\$IFACE" ] && (iptables -t nat -C POSTROUTING -s $WG_SUBNET -o "\$IFACE" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s $WG_SUBNET -o "\$IFACE" -j MASQUERADE)'
+ExecStart=/bin/bash -c 'iptables -C FORWARD -i wg0 -j ACCEPT 2>/dev/null || iptables -I FORWARD -i wg0 -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C FORWARD -o wg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -I FORWARD -o wg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p udp --dport $WG_PORT -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport $WG_PORT -j ACCEPT'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable wireguard-nat.service || { echo "ERROR: no se pudo habilitar WireGuard NAT." >&2; exit 1; }
+systemctl start wireguard-nat.service || { echo "ERROR: no se pudo iniciar WireGuard NAT." >&2; exit 1; }
+netfilter-persistent save >/dev/null 2>&1 || true
+
+# Configuración inicial + arranque. Si wg-quick@wg0 no levanta aquí
+# (kernel sin módulo y wireguard-go sin arrancar, o interfaz wg0 en
+# uso), el error es visible: no se oculta con `|| true`.
+/usr/local/bin/wg-rebuild || { echo "ERROR: no se pudo generar /etc/wireguard/wg0.conf." >&2; exit 1; }
+systemctl enable wg-quick@wg0.service || { echo "ERROR: no se pudo habilitar wg-quick@wg0." >&2; exit 1; }
+systemctl start wg-quick@wg0.service || { echo "ERROR: no se pudo iniciar WireGuard (revisa el backend en /etc/wireguard/backend.txt)." >&2; exit 1; }
+
+# Expiración diaria de peers (mismo patrón que 55-expiry-crons.sh:
+# expiración = ÚLTIMO campo; bloqueo, tmp y reinstalación atómica).
+# Borra además las claves y el .conf guardado del peer, y reconstruye.
+cat <<'EOF_WG_EXP' > /usr/local/bin/wireguard-exp
+#!/bin/bash
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+PEERS_DB="/etc/wireguard/peers.txt"
+[ -f "$PEERS_DB" ] || exit 0
+exec 9>/run/lock/wireguard-config.lock
+flock -w 30 9 || { logger -t wireguard-exp "Timed out waiting for the WireGuard config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/wireguard-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$PEERS_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+awk -v d="$now" '$NF >= d' "$PEERS_DB" > "$work_dir/peers.txt" || exit 1
+install -m 600 "$work_dir/peers.txt" "$PEERS_DB" || exit 1
+for _wg_user in "${expired_users[@]}"; do
+  rm -f "/etc/wireguard/keys/${_wg_user}.keys" "/etc/wireguard/clients/${_wg_user}.conf" 2>/dev/null || true
+done
+unset _wg_user
+/usr/local/bin/wg-rebuild || { logger -t wireguard-exp "wg-rebuild failed after expiry cleanup"; exit 1; }
+EOF_WG_EXP
+chmod +x /usr/local/bin/wireguard-exp
+echo "5 0 * * * root /usr/local/bin/wireguard-exp >/dev/null 2>&1" > /etc/cron.d/wireguard-expiry
+# === OPENVPN (TCP 1194 + UDP 1194) ===
+# VPN clásica con PKI propia (easy-rsa) bajo /etc/openvpn. TCP y UDP
+# corren como DOS instancias separadas (openvpn-server@server-tcp y
+# openvpn-server@server-udp) porque una sola instancia solo sirve un
+# protocolo; cada una usa su propia subred (TCP 10.9.0.0/24, UDP
+# 10.9.1.0/24) para no pelear por el mismo pool de IPs. Ninguna de
+# las dos colisiona con otra subred del instalador (ningún módulo usa
+# 10.x, 172.16/12 ni 192.168.x — verificado en todos los módulos).
+# Puertos: TCP 1194 + UDP 1194 (el coordinador los añade a
+# 40-base.sh; este módulo además los abre en vivo con iptables +
+# persistencia, como hace 64-hysteria2.sh).
+OVPN_TCP_PORT="${OVPN_TCP_PORT:-1194}"
+OVPN_UDP_PORT="${OVPN_UDP_PORT:-1194}"
+OVPN_TCP_SUBNET="10.9.0.0"
+OVPN_UDP_SUBNET="10.9.1.0"
+OVPN_DIR="/etc/openvpn"
+OVPN_USER_DB="/etc/openvpn/users.txt"
+OVPN_CLIENTS_DIR="/etc/openvpn/clients"
+OVPN_EASYRSA_DIR="/etc/openvpn/easy-rsa"
+
+echo "Instalando OpenVPN (TCP $OVPN_TCP_PORT + UDP $OVPN_UDP_PORT)..."
+DEBIAN_FRONTEND=noninteractive apt-get install -y openvpn easy-rsa || { echo "ERROR: no se pudo instalar OpenVPN." >&2; exit 1; }
+
+mkdir -p "$OVPN_DIR/server" "$OVPN_CLIENTS_DIR"
+chmod 700 "$OVPN_DIR/server" "$OVPN_CLIENTS_DIR"
+touch "$OVPN_USER_DB"
+chmod 600 "$OVPN_USER_DB"
+
+# PKI con easy-rsa (CA + certificado de servidor + DH + CRL).
+# Las claves privadas quedan en modo 600; si easy-rsa no está
+# (paquete ausente en el repo), se aborta: no se improvisa una PKI
+# con openssl a mano dentro del instalador.
+if [[ ! -s "$OVPN_EASYRSA_DIR/pki/ca.crt" ]]; then
+  mkdir -p "$OVPN_EASYRSA_DIR"
+  cp -r /usr/share/easy-rsa/* "$OVPN_EASYRSA_DIR/" 2>/dev/null || { echo "ERROR: no se encontró /usr/share/easy-rsa." >&2; exit 1; }
+  cd "$OVPN_EASYRSA_DIR" || exit 1
+  export EASYRSA_BATCH=1 EASYRSA_REQ_CN="Hex Tunnel OpenVPN CA"
+  ./easyrsa init-pki || { echo "ERROR: easyrsa init-pki falló." >&2; exit 1; }
+  ./easyrsa build-ca nopass || { echo "ERROR: no se pudo crear la CA de OpenVPN." >&2; exit 1; }
+  ./easyrsa gen-req server nopass || { echo "ERROR: no se pudo crear la solicitud del servidor." >&2; exit 1; }
+  ./easyrsa sign-req server server || { echo "ERROR: no se pudo firmar el certificado del servidor." >&2; exit 1; }
+  ./easyrsa gen-dh || { echo "ERROR: no se pudo generar los parámetros DH." >&2; exit 1; }
+  ./easyrsa gen-crl || { echo "ERROR: no se pudo generar la CRL inicial." >&2; exit 1; }
+  cd - >/dev/null || true
+  unset EASYRSA_BATCH EASYRSA_REQ_CN
+fi
+install -m 0644 "$OVPN_EASYRSA_DIR/pki/ca.crt" "$OVPN_DIR/server/ca.crt"
+install -m 0644 "$OVPN_EASYRSA_DIR/pki/issued/server.crt" "$OVPN_DIR/server/server.crt"
+install -m 0600 "$OVPN_EASYRSA_DIR/pki/private/server.key" "$OVPN_DIR/server/server.key"
+install -m 0644 "$OVPN_EASYRSA_DIR/pki/dh.pem" "$OVPN_DIR/server/dh.pem"
+install -m 0644 "$OVPN_EASYRSA_DIR/pki/crl.pem" "$OVPN_DIR/server/crl.pem"
+chmod 600 "$OVPN_EASYRSA_DIR/pki/private/"*.key 2>/dev/null || true
+chmod 600 "$OVPN_EASYRSA_DIR/pki/private/ca.key" 2>/dev/null || true
+if [[ ! -s "$OVPN_DIR/server/ta.key" ]]; then
+  (umask 077; openvpn --genkey secret "$OVPN_DIR/server/ta.key") || { echo "ERROR: no se pudo generar ta.key." >&2; exit 1; }
+fi
+chmod 600 "$OVPN_DIR/server/ta.key"
+
+# Puertos efectivos (los lee ovpn-make-client para los .ovpn).
+printf 'OVPN_TCP_PORT=%s\nOVPN_UDP_PORT=%s\n' "$OVPN_TCP_PORT" "$OVPN_UDP_PORT" > /etc/openvpn/ports.env
+chmod 644 /etc/openvpn/ports.env
+
+# Configuración del servidor TCP (10.9.0.0/24) y UDP (10.9.1.0/24).
+cat > /etc/openvpn/server/server-tcp.conf <<EOF
+port $OVPN_TCP_PORT
+proto tcp
+dev tun
+ca /etc/openvpn/server/ca.crt
+cert /etc/openvpn/server/server.crt
+key /etc/openvpn/server/server.key
+dh /etc/openvpn/server/dh.pem
+tls-auth /etc/openvpn/server/ta.key 0
+crl-verify /etc/openvpn/server/crl.pem
+topology subnet
+server $OVPN_TCP_SUBNET 255.255.255.0
+ifconfig-pool-persist /etc/openvpn/server/ipp-tcp.txt
+push "redirect-gateway def1 bypass-dhcp"
+push "dhcp-option DNS 1.1.1.1"
+push "dhcp-option DNS 8.8.8.8"
+keepalive 10 120
+cipher AES-256-GCM
+auth SHA256
+persist-key
+persist-tun
+user nobody
+group nogroup
+status /var/log/openvpn-tcp-status.log
+log-append /var/log/openvpn-tcp.log
+verb 3
+explicit-exit-notify 0
+EOF
+cat > /etc/openvpn/server/server-udp.conf <<EOF
+port $OVPN_UDP_PORT
+proto udp
+dev tun
+ca /etc/openvpn/server/ca.crt
+cert /etc/openvpn/server/server.crt
+key /etc/openvpn/server/server.key
+dh /etc/openvpn/server/dh.pem
+tls-auth /etc/openvpn/server/ta.key 0
+crl-verify /etc/openvpn/server/crl.pem
+topology subnet
+server $OVPN_UDP_SUBNET 255.255.255.0
+ifconfig-pool-persist /etc/openvpn/server/ipp-udp.txt
+push "redirect-gateway def1 bypass-dhcp"
+push "dhcp-option DNS 1.1.1.1"
+push "dhcp-option DNS 8.8.8.8"
+keepalive 10 120
+cipher AES-256-GCM
+auth SHA256
+persist-key
+persist-tun
+user nobody
+group nogroup
+status /var/log/openvpn-udp-status.log
+log-append /var/log/openvpn-udp.log
+verb 3
+explicit-exit-notify 1
+EOF
+chmod 644 /etc/openvpn/server/server-tcp.conf /etc/openvpn/server/server-udp.conf
+
+# Reenvío IPv4 (persistido) + NAT/MASQUERADE para ambas subredes.
+mkdir -p /etc/sysctl.d
+printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-openvpn.conf
+sysctl -p /etc/sysctl.d/99-openvpn.conf >/dev/null 2>&1 || sysctl -w net.ipv4.ip_forward=1 || true
+cat > /etc/systemd/system/openvpn-nat.service <<EOF
+[Unit]
+Description=Restore OpenVPN NAT rules
+After=network-online.target
+Wants=network-online.target
+Before=openvpn-server@server-tcp.service openvpn-server@server-udp.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'IFACE=\$(ip -4 route ls|grep default|grep -Po "(?<=dev )(\\\\S+)"|head -1); [ -n "\$IFACE" ] && (iptables -t nat -C POSTROUTING -s $OVPN_TCP_SUBNET/24 -o "\$IFACE" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s $OVPN_TCP_SUBNET/24 -o "\$IFACE" -j MASQUERADE)'
+ExecStart=/bin/bash -c 'IFACE=\$(ip -4 route ls|grep default|grep -Po "(?<=dev )(\\\\S+)"|head -1); [ -n "\$IFACE" ] && (iptables -t nat -C POSTROUTING -s $OVPN_UDP_SUBNET/24 -o "\$IFACE" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s $OVPN_UDP_SUBNET/24 -o "\$IFACE" -j MASQUERADE)'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p tcp --dport $OVPN_TCP_PORT -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport $OVPN_TCP_PORT -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p udp --dport $OVPN_UDP_PORT -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport $OVPN_UDP_PORT -j ACCEPT'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable openvpn-nat.service || { echo "ERROR: no se pudo habilitar OpenVPN NAT." >&2; exit 1; }
+systemctl start openvpn-nat.service || { echo "ERROR: no se pudo iniciar OpenVPN NAT." >&2; exit 1; }
+netfilter-persistent save >/dev/null 2>&1 || true
+
+# Helpers que usa el menú: crear y revocar clientes.
+# ovpn-make-client <usuario>: genera certificado de cliente y los
+# dos .ovpn (TCP y UDP) con CA/cert/clave/ta incrustados, modo 600.
+cat <<'EOF_OVPN_MAKE' > /usr/local/bin/ovpn-make-client
+#!/bin/bash
+# Crea el certificado de un cliente OpenVPN y sus .ovpn (TCP y UDP).
+set -o pipefail
+umask 077
+user="$1"
+[ -n "$user" ] || { echo "ovpn-make-client: falta el usuario." >&2; exit 1; }
+case "$user" in *[!A-Za-z0-9_.-]*|""|.*|..*) echo "ovpn-make-client: usuario inválido." >&2; exit 1;; esac
+EASYRSA_DIR="/etc/openvpn/easy-rsa"
+CLIENTS_DIR="/etc/openvpn/clients"
+# shellcheck disable=SC1091
+[ -r /etc/openvpn/ports.env ] && . /etc/openvpn/ports.env
+OVPN_TCP_PORT="${OVPN_TCP_PORT:-1194}"
+OVPN_UDP_PORT="${OVPN_UDP_PORT:-1194}"
+DOMAIN="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+[ -d "$EASYRSA_DIR/pki" ] || { echo "ovpn-make-client: no existe la PKI." >&2; exit 1; }
+cd "$EASYRSA_DIR" || exit 1
+export EASYRSA_BATCH=1
+./easyrsa gen-req "$user" nopass || exit 1
+./easyrsa sign-req client "$user" || exit 1
+unset EASYRSA_BATCH
+for proto in tcp udp; do
+  if [ "$proto" = "tcp" ]; then port="$OVPN_TCP_PORT"; else port="$OVPN_UDP_PORT"; fi
+  {
+    echo "client"
+    echo "dev tun"
+    echo "proto $proto"
+    echo "remote $DOMAIN $port"
+    echo "resolv-retry infinite"
+    echo "nobind"
+    echo "persist-key"
+    echo "persist-tun"
+    echo "remote-cert-tls server"
+    echo "cipher AES-256-GCM"
+    echo "auth SHA256"
+    echo "key-direction 1"
+    echo "verb 3"
+    echo "<ca>"
+    cat "$EASYRSA_DIR/pki/ca.crt"
+    echo "</ca>"
+    echo "<cert>"
+    cat "$EASYRSA_DIR/pki/issued/$user.crt"
+    echo "</cert>"
+    echo "<key>"
+    cat "$EASYRSA_DIR/pki/private/$user.key"
+    echo "</key>"
+    echo "<tls-auth>"
+    cat /etc/openvpn/server/ta.key
+    echo "</tls-auth>"
+  } > "$CLIENTS_DIR/$user-$proto.ovpn" || exit 1
+  chmod 600 "$CLIENTS_DIR/$user-$proto.ovpn"
+done
+EOF_OVPN_MAKE
+chmod 700 /usr/local/bin/ovpn-make-client
+
+# ovpn-revoke-client <usuario>: revoca el certificado, regenera la
+# CRL y reinicia ambas instancias (la CRL solo se relee al arrancar).
+cat <<'EOF_OVPN_REVOKE' > /usr/local/bin/ovpn-revoke-client
+#!/bin/bash
+# Revoca el certificado de un cliente OpenVPN y actualiza la CRL.
+set -o pipefail
+umask 077
+user="$1"
+[ -n "$user" ] || { echo "ovpn-revoke-client: falta el usuario." >&2; exit 1; }
+EASYRSA_DIR="/etc/openvpn/easy-rsa"
+[ -d "$EASYRSA_DIR/pki" ] || { echo "ovpn-revoke-client: no existe la PKI." >&2; exit 1; }
+cd "$EASYRSA_DIR" || exit 1
+export EASYRSA_BATCH=1
+./easyrsa revoke "$user" || { echo "ovpn-revoke-client: no se pudo revocar $user." >&2; exit 1; }
+./easyrsa gen-crl || exit 1
+unset EASYRSA_BATCH
+install -m 0644 "$EASYRSA_DIR/pki/crl.pem" /etc/openvpn/server/crl.pem || exit 1
+rm -f "/etc/openvpn/clients/$user-tcp.ovpn" "/etc/openvpn/clients/$user-udp.ovpn" || true
+systemctl restart openvpn-server@server-tcp.service openvpn-server@server-udp.service || {
+  echo "ovpn-revoke-client: no se pudieron reiniciar las instancias OpenVPN." >&2
+  exit 1
+}
+EOF_OVPN_REVOKE
+chmod 700 /usr/local/bin/ovpn-revoke-client
+
+systemctl daemon-reload
+systemctl enable openvpn-server@server-tcp.service openvpn-server@server-udp.service || { echo "ERROR: no se pudo habilitar OpenVPN." >&2; exit 1; }
+systemctl start openvpn-server@server-tcp.service || { echo "ERROR: no se pudo iniciar OpenVPN TCP." >&2; exit 1; }
+systemctl start openvpn-server@server-udp.service || { echo "ERROR: no se pudo iniciar OpenVPN UDP." >&2; exit 1; }
+
+# Expiración diaria (mismo patrón que 55-expiry-crons.sh: expiración
+# = ÚLTIMO campo; bloqueo, tmp y reinstalación atómica). Revoca el
+# certificado del cliente expirado y borra sus archivos.
+cat <<'EOF_OVPN_EXP' > /usr/local/bin/openvpn-exp
+#!/bin/bash
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/openvpn/users.txt"
+[ -f "$USER_DB" ] || exit 0
+exec 9>/run/lock/openvpn-config.lock
+flock -w 30 9 || { logger -t openvpn-exp "Timed out waiting for the OpenVPN config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/openvpn-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$USER_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+awk -v d="$now" '$NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+for _ovpn_user in "${expired_users[@]}"; do
+  /usr/local/bin/ovpn-revoke-client "$_ovpn_user" 2>/dev/null || logger -t openvpn-exp "no se pudo revocar $_ovpn_user"
+done
+unset _ovpn_user
+EOF_OVPN_EXP
+chmod +x /usr/local/bin/openvpn-exp
+echo "5 0 * * * root /usr/local/bin/openvpn-exp >/dev/null 2>&1" > /etc/cron.d/openvpn-expiry
+# === IKEv2 (strongSwan, EAP-MSCHAPv2) ===
+# VPN nativa del teléfono (Android/iOS/Windows/macOS): no necesita
+# ninguna app. Autenticación por usuario + contraseña con
+# EAP-MSCHAPv2 (contraseñas VISIBLES en el menú y en
+# /etc/ipsec.d/users.txt, por la regla de Pedro: nunca se ocultan).
+# Alternativa EAP-TLS (certificado de cliente): ver la nota al final
+# de este módulo y docs/PROTOCOLS.md; no se instala por defecto.
+# Subred de clientes 10.10.0.0/24: no colisiona con ninguna subred
+# del instalador (ningún módulo usa 10.x, 172.16/12 ni 192.168.x —
+# verificado en todos los módulos).
+# Puertos: UDP 500 + UDP 4500 (el coordinador los añade a 40-base.sh;
+# este módulo además los abre en vivo con iptables + persistencia,
+# como hace 64-hysteria2.sh).
+IKEV2_SUBNET="10.10.0.0/24"
+IKEV2_USER_DB="/etc/ipsec.d/users.txt"
+
+echo "Instalando IKEv2 (strongSwan, UDP 500 + 4500)..."
+DEBIAN_FRONTEND=noninteractive apt-get install -y strongswan strongswan-pki || { echo "ERROR: no se pudo instalar strongSwan." >&2; exit 1; }
+# EAP-MSCHAPv2 vive en los plugins extra de charon. El nombre del
+# paquete varía entre versiones de Ubuntu: se prueban ambos.
+# SIN VERIFICAR EN CAJA REAL: qué nombre de paquete trae Ubuntu 26.04
+# y si EAP-MSCHAPv2 queda cargado tras instalarlo.
+if ! apt-get install -y libcharon-extra-plugins 2>/dev/null; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y libstrongswan-extra-plugins || echo "ADVERTENCIA: no se pudo instalar el paquete de plugins EAP; revisa que EAP-MSCHAPv2 cargue (ipsec statusall)." >&2
+fi
+
+mkdir -p /etc/ipsec.d/{cacerts,certs,private}
+chmod 700 /etc/ipsec.d/private
+touch "$IKEV2_USER_DB"
+chmod 600 "$IKEV2_USER_DB"
+
+# CA propia + certificado de servidor (SAN = dominio del VPS).
+# Las claves privadas quedan en modo 600.
+DOMAIN_CERT="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+if [[ ! -s /etc/ipsec.d/cacerts/ca-cert.pem ]]; then
+  (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/ca-key.pem) || { echo "ERROR: no se pudo generar la clave de la CA IKEv2." >&2; exit 1; }
+  chmod 600 /etc/ipsec.d/private/ca-key.pem
+  pki --self --ca --lifetime 3650 --in /etc/ipsec.d/private/ca-key.pem --type rsa \
+    --dn "CN=Hex Tunnel IKEv2 CA" --outform pem > /etc/ipsec.d/cacerts/ca-cert.pem || { echo "ERROR: no se pudo crear la CA IKEv2." >&2; exit 1; }
+  (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/server-key.pem) || { echo "ERROR: no se pudo generar la clave del servidor IKEv2." >&2; exit 1; }
+  chmod 600 /etc/ipsec.d/private/server-key.pem
+  pki --issue --lifetime 730 --in /etc/ipsec.d/private/server-key.pem --type rsa \
+    --cacert /etc/ipsec.d/cacerts/ca-cert.pem --cakey /etc/ipsec.d/private/ca-key.pem \
+    --dn "CN=$DOMAIN_CERT" --san "$DOMAIN_CERT" \
+    --flag serverAuth --flag ikeIntermediate --outform pem > /etc/ipsec.d/certs/server-cert.pem || { echo "ERROR: no se pudo emitir el certificado del servidor IKEv2." >&2; exit 1; }
+fi
+chmod 600 /etc/ipsec.d/private/ca-key.pem /etc/ipsec.d/private/server-key.pem
+chmod 644 /etc/ipsec.d/cacerts/ca-cert.pem /etc/ipsec.d/certs/server-cert.pem
+
+# ipsec.conf: un solo túnel IKEv2, EAP-MSCHAPv2, pool 10.10.0.0/24.
+cat > /etc/ipsec.conf <<EOF
+# strongSwan IKEv2 (Hex Tunnel) — EAP-MSCHAPv2, usuario + contraseña.
+config setup
+    charondebug="ike 1, knl 1, cfg 0"
+    uniqueids=no
+
+conn ikev2-vpn
+    auto=add
+    compress=no
+    type=tunnel
+    keyexchange=ikev2
+    fragmentation=yes
+    forceencaps=yes
+    dpdaction=clear
+    dpddelay=300s
+    rekey=no
+    left=%any
+    leftid=@$DOMAIN_CERT
+    leftcert=server-cert.pem
+    leftsendcert=always
+    leftsubnet=0.0.0.0/0
+    right=%any
+    rightid=%any
+    rightauth=eap-mschapv2
+    rightsourceip=10.10.0.0/24
+    rightdns=1.1.1.1,8.8.8.8
+    rightsendcert=never
+    eap_identity=%identity
+    ike=aes256-sha256-modp2048,aes128-sha256-modp2048
+    esp=aes256-sha256,aes128-sha256
+EOF
+chmod 644 /etc/ipsec.conf
+
+# ikev2-sync: reconstruye las líneas de usuario de ipsec.secrets
+# desde users.txt (formato canónico de 3 campos: usuario contraseña
+# expiración) sin tocar la línea RSA del servidor. Lo usa el menú y
+# el cron de expiración; aplica con `ipsec rereadsecrets`.
+cat <<'EOF_IKEV2_SYNC' > /usr/local/bin/ikev2-sync
+#!/bin/bash
+# Reconstruye las credenciales EAP de /etc/ipsec.secrets desde users.txt.
+set -o pipefail
+umask 077
+USER_DB="/etc/ipsec.d/users.txt"
+SECRETS="/etc/ipsec.secrets"
+[ -f "$USER_DB" ] || { echo "ikev2-sync: falta $USER_DB." >&2; exit 1; }
+tmp_secrets=$(mktemp /tmp/ipsec.secrets.XXXXXX) || exit 1
+trap 'rm -f "$tmp_secrets"' EXIT
+printf ': RSA /etc/ipsec.d/private/server-key.pem\n' > "$tmp_secrets"
+while read -r _ik_user _ik_pass _ik_exp; do
+  [ -n "$_ik_user" ] || continue
+  case "$_ik_user" in \#*) continue;; esac
+  printf '%s : EAP "%s"\n' "$_ik_user" "$_ik_pass" >> "$tmp_secrets"
+done < "$USER_DB"
+install -m 600 "$tmp_secrets" "$SECRETS" || exit 1
+ipsec rereadsecrets 2>/dev/null || systemctl restart strongswan-starter.service 2>/dev/null || systemctl restart strongswan.service 2>/dev/null || true
+EOF_IKEV2_SYNC
+chmod 700 /usr/local/bin/ikev2-sync
+
+# Reenvío IPv4 (persistido) + NAT/MASQUERADE para la subred IKEv2.
+mkdir -p /etc/sysctl.d
+printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-ikev2.conf
+sysctl -p /etc/sysctl.d/99-ikev2.conf >/dev/null 2>&1 || sysctl -w net.ipv4.ip_forward=1 || true
+cat > /etc/systemd/system/ikev2-nat.service <<EOF
+[Unit]
+Description=Restore IKEv2 NAT rules
+After=network-online.target
+Wants=network-online.target
+Before=strongswan-starter.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'IFACE=\$(ip -4 route ls|grep default|grep -Po "(?<=dev )(\\\\S+)"|head -1); [ -n "\$IFACE" ] && (iptables -t nat -C POSTROUTING -s $IKEV2_SUBNET -o "\$IFACE" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s $IKEV2_SUBNET -o "\$IFACE" -j MASQUERADE)'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p udp --dport 500 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 500 -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p udp --dport 4500 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 4500 -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C FORWARD -s $IKEV2_SUBNET -j ACCEPT 2>/dev/null || iptables -I FORWARD -s $IKEV2_SUBNET -j ACCEPT'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable ikev2-nat.service || { echo "ERROR: no se pudo habilitar IKEv2 NAT." >&2; exit 1; }
+systemctl start ikev2-nat.service || { echo "ERROR: no se pudo iniciar IKEv2 NAT." >&2; exit 1; }
+netfilter-persistent save >/dev/null 2>&1 || true
+
+/usr/local/bin/ikev2-sync || { echo "ERROR: no se pudo generar /etc/ipsec.secrets inicial." >&2; exit 1; }
+systemctl enable strongswan-starter.service 2>/dev/null || systemctl enable strongswan.service || { echo "ERROR: no se pudo habilitar strongSwan." >&2; exit 1; }
+systemctl restart strongswan-starter.service 2>/dev/null || systemctl restart strongswan.service || { echo "ERROR: no se pudo iniciar strongSwan." >&2; exit 1; }
+
+# NOTA EAP-TLS (no instalado): para autenticar por certificado de
+# cliente en vez de contraseña, se emite un certificado por usuario
+# con `pki --issue ... --dn "CN=<usuario>"` en /etc/ipsec.d/certs/ y
+# se añade una segunda conexión con `rightauth=eap-tls` (o se cambia
+# rightauth en ikev2-vpn). La CA ya existe en /etc/ipsec.d/cacerts/.
+
+# Expiración diaria (mismo patrón que 55-expiry-crons.sh: expiración
+# = ÚLTIMO campo; bloqueo, tmp y reinstalación atómica).
+cat <<'EOF_IKEV2_EXP' > /usr/local/bin/ikev2-exp
+#!/bin/bash
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/ipsec.d/users.txt"
+[ -f "$USER_DB" ] || exit 0
+exec 9>/run/lock/ikev2-config.lock
+flock -w 30 9 || { logger -t ikev2-exp "Timed out waiting for the IKEv2 config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/ikev2-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$USER_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+awk -v d="$now" '$NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+/usr/local/bin/ikev2-sync || { logger -t ikev2-exp "ikev2-sync failed after expiry cleanup"; exit 1; }
+EOF_IKEV2_EXP
+chmod +x /usr/local/bin/ikev2-exp
+echo "5 0 * * * root /usr/local/bin/ikev2-exp >/dev/null 2>&1" > /etc/cron.d/ikev2-expiry
+# === OPENCONNECT (ocserv, TCP 8447) ===
+# VPN compatible con Cisco AnyConnect: el cliente oficial
+# (OpenConnect / AnyConnect) existe para Android, iOS, Windows y
+# macOS. Autenticación por usuario + contraseña (ocpasswd).
+# Contraseñas VISIBLES en el menú y en /etc/ocserv/users.txt, por la
+# regla de Pedro: nunca se ocultan (el hash vive solo en ocpasswd).
+# Puerto TCP 8447: el 443 es de Xray y el 4443 es de stunnel, NO se
+# reutilizan. Subred de clientes 10.11.0.0/24: no colisiona con
+# ninguna subred del instalador (ningún módulo usa 10.x, 172.16/12 ni
+# 192.168.x — verificado en todos los módulos).
+# Puerto: TCP 8447 (el coordinador lo añade a 40-base.sh; este
+# módulo además lo abre en vivo con iptables + persistencia, como
+# hace 64-hysteria2.sh).
+# NOTA DE NUMERACIÓN: el ensamblador (scripts/build-legacy.sh)
+# concatena en orden del MANIFIESTO, no por nombre de archivo; "6a"
+# ordena lexicográficamente después de "69" y antes de "70", así que
+# el orden 67, 68, 69, 6a, 70 es el mismo en ambos criterios.
+OCSERV_PORT="${OCSERV_PORT:-8447}"
+OCSERV_SUBNET="10.11.0.0/24"
+OCSERV_DIR="/etc/ocserv"
+OCSERV_USER_DB="/etc/ocserv/users.txt"
+
+echo "Instalando OpenConnect (ocserv, TCP $OCSERV_PORT)..."
+DEBIAN_FRONTEND=noninteractive apt-get install -y ocserv || { echo "ERROR: no se pudo instalar ocserv." >&2; exit 1; }
+
+mkdir -p "$OCSERV_DIR"
+touch "$OCSERV_USER_DB"
+chmod 600 "$OCSERV_USER_DB"
+
+# Reutiliza el certificado Xray del servidor (mismo patrón que
+# Hysteria v1/v2: copias, no enlaces, para no propagar permisos).
+install -m 0644 /etc/xray/xray.crt /etc/ocserv/server.crt
+install -m 0600 /etc/xray/xray.key /etc/ocserv/server.key
+chmod 600 /etc/ocserv/server.key
+chmod 644 /etc/ocserv/server.crt
+
+# ocserv.conf. run-as-user nobody: ocserv crea el tun como root y
+# luego baja privilegios (comportamiento estándar del demonio).
+# SIN VERIFICAR EN CAJA REAL: que ocserv 1.x de Ubuntu 26.04 acepte
+# esta combinación exacta de directivas y arranque con ella.
+cat > /etc/ocserv/ocserv.conf <<EOF
+# OpenConnect (ocserv) — Hex Tunnel
+auth = "plain[passwd=/etc/ocserv/ocpasswd]"
+tcp-port = $OCSERV_PORT
+listen-host = 0.0.0.0
+run-as-user = nobody
+run-as-group = nogroup
+socket-file = /run/ocserv.sock
+server-cert = /etc/ocserv/server.crt
+server-key = /etc/ocserv/server.key
+ca-cert = /etc/xray/xray.crt
+ipv4-network = 10.11.0.0
+ipv4-netmask = 255.255.255.0
+dns = 1.1.1.1
+dns = 8.8.8.8
+route = default
+max-clients = 64
+max-same-clients = 1
+keepalive = 32400
+dpd = 90
+mobile-dpd = 1800
+try-mtu-discovery = true
+cert-user-oid = 0.9.2342.19200300.100.1.1
+cisco-client-compat = true
+dtls-legacy = true
+EOF
+chmod 644 /etc/ocserv/ocserv.conf
+
+# ocserv-sync: reconstruye /etc/ocserv/ocpasswd desde users.txt
+# (formato canónico de 3 campos: usuario contraseña expiración).
+# ocpasswd con -c crea el archivo; sin -c añade usuarios. Lo usa el
+# menú y el cron de expiración.
+# SIN VERIFICAR EN CAJA REAL: el comportamiento exacto de ocpasswd
+# con entrada por stdin (doble prompt de contraseña) en la versión
+# empaquetada en Ubuntu 26.04.
+cat <<'EOF_OCSERV_SYNC' > /usr/local/bin/ocserv-sync
+#!/bin/bash
+# Reconstruye /etc/ocserv/ocpasswd desde /etc/ocserv/users.txt.
+set -o pipefail
+umask 077
+USER_DB="/etc/ocserv/users.txt"
+PASSWD="/etc/ocserv/ocpasswd"
+[ -f "$USER_DB" ] || { echo "ocserv-sync: falta $USER_DB." >&2; exit 1; }
+tmp_passwd=$(mktemp /tmp/ocpasswd.XXXXXX) || exit 1
+trap 'rm -f "$tmp_passwd"' EXIT
+_first=1
+while read -r _oc_user _oc_pass _oc_exp; do
+  [ -n "$_oc_user" ] || continue
+  case "$_oc_user" in \#*) continue;; esac
+  if [ "$_first" = 1 ]; then
+    printf '%s\n%s\n' "$_oc_pass" "$_oc_pass" | ocpasswd -c "$tmp_passwd" "$_oc_user" || { echo "ocserv-sync: ocpasswd falló para $_oc_user." >&2; exit 1; }
+    _first=0
+  else
+    printf '%s\n%s\n' "$_oc_pass" "$_oc_pass" | ocpasswd "$tmp_passwd" "$_oc_user" || { echo "ocserv-sync: ocpasswd falló para $_oc_user." >&2; exit 1; }
+  fi
+done < "$USER_DB"
+install -m 600 "$tmp_passwd" "$PASSWD" || exit 1
+systemctl reload ocserv.service 2>/dev/null || systemctl restart ocserv.service 2>/dev/null || true
+EOF_OCSERV_SYNC
+chmod 700 /usr/local/bin/ocserv-sync
+
+# Reenvío IPv4 (persistido) + NAT/MASQUERADE para la subred ocserv.
+mkdir -p /etc/sysctl.d
+printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-openconnect.conf
+sysctl -p /etc/sysctl.d/99-openconnect.conf >/dev/null 2>&1 || sysctl -w net.ipv4.ip_forward=1 || true
+cat > /etc/systemd/system/openconnect-nat.service <<EOF
+[Unit]
+Description=Restore OpenConnect NAT rules
+After=network-online.target
+Wants=network-online.target
+Before=ocserv.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'IFACE=\$(ip -4 route ls|grep default|grep -Po "(?<=dev )(\\\\S+)"|head -1); [ -n "\$IFACE" ] && (iptables -t nat -C POSTROUTING -s $OCSERV_SUBNET -o "\$IFACE" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s $OCSERV_SUBNET -o "\$IFACE" -j MASQUERADE)'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p tcp --dport $OCSERV_PORT -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport $OCSERV_PORT -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C FORWARD -s $OCSERV_SUBNET -j ACCEPT 2>/dev/null || iptables -I FORWARD -s $OCSERV_SUBNET -j ACCEPT'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable openconnect-nat.service || { echo "ERROR: no se pudo habilitar OpenConnect NAT." >&2; exit 1; }
+systemctl start openconnect-nat.service || { echo "ERROR: no se pudo iniciar OpenConnect NAT." >&2; exit 1; }
+netfilter-persistent save >/dev/null 2>&1 || true
+
+/usr/local/bin/ocserv-sync || { echo "ERROR: no se pudo generar /etc/ocserv/ocpasswd inicial." >&2; exit 1; }
+systemctl enable ocserv.service || { echo "ERROR: no se pudo habilitar ocserv." >&2; exit 1; }
+systemctl start ocserv.service || { echo "ERROR: no se pudo iniciar ocserv." >&2; exit 1; }
+
+# Expiración diaria (mismo patrón que 55-expiry-crons.sh: expiración
+# = ÚLTIMO campo; bloqueo, tmp y reinstalación atómica).
+cat <<'EOF_OCSERV_EXP' > /usr/local/bin/openconnect-exp
+#!/bin/bash
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/ocserv/users.txt"
+[ -f "$USER_DB" ] || exit 0
+exec 9>/run/lock/openconnect-config.lock
+flock -w 30 9 || { logger -t openconnect-exp "Timed out waiting for the OpenConnect config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/openconnect-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$USER_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+awk -v d="$now" '$NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+/usr/local/bin/ocserv-sync || { logger -t openconnect-exp "ocserv-sync failed after expiry cleanup"; exit 1; }
+EOF_OCSERV_EXP
+chmod +x /usr/local/bin/openconnect-exp
+echo "5 0 * * * root /usr/local/bin/openconnect-exp >/dev/null 2>&1" > /etc/cron.d/openconnect-expiry
 # MENU CREATION - FULL AND UNCOMPRESSED
 # El menú generado lleva el marcador de versión "# hextunnel-version:
 # X.Y.Z" (leído por lib/versions.sh para detectar la versión del menú

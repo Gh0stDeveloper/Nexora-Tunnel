@@ -41,6 +41,17 @@ TUIC_PORT="${TUIC_PORT:-443}"
 touch "$TUIC_USER_DB" 2>/dev/null || true
 ZIVPN_CONFIG="/etc/zivpn/config.json"
 ZIVPN_USER_DB="/etc/zivpn/users.txt"
+WG_USER_DB="/etc/wireguard/peers.txt"
+WG_CLIENTS_DIR="/etc/wireguard/clients"
+WG_KEYS_DIR="/etc/wireguard/keys"
+touch "$WG_USER_DB" 2>/dev/null || true
+OVPN_USER_DB="/etc/openvpn/users.txt"
+OVPN_CLIENTS_DIR="/etc/openvpn/clients"
+touch "$OVPN_USER_DB" 2>/dev/null || true
+IKEV2_USER_DB="/etc/ipsec.d/users.txt"
+touch "$IKEV2_USER_DB" 2>/dev/null || true
+OCSERV_USER_DB="/etc/ocserv/users.txt"
+touch "$OCSERV_USER_DB" 2>/dev/null || true
 SSH_LIMIT_DB="/etc/deekayvpn/ssh_limits.txt"
 mkdir -p /etc/deekayvpn 2>/dev/null || true
 touch "$SSH_LIMIT_DB" 2>/dev/null || true
@@ -194,6 +205,22 @@ hysteria2_limit_del() { proto_limit_del "$HYST2_LIMIT_TSV" "$1"; }
 zivpn_limit_get() { proto_limit_get "$ZIVPN_LIMIT_TSV" "$1"; }
 zivpn_limit_set() { proto_limit_set "$ZIVPN_LIMIT_TSV" "$1" "$2"; }
 zivpn_limit_del() { proto_limit_del "$ZIVPN_LIMIT_TSV" "$1"; }
+WG_LIMIT_TSV="/etc/hextunnel/wireguard-limits.tsv"
+OVPN_LIMIT_TSV="/etc/hextunnel/openvpn-limits.tsv"
+IKEV2_LIMIT_TSV="/etc/hextunnel/ikev2-limits.tsv"
+OCSERV_LIMIT_TSV="/etc/hextunnel/openconnect-limits.tsv"
+wireguard_limit_get() { proto_limit_get "$WG_LIMIT_TSV" "$1"; }
+wireguard_limit_set() { proto_limit_set "$WG_LIMIT_TSV" "$1" "$2"; }
+wireguard_limit_del() { proto_limit_del "$WG_LIMIT_TSV" "$1"; }
+openvpn_limit_get() { proto_limit_get "$OVPN_LIMIT_TSV" "$1"; }
+openvpn_limit_set() { proto_limit_set "$OVPN_LIMIT_TSV" "$1" "$2"; }
+openvpn_limit_del() { proto_limit_del "$OVPN_LIMIT_TSV" "$1"; }
+ikev2_limit_get() { proto_limit_get "$IKEV2_LIMIT_TSV" "$1"; }
+ikev2_limit_set() { proto_limit_set "$IKEV2_LIMIT_TSV" "$1" "$2"; }
+ikev2_limit_del() { proto_limit_del "$IKEV2_LIMIT_TSV" "$1"; }
+openconnect_limit_get() { proto_limit_get "$OCSERV_LIMIT_TSV" "$1"; }
+openconnect_limit_set() { proto_limit_set "$OCSERV_LIMIT_TSV" "$1" "$2"; }
+openconnect_limit_del() { proto_limit_del "$OCSERV_LIMIT_TSV" "$1"; }
 tuic_limit_get() { proto_limit_get "$TUIC_LIMIT_TSV" "$1"; }
 tuic_limit_set() { proto_limit_set "$TUIC_LIMIT_TSV" "$1" "$2"; }
 tuic_limit_del() { proto_limit_del "$TUIC_LIMIT_TSV" "$1"; }
@@ -341,7 +368,7 @@ backup_snapshot_quiet() {
   local out="${HEXTUNNEL_BACKUP_DIR:-/root}/hextunnel_backup_$(date +%Y%m%d%H%M%S).tar.gz"
   local -a dirs=()
   local d
-  for d in /etc/ssh /etc/stunnel /etc/squid /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /etc/zivpn /etc/slowdns /etc/deekayvpn /etc/systemd/system/ws-proxy@.service /etc/xray; do
+  for d in /etc/ssh /etc/stunnel /etc/squid /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /etc/wireguard /etc/openvpn /etc/ipsec.d /etc/ocserv /etc/hextunnel /etc/zivpn /etc/slowdns /etc/deekayvpn /etc/systemd/system/ws-proxy@.service /etc/xray; do
     [[ -e "$d" ]] && dirs+=("$d")
   done
   if tar -czf "$out" "${dirs[@]}" 2>/dev/null && tar -tzf "$out" >/dev/null 2>&1; then
@@ -578,6 +605,465 @@ list_zivpn() {
   pause_return
 }
 
+add_wireguard() {
+  local new_user days exp_date _limit _snap _ip _last _priv _pub _psk _srv_pub
+  echo -e "\n${YELLOW}AGREGAR PEER WIREGUARD${NC}"
+  read -rp " Nombre de usuario: " new_user
+  if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
+  if awk -v u="$new_user" '$1 == u {found=1} END {exit !found}' "$WG_USER_DB" 2>/dev/null; then
+    echo -e "\n${RED}Error: El usuario ya existe!${NC}"
+    pause_return; return
+  fi
+  read -rp " Validez (Dias): " days
+  if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
+  _limit="$PROMPT_CONN_LIMIT"
+  exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
+  command -v wg >/dev/null 2>&1 || { echo -e "${RED}Error: WireGuard no está instalado (wg no encontrado).${NC}"; pause_return; return; }
+  [[ -s /etc/wireguard/server.pub ]] || { echo -e "${RED}Error: falta la clave pública del servidor (/etc/wireguard/server.pub).${NC}"; pause_return; return; }
+  _srv_pub=$(cat /etc/wireguard/server.pub)
+  _last=$(awk '{split($2,a,"."); if (a[4]+0 > m) m=a[4]+0} END {print m+0}' "$WG_USER_DB" 2>/dev/null || echo 0)
+  _ip="10.8.0.$((_last + 2))"
+  if (( _last + 2 > 254 )); then echo -e "${RED}Error: pool de WireGuard agotado (10.8.0.0/24).${NC}"; pause_return; return; fi
+  hextunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  _priv=$(wg genkey) || { echo -e "${RED}Error: no se pudo generar la clave del peer.${NC}"; pause_return; return; }
+  _pub=$(printf '%s' "$_priv" | wg pubkey) || { echo -e "${RED}Error: no se pudo derivar la clave pública.${NC}"; pause_return; return; }
+  _psk=$(wg genpsk) || { echo -e "${RED}Error: no se pudo generar la clave precompartida.${NC}"; pause_return; return; }
+  if atomic_append_db "$WG_USER_DB" "$new_user $_ip $exp_date"; then
+    mkdir -p "$WG_KEYS_DIR" "$WG_CLIENTS_DIR" 2>/dev/null || true
+    printf '%s\n%s\n' "$_pub" "$_psk" > "$WG_KEYS_DIR/$new_user.keys" && chmod 600 "$WG_KEYS_DIR/$new_user.keys"
+    cat > "$WG_CLIENTS_DIR/$new_user.conf" <<EOF_WG_CLIENT
+[Interface]
+PrivateKey = $_priv
+Address = $_ip/32
+DNS = 1.1.1.1, 8.8.8.8
+[Peer]
+PublicKey = $_srv_pub
+PresharedKey = $_psk
+Endpoint = $DOMAIN:51820
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 25
+EOF_WG_CLIENT
+    chmod 600 "$WG_CLIENTS_DIR/$new_user.conf"
+    wireguard_limit_set "$new_user" "$_limit"
+    if /usr/local/bin/wg-rebuild 2>/dev/null; then
+      echo -e "\n${GREEN}✔ Peer WireGuard agregado. Expira: $exp_date${NC}"
+      echo -e "${YELLOW}--- Configuración del cliente (copiar tal cual) ---${NC}"
+      cat "$WG_CLIENTS_DIR/$new_user.conf"
+    else
+      echo -e "${YELLOW}Advertencia: no se pudo aplicar wg-rebuild; el peer quedó guardado pero WireGuard no lo ha cargado.${NC}"
+    fi
+  else
+    echo -e "${RED}Error: no se pudo actualizar la base de peers de WireGuard.${NC}"
+  fi
+  pause_return
+}
+del_wireguard() {
+  local del_id del_user total _snap
+  [[ -s "$WG_USER_DB" ]] || { echo -e "${RED}No hay peers WireGuard.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | IP: " $2 " | Exp: " $3}' "$WG_USER_DB"
+  read -rp " ID a eliminar: " del_id
+  [[ "$del_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$WG_USER_DB")
+  (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$WG_USER_DB")
+  hextunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_remove_db_line "$WG_USER_DB" "$del_id"; then
+    rm -f "$WG_KEYS_DIR/$del_user.keys" "$WG_CLIENTS_DIR/$del_user.conf" 2>/dev/null || true
+    wireguard_limit_del "$del_user"
+    /usr/local/bin/wg-rebuild 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar wg-rebuild; el peer quedó eliminado pero WireGuard no lo ha aplicado.${NC}"
+    echo -e "${GREEN}✔ Peer WireGuard eliminado.${NC}"
+  else
+    echo -e "${RED}Error: no se pudo eliminar el peer de WireGuard.${NC}"
+  fi
+  pause_return
+}
+extend_wireguard() {
+  local ext_id ext_days current_exp base new_exp total _snap
+  [[ -s "$WG_USER_DB" ]] || { echo -e "${RED}No hay peers WireGuard.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | IP: " $2 " | Exp: " $3}' "$WG_USER_DB"
+  read -rp " ID a extender: " ext_id
+  [[ "$ext_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$WG_USER_DB")
+  (( ext_id >= 1 && ext_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  current_exp=$(awk -v id="$ext_id" 'NR==id{print $3}' "$WG_USER_DB")
+  read -rp " Días a Agregar: " ext_days
+  if ! valid_days "$ext_days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  base="$(date +%Y-%m-%d)"
+  if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
+  new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
+  hextunnel_lock_acquire /run/lock/wireguard-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de WireGuard.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_update_db_line_expiry "$WG_USER_DB" "$ext_id" "$new_exp"; then
+    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+  else
+    echo -e "${RED}Error: no se pudo extender el peer.${NC}"
+  fi
+  pause_return
+}
+list_wireguard() {
+  local today total_active total
+  today="$(date +%Y-%m-%d)"
+  echo -e "\n${YELLOW}PEERS WIREGUARD${NC}"
+  if [[ ! -s "$WG_USER_DB" ]]; then echo "  (sin peers)"; pause_return; return; fi
+  awk '{print " [" NR "] Usuario: " $1 " | IP: " $2 " | Exp: " $3}' "$WG_USER_DB"
+  total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$WG_USER_DB" 2>/dev/null || echo 0)
+  total=$(wc -l < "$WG_USER_DB")
+  echo -e " Total Peers Activos: ${YELLOW}${total_active}${NC} de ${total}"
+  pause_return
+}
+show_wireguard() {
+  local show_id show_user total
+  [[ -s "$WG_USER_DB" ]] || { echo -e "${RED}No hay peers WireGuard.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | IP: " $2 " | Exp: " $3}' "$WG_USER_DB"
+  read -rp " ID a mostrar: " show_id
+  [[ "$show_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$WG_USER_DB")
+  (( show_id >= 1 && show_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  show_user=$(awk -v id="$show_id" 'NR==id{print $1}' "$WG_USER_DB")
+  if [[ -s "$WG_CLIENTS_DIR/$show_user.conf" ]]; then
+    echo -e "${YELLOW}--- Configuración WireGuard de $show_user (copiar tal cual, sin QR) ---${NC}"
+    cat "$WG_CLIENTS_DIR/$show_user.conf"
+  else
+    echo -e "${RED}Error: no se encontró la configuración guardada de $show_user.${NC}"
+  fi
+  pause_return
+}
+add_openvpn() {
+  local new_user days exp_date _limit _snap
+  echo -e "\n${YELLOW}AGREGAR CUENTA OPENVPN${NC}"
+  read -rp " Nombre de usuario: " new_user
+  if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
+  if awk -v u="$new_user" '$1 == u {found=1} END {exit !found}' "$OVPN_USER_DB" 2>/dev/null; then
+    echo -e "\n${RED}Error: El usuario ya existe!${NC}"
+    pause_return; return
+  fi
+  read -rp " Validez (Dias): " days
+  if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
+  _limit="$PROMPT_CONN_LIMIT"
+  exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
+  [[ -x /usr/local/bin/ovpn-make-client ]] || { echo -e "${RED}Error: OpenVPN no está instalado (falta ovpn-make-client).${NC}"; pause_return; return; }
+  hextunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if /usr/local/bin/ovpn-make-client "$new_user" 2>/dev/null; then
+    if atomic_append_db "$OVPN_USER_DB" "$new_user $new_user $exp_date"; then
+      openvpn_limit_set "$new_user" "$_limit"
+      echo -e "\n${GREEN}✔ Cuenta OpenVPN agregada. Expira: $exp_date${NC}"
+      echo -e "${YELLOW}Archivos del cliente: $OVPN_CLIENTS_DIR/$new_user-tcp.ovpn y $new_user-udp.ovpn${NC}"
+      echo -e "Ver el contenido con: Mostrar archivo .ovpn"
+    else
+      /usr/local/bin/ovpn-revoke-client "$new_user" 2>/dev/null || true
+      echo -e "${RED}Error: no se pudo actualizar la base de usuarios de OpenVPN; certificado revocado.${NC}"
+    fi
+  else
+    echo -e "${RED}Error: no se pudo crear el certificado del cliente OpenVPN.${NC}"
+  fi
+  pause_return
+}
+del_openvpn() {
+  local del_id del_user total _snap
+  [[ -s "$OVPN_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenVPN.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OVPN_USER_DB"
+  read -rp " ID a eliminar: " del_id
+  [[ "$del_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$OVPN_USER_DB")
+  (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$OVPN_USER_DB")
+  hextunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_remove_db_line "$OVPN_USER_DB" "$del_id"; then
+    openvpn_limit_del "$del_user"
+    /usr/local/bin/ovpn-revoke-client "$del_user" 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo revocar el certificado de $del_user; el usuario quedó eliminado de la base.${NC}"
+    echo -e "${GREEN}✔ Cuenta OpenVPN eliminada (certificado revocado).${NC}"
+  else
+    echo -e "${RED}Error: no se pudo eliminar la cuenta OpenVPN.${NC}"
+  fi
+  pause_return
+}
+extend_openvpn() {
+  local ext_id ext_days current_exp base new_exp total _snap
+  [[ -s "$OVPN_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenVPN.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OVPN_USER_DB"
+  read -rp " ID a extender: " ext_id
+  [[ "$ext_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$OVPN_USER_DB")
+  (( ext_id >= 1 && ext_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  current_exp=$(awk -v id="$ext_id" 'NR==id{print $3}' "$OVPN_USER_DB")
+  read -rp " Días a Agregar: " ext_days
+  if ! valid_days "$ext_days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  base="$(date +%Y-%m-%d)"
+  if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
+  new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
+  hextunnel_lock_acquire /run/lock/openvpn-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenVPN.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_update_db_line_expiry "$OVPN_USER_DB" "$ext_id" "$new_exp"; then
+    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+  else
+    echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
+  fi
+  pause_return
+}
+list_openvpn() {
+  local today total_active total
+  today="$(date +%Y-%m-%d)"
+  echo -e "\n${YELLOW}CUENTAS OPENVPN${NC}"
+  if [[ ! -s "$OVPN_USER_DB" ]]; then echo "  (sin cuentas)"; pause_return; return; fi
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OVPN_USER_DB"
+  total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$OVPN_USER_DB" 2>/dev/null || echo 0)
+  total=$(wc -l < "$OVPN_USER_DB")
+  echo -e " Total Cuentas Activas: ${YELLOW}${total_active}${NC} de ${total}"
+  pause_return
+}
+show_openvpn() {
+  local show_id show_user total
+  [[ -s "$OVPN_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenVPN.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OVPN_USER_DB"
+  read -rp " ID a mostrar: " show_id
+  [[ "$show_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$OVPN_USER_DB")
+  (( show_id >= 1 && show_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  show_user=$(awk -v id="$show_id" 'NR==id{print $1}' "$OVPN_USER_DB")
+  if [[ -s "$OVPN_CLIENTS_DIR/$show_user-tcp.ovpn" ]]; then
+    echo -e "${YELLOW}--- Archivo .ovpn TCP de $show_user (copiar tal cual) ---${NC}"
+    cat "$OVPN_CLIENTS_DIR/$show_user-tcp.ovpn"
+  else
+    echo -e "${RED}Error: no se encontró el .ovpn TCP de $show_user.${NC}"
+  fi
+  if [[ -s "$OVPN_CLIENTS_DIR/$show_user-udp.ovpn" ]]; then
+    echo -e "${YELLOW}--- Archivo .ovpn UDP de $show_user (copiar tal cual) ---${NC}"
+    cat "$OVPN_CLIENTS_DIR/$show_user-udp.ovpn"
+  fi
+  pause_return
+}
+add_ikev2() {
+  local new_user new_pass days exp_date _limit _snap
+  echo -e "\n${YELLOW}AGREGAR CUENTA IKEv2${NC}"
+  read -rp " Nombre de usuario: " new_user
+  if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
+  if awk -v u="$new_user" '$1 == u {found=1} END {exit !found}' "$IKEV2_USER_DB" 2>/dev/null; then
+    echo -e "\n${RED}Error: El usuario ya existe!${NC}"
+    pause_return; return
+  fi
+  read -rp " Ingresa Contraseña: " new_pass
+  if [[ -z "$new_pass" ]]; then echo -e "${RED}Error: La contraseña no puede estar vacía.${NC}"; pause_return; return; fi
+  if (( ${#new_pass} < 4 || ${#new_pass} > 64 )); then echo -e "${RED}Error: La contraseña debe tener entre 4 y 64 caracteres.${NC}"; pause_return; return; fi
+  if [[ "$new_pass" =~ [[:space:]] ]]; then echo -e "${RED}Error: La contraseña no puede contener espacios.${NC}"; pause_return; return; fi
+  if ! confirm_secret "$new_pass" "la contraseña"; then pause_return; return; fi
+  read -rp " Validez (Dias): " days
+  if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
+  _limit="$PROMPT_CONN_LIMIT"
+  exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
+  hextunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_append_db "$IKEV2_USER_DB" "$new_user $new_pass $exp_date"; then
+    ikev2_limit_set "$new_user" "$_limit"
+    /usr/local/bin/ikev2-sync 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar ikev2-sync; la cuenta quedó guardada pero strongSwan no la ha cargado.${NC}"
+    echo -e "\n${GREEN}✔ Cuenta IKEv2 agregada. Expira: $exp_date${NC}"
+    echo -e "${YELLOW}--- Configuración en el teléfono (VPN nativa, sin app) ---${NC}"
+    echo -e " Tipo: IKEv2\n Servidor: $DOMAIN\n Usuario: $new_user\n Contraseña: $new_pass"
+  else
+    echo -e "${RED}Error: no se pudo actualizar la base de usuarios de IKEv2.${NC}"
+  fi
+  pause_return
+}
+del_ikev2() {
+  local del_id del_user total _snap
+  [[ -s "$IKEV2_USER_DB" ]] || { echo -e "${RED}No hay cuentas IKEv2.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$IKEV2_USER_DB"
+  read -rp " ID a eliminar: " del_id
+  [[ "$del_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$IKEV2_USER_DB")
+  (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$IKEV2_USER_DB")
+  hextunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_remove_db_line "$IKEV2_USER_DB" "$del_id"; then
+    ikev2_limit_del "$del_user"
+    /usr/local/bin/ikev2-sync 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar ikev2-sync; el usuario quedó eliminado pero strongSwan no lo ha aplicado.${NC}"
+    echo -e "${GREEN}✔ Cuenta IKEv2 eliminada.${NC}"
+  else
+    echo -e "${RED}Error: no se pudo eliminar la cuenta IKEv2.${NC}"
+  fi
+  pause_return
+}
+extend_ikev2() {
+  local ext_id ext_days current_exp base new_exp total _snap
+  [[ -s "$IKEV2_USER_DB" ]] || { echo -e "${RED}No hay cuentas IKEv2.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$IKEV2_USER_DB"
+  read -rp " ID a extender: " ext_id
+  [[ "$ext_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$IKEV2_USER_DB")
+  (( ext_id >= 1 && ext_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  current_exp=$(awk -v id="$ext_id" 'NR==id{print $3}' "$IKEV2_USER_DB")
+  read -rp " Días a Agregar: " ext_days
+  if ! valid_days "$ext_days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  base="$(date +%Y-%m-%d)"
+  if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
+  new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
+  hextunnel_lock_acquire /run/lock/ikev2-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de IKEv2.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_update_db_line_expiry "$IKEV2_USER_DB" "$ext_id" "$new_exp"; then
+    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+  else
+    echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
+  fi
+  pause_return
+}
+list_ikev2() {
+  local today total_active total
+  today="$(date +%Y-%m-%d)"
+  echo -e "\n${YELLOW}CUENTAS IKEv2${NC}"
+  if [[ ! -s "$IKEV2_USER_DB" ]]; then echo "  (sin cuentas)"; pause_return; return; fi
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$IKEV2_USER_DB"
+  total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$IKEV2_USER_DB" 2>/dev/null || echo 0)
+  total=$(wc -l < "$IKEV2_USER_DB")
+  echo -e " Total Cuentas Activas: ${YELLOW}${total_active}${NC} de ${total}"
+  pause_return
+}
+show_ikev2() {
+  local show_id show_user show_pass total
+  [[ -s "$IKEV2_USER_DB" ]] || { echo -e "${RED}No hay cuentas IKEv2.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$IKEV2_USER_DB"
+  read -rp " ID a mostrar: " show_id
+  [[ "$show_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$IKEV2_USER_DB")
+  (( show_id >= 1 && show_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  show_user=$(awk -v id="$show_id" 'NR==id{print $1}' "$IKEV2_USER_DB")
+  show_pass=$(awk -v id="$show_id" 'NR==id{print $2}' "$IKEV2_USER_DB")
+  echo -e "${YELLOW}--- Configuración IKEv2 de $show_user (VPN nativa del teléfono) ---${NC}"
+  echo -e " Tipo: IKEv2\n Servidor: $DOMAIN\n Usuario: $show_user\n Contraseña: $show_pass"
+  echo -e " Android: Ajustes → Red e Internet → VPN → + → IKEv2/IPSec MSCHAPv2"
+  echo -e " iPhone: Ajustes → General → VPN → Añadir configuración → IKEv2"
+  pause_return
+}
+add_openconnect() {
+  local new_user new_pass days exp_date _limit _snap
+  echo -e "\n${YELLOW}AGREGAR CUENTA OPENCONNECT${NC}"
+  read -rp " Nombre de usuario: " new_user
+  if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
+  if awk -v u="$new_user" '$1 == u {found=1} END {exit !found}' "$OCSERV_USER_DB" 2>/dev/null; then
+    echo -e "\n${RED}Error: El usuario ya existe!${NC}"
+    pause_return; return
+  fi
+  read -rp " Ingresa Contraseña: " new_pass
+  if [[ -z "$new_pass" ]]; then echo -e "${RED}Error: La contraseña no puede estar vacía.${NC}"; pause_return; return; fi
+  if (( ${#new_pass} < 4 || ${#new_pass} > 64 )); then echo -e "${RED}Error: La contraseña debe tener entre 4 y 64 caracteres.${NC}"; pause_return; return; fi
+  if [[ "$new_pass" =~ [[:space:]] ]]; then echo -e "${RED}Error: La contraseña no puede contener espacios.${NC}"; pause_return; return; fi
+  if ! confirm_secret "$new_pass" "la contraseña"; then pause_return; return; fi
+  read -rp " Validez (Dias): " days
+  if ! valid_days "$days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return; fi
+  _limit="$PROMPT_CONN_LIMIT"
+  exp_date=$(date -d "+${days} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return; }
+  hextunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_append_db "$OCSERV_USER_DB" "$new_user $new_pass $exp_date"; then
+    openconnect_limit_set "$new_user" "$_limit"
+    /usr/local/bin/ocserv-sync 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar ocserv-sync; la cuenta quedó guardada pero ocserv no la ha cargado.${NC}"
+    echo -e "\n${GREEN}✔ Cuenta OpenConnect agregada. Expira: $exp_date${NC}"
+    echo -e "${YELLOW}--- Configuración del cliente (OpenConnect / AnyConnect) ---${NC}"
+    echo -e " Servidor: $DOMAIN:8447\n Usuario: $new_user\n Contraseña: $new_pass"
+  else
+    echo -e "${RED}Error: no se pudo actualizar la base de usuarios de OpenConnect.${NC}"
+  fi
+  pause_return
+}
+del_openconnect() {
+  local del_id del_user total _snap
+  [[ -s "$OCSERV_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenConnect.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OCSERV_USER_DB"
+  read -rp " ID a eliminar: " del_id
+  [[ "$del_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$OCSERV_USER_DB")
+  (( del_id >= 1 && del_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  del_user=$(awk -v id="$del_id" 'NR==id{print $1}' "$OCSERV_USER_DB")
+  hextunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_remove_db_line "$OCSERV_USER_DB" "$del_id"; then
+    openconnect_limit_del "$del_user"
+    /usr/local/bin/ocserv-sync 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar ocserv-sync; el usuario quedó eliminado pero ocserv no lo ha aplicado.${NC}"
+    echo -e "${GREEN}✔ Cuenta OpenConnect eliminada.${NC}"
+  else
+    echo -e "${RED}Error: no se pudo eliminar la cuenta OpenConnect.${NC}"
+  fi
+  pause_return
+}
+extend_openconnect() {
+  local ext_id ext_days current_exp base new_exp total _snap
+  [[ -s "$OCSERV_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenConnect.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OCSERV_USER_DB"
+  read -rp " ID a extender: " ext_id
+  [[ "$ext_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$OCSERV_USER_DB")
+  (( ext_id >= 1 && ext_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  current_exp=$(awk -v id="$ext_id" 'NR==id{print $3}' "$OCSERV_USER_DB")
+  read -rp " Días a Agregar: " ext_days
+  if ! valid_days "$ext_days"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return; fi
+  base="$(date +%Y-%m-%d)"
+  if [[ -n "$current_exp" && "$current_exp" > "$base" ]]; then base="$current_exp"; fi
+  new_exp=$(date -d "$base +$ext_days days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la nueva expiración.${NC}"; pause_return; return; }
+  hextunnel_lock_acquire /run/lock/openconnect-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de OpenConnect.${NC}"; pause_return; return; }
+  trap 'hextunnel_lock_release' RETURN
+  _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+  echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
+  if atomic_update_db_line_expiry "$OCSERV_USER_DB" "$ext_id" "$new_exp"; then
+    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+  else
+    echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
+  fi
+  pause_return
+}
+list_openconnect() {
+  local today total_active total
+  today="$(date +%Y-%m-%d)"
+  echo -e "\n${YELLOW}CUENTAS OPENCONNECT${NC}"
+  if [[ ! -s "$OCSERV_USER_DB" ]]; then echo "  (sin cuentas)"; pause_return; return; fi
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OCSERV_USER_DB"
+  total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$OCSERV_USER_DB" 2>/dev/null || echo 0)
+  total=$(wc -l < "$OCSERV_USER_DB")
+  echo -e " Total Cuentas Activas: ${YELLOW}${total_active}${NC} de ${total}"
+  pause_return
+}
+show_openconnect() {
+  local show_id show_user show_pass total
+  [[ -s "$OCSERV_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenConnect.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OCSERV_USER_DB"
+  read -rp " ID a mostrar: " show_id
+  [[ "$show_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$OCSERV_USER_DB")
+  (( show_id >= 1 && show_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  show_user=$(awk -v id="$show_id" 'NR==id{print $1}' "$OCSERV_USER_DB")
+  show_pass=$(awk -v id="$show_id" 'NR==id{print $2}' "$OCSERV_USER_DB")
+  echo -e "${YELLOW}--- Configuración OpenConnect de $show_user (cliente OpenConnect / AnyConnect) ---${NC}"
+  echo -e " Servidor: $DOMAIN:8447\n Usuario: $show_user\n Contraseña: $show_pass"
+  pause_return
+}
 
 # --- HYSTERIA MANAGEMENT FUNCTIONS ---
 add_hysteria() {
@@ -1948,16 +2434,18 @@ service_control_menu() {
     echo -e "  [${YELLOW}05${NC}] Reiniciar Squid Proxy y Nginx"
     echo -e "  [${YELLOW}06${NC}] Reiniciar Núcleo UDP (SlowDNS / Hysteria / BadVPN)"
     echo -e "  [${YELLOW}07${NC}] Reiniciar Multiplexor (dnsdist / Slipstream / Dante)"
+  echo -e "  [${YELLOW}08${NC}] Reiniciar VPN Clásicas (WireGuard / OpenVPN / IKEv2 / OpenConnect)"
     echo -e "  [${YELLOW}00${NC}] Atrás\n"
     read -rp "  Selecciona una opción: " opt
     case "$opt" in
-      1|01) restart_service "ssh stunnel4 sslh squid nginx server-sldns hysteria-server hysteria2-server tuic-server badvpn ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086 xray slipstream danted dnsdist" "All Services"; pause_return ;;
+      1|01) restart_service "ssh stunnel4 sslh squid nginx server-sldns hysteria-server hysteria2-server tuic-server badvpn ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086 xray slipstream danted dnsdist wg-quick@wg0 openvpn-server@server-tcp openvpn-server@server-udp strongswan-starter ocserv" "All Services"; pause_return ;;
       2|02) restart_service "ssh" "SSH"; pause_return ;;
       3|03) restart_service "ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086" "Node WebSocket Proxies"; pause_return ;;
       4|04) restart_service "stunnel4 xray" "Stunnel & Xray Core"; pause_return ;;
       5|05) restart_service "squid nginx" "Squid Proxy & Nginx"; pause_return ;;
       6|06) restart_service "server-sldns hysteria-server hysteria2-server tuic-server badvpn" "UDP Core Services"; pause_return ;;
       7|07) restart_service "dnsdist slipstream danted" "Multiplexor (dnsdist/Slipstream/Dante)"; pause_return ;;
+  8|08) restart_service "wg-quick@wg0 openvpn-server@server-tcp openvpn-server@server-udp strongswan-starter ocserv" "VPN Clásicas"; pause_return ;;
       0|00) break ;;
       *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
     esac
@@ -2003,7 +2491,7 @@ restore_snapshot() {
   read -rp "¿Restaurar este respaldo? Se sobrescribirá la configuración actual. [y/N]: " _confirm
   [[ "$_confirm" =~ ^[Yy]$ ]] || { echo "Restauración cancelada."; pause_return; return; }
     tar -xzf "${backups[$idx]}" -C /
-    systemctl daemon-reload; systemctl restart ssh stunnel4 sslh squid nginx server-sldns hysteria-server badvpn ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086 xray slipstream danted dnsdist 2>/dev/null || true
+    systemctl daemon-reload; systemctl restart ssh stunnel4 sslh squid nginx server-sldns hysteria-server hysteria2-server tuic-server badvpn ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086 xray slipstream danted dnsdist wg-quick@wg0 openvpn-server@server-tcp openvpn-server@server-udp strongswan-starter ocserv 2>/dev/null || true
     echo -e "${GREEN}✔ ¡Restauración completa!${NC}"
   else echo -e "${RED}Selección inválida.${NC}"; fi
   pause_return
@@ -2594,6 +3082,8 @@ printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GRE
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "SOCKS:" "127.0.0.1:1080" "Hysteria 1:" "20000-50000"
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "Hysteria 2:" "36713/UDP" "UDPCustom:" "1-65535"
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "ZiVPN:" "6000-19999" "TUIC:" "443/UDP"
+  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "WireGuard:" "51820/UDP" "OpenVPN:" "1194/TCP+UDP"
+  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "IKEv2:" "500,4500/UDP" "OpenConnect:" "8447/TCP"
   echo -e "${CYAN}----------------------- ${BOLD}Recursos Del Sistema${NC} ${CYAN}-----------------------${NC}"
   printf "  ${WHITE}%-10s${NC} ${YELLOW}%-14s${NC} ${WHITE}%-10s${NC} ${YELLOW}%-10s${NC} ${WHITE}%-8s${NC} ${YELLOW}%s${NC}\n" "RAM Usada:" "$ram" "CPU Usada:" "$cpu" "Buffer:" "$buf"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
@@ -2613,6 +3103,10 @@ while true; do
   echo -e "  [${YELLOW}10${NC}] Configuración Avanzada (Dominio / Nameserver)"
   echo -e "  [${YELLOW}11${NC}] Reiniciar Servidor"
   echo -e "  [${YELLOW}12${NC}] Gestión de Cuentas TUIC (UDP)"
+  echo -e "  [${YELLOW}13${NC}] Gestión de Peers WireGuard (UDP)"
+  echo -e "  [${YELLOW}14${NC}] Gestión de Cuentas OpenVPN"
+  echo -e "  [${YELLOW}15${NC}] Gestión de Cuentas IKEv2 (VPN nativa)"
+  echo -e "  [${YELLOW}16${NC}] Gestión de Cuentas OpenConnect"
   echo -e "  [${RED}00${NC}] Salir\n"
   read -rp "  ► Selecciona una opción: " opt
   case "$opt" in
@@ -2661,6 +3155,30 @@ while true; do
         echo -e "  [${YELLOW}1${NC}] Agregar Cuenta TUIC\n  [${YELLOW}2${NC}] Renovar Cuenta TUIC\n  [${YELLOW}3${NC}] Eliminar Cuenta TUIC\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Enlace de Cuenta\n  [${YELLOW}0${NC}] Atrás\n"
         read -rp "  ► Opción: " sub; case "$sub" in 1) add_tuic;; 2) extend_tuic;; 3) del_tuic;; 4) list_tuic;; 5) show_tuic;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
+   12)
+     while true; do
+       clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE PEERS WIREGUARD${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
+       echo -e "  [${YELLOW}1${NC}] Agregar Peer WireGuard\n  [${YELLOW}2${NC}] Renovar Peer WireGuard\n  [${YELLOW}3${NC}] Eliminar Peer WireGuard\n  [${YELLOW}4${NC}] Listar Todos Los Peers\n  [${YELLOW}5${NC}] Mostrar Configuración del Cliente\n  [${YELLOW}0${NC}] Atrás\n"
+       read -rp "  ► Opción: " sub; case "$sub" in 1) add_wireguard;; 2) extend_wireguard;; 3) del_wireguard;; 4) list_wireguard;; 5) show_wireguard;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
+     done ;;
+   14)
+     while true; do
+       clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS OPENVPN${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
+       echo -e "  [${YELLOW}1${NC}] Agregar Cuenta OpenVPN\n  [${YELLOW}2${NC}] Renovar Cuenta OpenVPN\n  [${YELLOW}3${NC}] Eliminar Cuenta OpenVPN\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Archivo .ovpn\n  [${YELLOW}0${NC}] Atrás\n"
+       read -rp "  ► Opción: " sub; case "$sub" in 1) add_openvpn;; 2) extend_openvpn;; 3) del_openvpn;; 4) list_openvpn;; 5) show_openvpn;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
+     done ;;
+   15)
+     while true; do
+       clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS IKEv2${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
+       echo -e "  [${YELLOW}1${NC}] Agregar Cuenta IKEv2\n  [${YELLOW}2${NC}] Renovar Cuenta IKEv2\n  [${YELLOW}3${NC}] Eliminar Cuenta IKEv2\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Datos de Conexión\n  [${YELLOW}0${NC}] Atrás\n"
+       read -rp "  ► Opción: " sub; case "$sub" in 1) add_ikev2;; 2) extend_ikev2;; 3) del_ikev2;; 4) list_ikev2;; 5) show_ikev2;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
+     done ;;
+   16)
+     while true; do
+       clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS OPENCONNECT${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
+       echo -e "  [${YELLOW}1${NC}] Agregar Cuenta OpenConnect\n  [${YELLOW}2${NC}] Renovar Cuenta OpenConnect\n  [${YELLOW}3${NC}] Eliminar Cuenta OpenConnect\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Datos de Conexión\n  [${YELLOW}0${NC}] Atrás\n"
+       read -rp "  ► Opción: " sub; case "$sub" in 1) add_openconnect;; 2) extend_openconnect;; 3) del_openconnect;; 4) list_openconnect;; 5) show_openconnect;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
+     done ;;
     0|00) clear; exit 0 ;;
     *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;;
   esac

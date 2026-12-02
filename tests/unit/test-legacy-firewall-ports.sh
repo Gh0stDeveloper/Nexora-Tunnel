@@ -29,7 +29,7 @@ port_in_tcp_list() { # port_in_tcp_list <puerto> <archivo>
   printf '%s' "$line" | grep -Eq "(^|[[:space:]])${port}([[:space:]]|\\))"
 }
 
-for port in 80 8080 8880 8443 8388 8389; do
+for port in 80 8080 8880 8443 8388 8389 1194 8447; do
   if port_in_tcp_list "$port" "$MODULE"; then
     ok "TCP $port en la lista del módulo 40-base.sh"
   else
@@ -49,7 +49,7 @@ port_in_udp_list() { # port_in_udp_list <puerto> <archivo>
   printf '%s' "$line" | grep -Eq "(^|[[:space:]])${port}([[:space:]]|\))"
 }
 
-for port in 8388 8389; do
+for port in 8388 8389 51820 1194 500 4500; do
   if port_in_udp_list "$port" "$MODULE"; then
     ok "UDP $port en la lista del módulo 40-base.sh"
   else
