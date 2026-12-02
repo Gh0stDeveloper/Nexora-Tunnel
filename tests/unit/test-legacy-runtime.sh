@@ -105,6 +105,24 @@ chown root:root /var/log; chmod 755 /var/log; chown syslog:adm /var/log/syslog; 
 if [ "$SUPPORT_LEVEL" = "unsupported" ]; then
   echo "SO no soportado (fixture)"
 fi
+# Fase 6: resto de anclas del registro (las 3 dpkg contadas + las
+# reescrituras no contadas). Las 5 muertas NO van en el fixture: 4
+# retiradas del saneador y chmod-xray-users con esperado 0 (si su ancla
+# estuviera, el END fallaría con exit 42).
+dpkg -i /tmp/sing-box.deb
+apt-mark hold sing-box
+rm -f /tmp/sing-box.deb
+MyVPS_Time='Africa/Accra'
+PermitRootLogin yes
+X11Forwarding yes
+LogLevel QUIET
+echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
+echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
+sysctl -w net.ipv6.conf.all.disable_ipv6=1
+chmod 644 /root/udp/config.json
+chmod 644 /etc/zivpn/config.json
+echo "nameserver DNS1" > /etc/resolv.conf
+    InstallSlipstream="y"
 EOF_FIXTURE
 for mode in beta licensed; do
   output="$WORK/install-os-gate-${mode}.sh"
@@ -114,6 +132,26 @@ for mode in beta licensed; do
   grep -Fq 'elif [ "$SUPPORT_LEVEL" = "unsupported" ]' "$output"
   if grep -Fq 'elif [ "SUPPORT_LEVEL" = "unsupported" ]' "$output"; then
     echo "runtime $mode emite el elif de la puerta de SO sin \$SUPPORT_LEVEL (fail-open)" >&2
+    exit 1
+  fi
+  # Fase 6: el resto de anclas del registro se reescriben (o se
+  # descartan, las 3 dpkg) y el END basado en el registro pasa.
+  grep -Fq 'PermitRootLogin prohibit-password' "$output"
+  grep -Fq 'X11Forwarding no' "$output"
+  grep -Fq 'LogLevel INFO' "$output"
+  grep -Fq 'MyVPS_Time="$(timedatectl' "$output"
+  grep -Fq 'InstallSlipstream="deferred"' "$output"
+  grep -Fq 'chmod 600 /root/udp/config.json' "$output"
+  grep -Fq 'chmod 600 /etc/zivpn/config.json' "$output"
+  grep -Fq 'Actualizando índices de paquetes' "$output"
+  [[ "$(grep -c 'IPv6 se conserva' "$output" || true)" == 2 ]] || { echo "runtime $mode: se esperaban 2 reescrituras ipv6-echo" >&2; exit 1; }
+  grep -Fq ': # IPv6 preservado' "$output"
+  if grep -Eq 'dpkg -i /tmp/sing-box.deb|apt-mark hold sing-box|rm -f /tmp/sing-box.deb' "$output"; then
+    echo "runtime $mode conserva una línea dpkg de sing-box (debería descartarse)" >&2
+    exit 1
+  fi
+  if grep -Fq 'echo "nameserver DNS1"' "$output"; then
+    echo "runtime $mode conserva echo nameserver DNS1 (debería reescribirse)" >&2
     exit 1
   fi
 done

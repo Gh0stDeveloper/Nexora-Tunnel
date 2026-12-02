@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # tests/unit/test-legacy-module-anchors.sh — anclas del saneador por módulo
-# (Fase 4; formaliza §(e) del plan; el END por módulo del awk es Fase 6).
+# (Fase 4; formaliza §(e) del plan. Fase 6: el registro vive en
+# scripts/legacy-module-anchors.tsv y el END del saneador lo lee
+# directamente; este test sigue verificando por módulo, leyendo los
+# archivos, lo que caza el caso que los conteos globales no ven: mover
+# un ancla de un módulo a otro con el conteo global intacto.)
 #
-# El registro tests/unit/legacy-module-anchors.tsv declara, por módulo,
+# El registro scripts/legacy-module-anchors.tsv declara, por módulo,
 # sus anclas contadas (nombre:cuenta) y sus reescrituras no contadas.
 # Este test comprueba que:
 #   1. Todo módulo del manifiesto (modules/* + menu/menu.sh) está en el
@@ -17,18 +21,22 @@
 #   3. El conjunto de reescrituras no contadas de cada módulo es el
 #      declarado (si una aparece, desaparece o se mueve, el test falla).
 #   4. Las 5 reglas muertas siguen muertas (sin ocurrencia en ningún
-#      módulo ni en el menú).
+#      módulo ni en el menú). Fase 6: 4 de ellas ya no existen en el
+#      saneador (las cubre el escaneo de prohibidos) y 1
+#      (chmod-xray-users) se conserva como defensa con esperado 0; el
+#      test sigue afirmando que ninguna aparece en ningún módulo.
 # Los patrones son los del awk de scripts/prepare-legacy-runtime.sh
-# transcritos (misma semántica); el END global del saneador sigue siendo
-# la red que exige los contadores sobre el ensamblado (lo cubre
-# test-legacy-runtime.sh). Si el saneador cambia un patrón, hay que
-# actualizar aquí el patrón Y el registro en la misma revisión.
+# transcritos (misma semántica); el END del saneador (basado en el
+# registro desde Fase 6) sigue siendo la red que exige los contadores
+# sobre el ensamblado (lo cubre test-legacy-runtime.sh). Si el saneador
+# cambia un patrón, hay que actualizar aquí el patrón Y el registro en
+# la misma revisión.
 set -Eeuo pipefail
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 LEGACY="$ROOT/legacy"
-REGISTRY="$ROOT/tests/unit/legacy-module-anchors.tsv"
-[[ -r "$REGISTRY" ]] || { echo "falta tests/unit/legacy-module-anchors.tsv" >&2; exit 1; }
+REGISTRY="$ROOT/scripts/legacy-module-anchors.tsv"
+[[ -r "$REGISTRY" ]] || { echo "falta scripts/legacy-module-anchors.tsv" >&2; exit 1; }
 
 python3 - "$LEGACY" "$REGISTRY" <<'PYEOF'
 import re, sys
@@ -37,7 +45,7 @@ legacy, registry_path = sys.argv[1], sys.argv[2]
 
 # Anclas contadas: nombre -> regex del disparador (transcrito del awk del
 # saneador; el contador del END exige == 1 sobre el ensamblado).
-# OJO: hay DOS awk con ámbitos distintos: el del instalador (20 anclas,
+# OJO: hay DOS awk con ámbitos distintos: el del instalador (23 anclas,
 # entrada = install-all.sh ensamblado, es decir, modules/*) y el del menú
 # (1 ancla, menu_slip; entrada = menu/menu.sh). Las anclas del instalador
 # se cuentan SOLO en modules/: en el menú puede haber texto inerte que
@@ -57,6 +65,11 @@ COUNTED_INSTALLER = {
     "badvpn": re.compile(r"^# BadVPN Binary \(Provides 127\.0\.0\.1:7300 upstream for UDP Custom\)$"),
     "slowdns": re.compile(r"SLDNS/main/slowdns/sldns-server"),
     "singbox": re.compile(r"sing-box_1\.12\.22_linux_amd64\.deb"),
+    # Fase 6: las 3 líneas dpkg de sing-box son contadores (antes
+    # reescrituras no contadas en UNCOUNTED).
+    "dpkg-singbox": re.compile(r"^dpkg -i /tmp/sing-box\.deb$"),
+    "hold-singbox": re.compile(r"^apt-mark hold sing-box$"),
+    "rm-singbox-deb": re.compile(r"^rm -f /tmp/sing-box\.deb$"),
     "udp_binary": re.compile(r"UDP-Custom/main/bin/udp-custom-linux-amd64"),
     "udp_config": re.compile(r"UDP-Custom/main/config/config\.json"),
     "zivpn": re.compile(r"udp-zivpn/releases/download/udp-zivpn_1\.4\.9/udp-zivpn-linux-amd64"),
@@ -88,9 +101,8 @@ UNCOUNTED = {
     "sslh-pid": re.compile(r"chmod 777 /var/run/sslh/sslh\.pid"),
     "slipstream-y": re.compile(r"^    InstallSlipstream=\"y\"$"),
     "rustup": re.compile(r"https://sh\.rustup\.rs[ \t]*\|[ \t]*sh"),
-    "dpkg-singbox": re.compile(r"^dpkg -i /tmp/sing-box\.deb$"),
-    "hold-singbox": re.compile(r"^apt-mark hold sing-box$"),
-    "rm-singbox-deb": re.compile(r"^rm -f /tmp/sing-box\.deb$"),
+    # Fase 6: dpkg-singbox, hold-singbox y rm-singbox-deb pasaron a
+    # COUNTED_INSTALLER (contadores con esperado 1 cada uno).
 }
 # Reglas muertas: sin ocurrencia en ningún módulo ni en el menú (§(e)).
 DEAD = ["slowdns-chmod666", "sslh-pid", "chmod-hyst1-config",

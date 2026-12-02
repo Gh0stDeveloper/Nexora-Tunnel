@@ -18,6 +18,14 @@ if [[ -n "$MENU_SOURCE" || -n "$MENU_OUTPUT" ]]; then
   [[ -r "$MENU_SOURCE" ]] || { echo "ERROR: no se puede leer el menú original." >&2; exit 1; }
 fi
 
+# Registro de anclas del saneador (Fase 6): vive junto a este script
+# (scripts/legacy-module-anchors.tsv) y es la fuente única de verdad de
+# los conteos esperados por regla del awk. Si falta, fallar cerrado: sin
+# registro no hay garantía de conteo.
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+REGISTRY="$SCRIPT_DIR/legacy-module-anchors.tsv"
+[[ -r "$REGISTRY" ]] || { printf 'ERROR: registro de anclas del saneador no encontrado: %s\n' "$REGISTRY" >&2; exit 1; }
+
 # Manifiesto legacy (Fase 1): antes del awk, verificar que cada módulo
 # listado en legacy/manifest.sha256 sigue teniendo el SHA-256 esperado.
 # Si un módulo cambió sin actualizar el manifiesto, fallar cerrado.
@@ -43,7 +51,37 @@ elif [[ "$(basename -- "$SOURCE")" == "install-all.sh" ]]; then
   exit 1
 fi
 
-awk -v mode="$MODE" '
+# Cobertura del registro (Fase 6): cuando hay manifiesto junto al SOURCE
+# (el caso real), cada módulo de legacy/manifest.sha256 (modules/* +
+# menu/*) debe estar en el registro exactamente una vez, y el registro no
+# debe listar nada fuera del manifiesto. Es la allowlist a prueba de
+# fallos en runtime: un módulo nuevo sin clasificar falla cerrado aunque
+# su hash esté actualizado en el manifiesto. Sin manifiesto (fixtures con
+# otro nombre), se salta este chequeo, como se salta el chequeo de hash.
+if [[ -r "$MANIFEST_FILE" ]]; then
+  mapfile -t _manifest_mods < <(awk '$1 !~ /^#/ && ($2 ~ /^modules\// || $2 ~ /^menu\//) {print $2}' "$MANIFEST_FILE" | sort -u)
+  mapfile -t _registry_mods < <(awk -F'\t' 'NF >= 1 && $1 !~ /^#/ {print $1}' "$REGISTRY" | sort)
+  _dup="$(printf '%s\n' "${_registry_mods[@]}" | uniq -d | head -n 1)"
+  if [[ -n "$_dup" ]]; then
+    printf 'ERROR: módulo duplicado en el registro de anclas: %s\n' "$_dup" >&2
+    exit 42
+  fi
+  for _mod in "${_manifest_mods[@]}"; do
+    if ! printf '%s\n' "${_registry_mods[@]}" | grep -Fxq -- "$_mod"; then
+      printf 'ERROR: módulo del manifiesto sin clasificar en el registro de anclas: %s\n' "$_mod" >&2
+      exit 42
+    fi
+  done
+  for _mod in "${_registry_mods[@]}"; do
+    if ! printf '%s\n' "${_manifest_mods[@]}" | grep -Fxq -- "$_mod"; then
+      printf 'ERROR: módulo del registro fuera del manifiesto: %s\n' "$_mod" >&2
+      exit 42
+    fi
+  done
+  unset _manifest_mods _registry_mods _dup _mod
+fi
+
+awk -v mode="$MODE" -v registry="$REGISTRY" '
 function emit_header() {
   print "HEXTUNNEL_PACKAGE_ROOT=\"${HEXTUNNEL_PACKAGE_ROOT:?HEXTUNNEL_PACKAGE_ROOT no configurado}\""
   print "if [[ -r \"$HEXTUNNEL_PACKAGE_ROOT/config/component-lock.env\" ]]; then"
@@ -78,10 +116,104 @@ function emit_header() {
   print ": \"${HEXTUNNEL_ZIVPN_SHA256:?Falta SHA-256 bloqueado de ZiVPN}\""
 }
 BEGIN {
-  license=upgrade=resolved_stop=resolved_disable=resolv_rm=resolv_write=os_gate=0
-  webmin=slowdns=singbox=badvpn=udp_binary=udp_config=zivpn=profile=0
-  dns_bind=dnsdist_bind=warp=fd3=syslog_guard=0
   skip_webmin=skip_profile=skip_badvpn=skip_warp=0
+  # Reglas contadas (Fase 6): el registro scripts/legacy-module-anchors.tsv
+  # es la fuente única de verdad de los conteos esperados. Formato TSV:
+  # módulo | anclas-contadas (nombre:cuenta, ...) | reescrituras. Solo las
+  # filas modules/* pertenecen a este awk; las filas menu/* las cubre el
+  # awk del menú (menu_slip==1, sin cambios). Cada ancla contada vive en
+  # exactamente un módulo: una regla duplicada en el registro es un
+  # error (exit 1). La columna 3 (reescrituras no contadas) también se
+  # parsea y se exige como CONTEO GLOBAL: cada módulo que lista el
+  # nombre aporta 1 al esperado (ipv6-echo vive en 2 módulos ->
+  # esperado 2); no necesita atribución por módulo porque el END
+  # verifica actual == esperado sobre el ensamblado. Un nombre en
+  # ambas columnas, o repetido dentro de la misma fila, es un error
+  # de registro (exit 1). Sin registro legible o sin reglas, fallar
+  # cerrado: un END sobre cero reglas pasaría en silencio (fail-open).
+  nrules = 0
+  _rc = (getline _line < registry)
+  if (_rc < 0) {
+    print "ERROR: no se puede leer el registro de anclas del saneador: " registry > "/dev/stderr"
+    _begin_failed = 1
+    exit 1
+  }
+  while (_rc > 0) {
+    if (_line != "" && substr(_line, 1, 1) != "#") {
+      _nf = split(_line, _f, "\t")
+      if (_nf != 3) {
+        print "ERROR: fila inválida en el registro de anclas: " _line > "/dev/stderr"
+        _begin_failed = 1
+        exit 1
+      }
+      if (substr(_f[1], 1, 8) == "modules/") {
+        if (_f[2] != "-") {
+          _n = split(_f[2], _items, ",")
+          for (_i = 1; _i <= _n; _i++) {
+            split(_items[_i], _kv, ":")
+            if (_kv[1] in expected) {
+              print "ERROR: regla duplicada en el registro de anclas: " _kv[1] > "/dev/stderr"
+              _begin_failed = 1
+              exit 1
+            }
+            expected[_kv[1]] = _kv[2] + 0
+            counted[_kv[1]] = 1
+            rule_modules[_kv[1]] = _f[1]
+            rules[++nrules] = _kv[1]
+          }
+        }
+        # Columna 3 (Fase 6, completado): reescrituras antes no contadas.
+        # Cada módulo que lista el nombre aporta 1 al esperado global;
+        # rule_modules acumula los módulos (lista separada por comas)
+        # para el mensaje del END. La regla entra en rules[] solo la
+        # primera vez que se ve (ipv6-echo se lista en 2 módulos pero
+        # se verifica una sola vez, con esperado 2).
+        if (_f[3] != "-") {
+          _n = split(_f[3], _items, ",")
+          _rowid++
+          for (_i = 1; _i <= _n; _i++) {
+            _name = _items[_i]
+            if (_name in counted) {
+              print "ERROR: regla en ambas columnas del registro de anclas: " _name > "/dev/stderr"
+              _begin_failed = 1
+              exit 1
+            }
+            if (_rowseen[_name] == _rowid) {
+              print "ERROR: regla duplicada en reescrituras del registro de anclas: " _name > "/dev/stderr"
+              _begin_failed = 1
+              exit 1
+            }
+            _rowseen[_name] = _rowid
+            if (_name in expected) {
+              expected[_name]++
+              rule_modules[_name] = rule_modules[_name] "," _f[1]
+            } else {
+              expected[_name] = 1
+              rule_modules[_name] = _f[1]
+              rules[++nrules] = _name
+            }
+          }
+        }
+      }
+    }
+    _rc = (getline _line < registry)
+  }
+  close(registry)
+  if (nrules == 0) {
+    print "ERROR: registro de anclas del saneador vacío o sin filas modules/: " registry > "/dev/stderr"
+    _begin_failed = 1
+    exit 1
+  }
+  # Regla muerta conservada como defensa (Fase 6): chmod-xray-users no
+  # tiene patrón prohibido que cubra su reaparición (ninguno menciona
+  # /etc/xray/*_user.txt), así que su contador se exige == 0: si el
+  # ancla reaparece, la reescritura se hace pero el END falla (exit 42).
+  # No vive en el registro (no tiene módulo); el test de anclas sigue
+  # afirmando que no aparece en ningún módulo.
+  expected["chmod-xray-users"] = 0
+  rule_modules["chmod-xray-users"] = "(regla muerta conservada como defensa; sin módulo)"
+  rules[++nrules] = "chmod-xray-users"
+  dead["chmod-xray-users"] = 1
 }
 NR == 1 { print; emit_header(); next }
 
@@ -89,7 +221,7 @@ skip_profile {
   if ($0 == "EOF_PROFILE") { skip_profile=0; print "echo \"Se conserva /root/.profile sin modificaciones.\"" }
   next
 }
-$0 == "cat > /root/.profile <<\047EOF_PROFILE\047" { profile++; skip_profile=1; next }
+$0 == "cat > /root/.profile <<\047EOF_PROFILE\047" { seen["profile"]++; skip_profile=1; next }
 
 skip_webmin {
   if ($0 == "systemctl restart webmin || true") {
@@ -99,7 +231,7 @@ skip_webmin {
   next
 }
 $0 == "wget -q https://github.com/webmin/webmin/releases/download/2.111/webmin_2.111_all.deb" {
-  webmin++; skip_webmin=1; next
+  seen["webmin"]++; skip_webmin=1; next
 }
 
 skip_badvpn {
@@ -110,7 +242,7 @@ skip_badvpn {
   next
 }
 $0 == "# BadVPN Binary (Provides 127.0.0.1:7300 upstream for UDP Custom)" {
-  badvpn++; print; skip_badvpn=1; next
+  seen["badvpn"]++; print; skip_badvpn=1; next
 }
 
 skip_warp {
@@ -120,7 +252,7 @@ skip_warp {
   next
 }
 $0 ~ /^# === HYSTERIA v1 .*CLOUDFLARE WARP ===$/ {
-  warp++
+  seen["warp"]++
   print "# Cloudflare WARP se instala mediante el componente mantenido y verificado."
   print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-cloudflare-warp\" install || exit $?"
   skip_warp=1
@@ -129,7 +261,7 @@ $0 ~ /^# === HYSTERIA v1 .*CLOUDFLARE WARP ===$/ {
 
 
 $0 ~ /^[[:space:]]*validar_key_hextunnel[[:space:]]*$/ {
-  license++
+  seen["license"]++
   if (mode == "beta") {
     print "[[ \"${HEXTUNNEL_BETA_MODE:-0}\" == 1 ]] || { echo \"ERROR: beta no autorizada.\" >&2; exit 1; }"
     print "echo \"Modo de prueba autorizado. Iniciando instalación completa saneada...\""
@@ -141,114 +273,153 @@ $0 ~ /^[[:space:]]*validar_key_hextunnel[[:space:]]*$/ {
 }
 
 $0 == "echo \"  -> Actualizando el sistema (apt upgrade)...\"" {
+  seen["apt-upgrade-echo"]++
   print "echo \"  -> Actualizando índices de paquetes...\""; next
 }
 $0 == "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ]; then" {
-  os_gate++
+  seen["os_gate"]++
   print "if [ \"$SUPPORT_LEVEL\" = \"unsupported\" ] && [[ \"${HEXTUNNEL_ALLOW_UNTESTED_PLATFORM:-0}\" = 1 ]]; then echo \"ADVERTENCIA: sistema operativo no probado; se continua porque HEXTUNNEL_ALLOW_UNTESTED_PLATFORM=1.\" >&2; elif [ \"$SUPPORT_LEVEL\" = \"unsupported\" ]; then"
   next
 }
 $0 == "apt-get update -y && apt-get upgrade -y --with-new-pkgs" {
-  upgrade++; print "apt-get update -y"; next
+  seen["upgrade"]++; print "apt-get update -y"; next
 }
 $0 == "echo \"  -> Instalando paquetes necesarios (esto tarda unos minutos)...\" >&3" {
-  fd3++; print "echo \"  -> Instalando paquetes necesarios (esto tarda unos minutos)...\""; next
+  seen["fd3"]++; print "echo \"  -> Instalando paquetes necesarios (esto tarda unos minutos)...\""; next
 }
 $0 == "systemctl stop systemd-resolved 2>/dev/null" {
-  resolved_stop++; print "echo \"systemd-resolved se conserva activo.\""; next
+  seen["resolved_stop"]++; print "echo \"systemd-resolved se conserva activo.\""; next
 }
 $0 == "systemctl disable systemd-resolved 2>/dev/null" {
-  resolved_disable++; print ": # systemd-resolved preservado"; next
+  seen["resolved_disable"]++; print ": # systemd-resolved preservado"; next
 }
 $0 == "rm -f /etc/resolv.conf" {
-  resolv_rm++; print "echo \"/etc/resolv.conf se conserva.\""; next
+  seen["resolv_rm"]++; print "echo \"/etc/resolv.conf se conserva.\""; next
 }
 $0 ~ /^printf .nameserver %s/ && $0 ~ /> \/etc\/resolv\.conf$/ {
-  resolv_write++; print ": # resolver administrado por el sistema"; next
+  seen["resolv_write"]++; print ": # resolver administrado por el sistema"; next
 }
 $0 == "MyVPS_Time=\047Africa/Accra\047" {
+  seen["myvps-time"]++
   print "MyVPS_Time=\"$(timedatectl show -p Timezone --value 2>/dev/null || printf UTC)\""; next
 }
-$0 == "PermitRootLogin yes" { print "PermitRootLogin prohibit-password"; next }
-$0 == "X11Forwarding yes" { print "X11Forwarding no"; next }
-$0 == "LogLevel QUIET" { print "LogLevel INFO"; next }
-$0 == "chmod 666 /etc/slowdns/server.pub" { print "chmod 644 /etc/slowdns/server.pub"; next }
+$0 == "PermitRootLogin yes" { seen["permit-root"]++; print "PermitRootLogin prohibit-password"; next }
+$0 == "X11Forwarding yes" { seen["x11"]++; print "X11Forwarding no"; next }
+$0 == "LogLevel QUIET" { seen["loglevel"]++; print "LogLevel INFO"; next }
+# Fase 6: regla muerta slowdns-chmod666 RETIRADA. El ancla
+# `chmod 666 /etc/slowdns/server.pub` no existe en ningún módulo (el
+# módulo ya fija 644); si reaparece, el escaneo de prohibidos la caza
+# (patrón `chmod 666`).
 $0 == "chown root:root /var/log; chmod 755 /var/log; chown syslog:adm /var/log/syslog; chmod 640 /var/log/syslog" {
-  syslog_guard++
+  seen["syslog_guard"]++
   print "chown root:root /var/log; chmod 755 /var/log"
   print "if [[ -e /var/log/syslog ]]; then chown syslog:adm /var/log/syslog && chmod 640 /var/log/syslog; fi"
   next
 }
 $0 ~ /^[[:space:]]*SlowDNS_Listen=\":53\"[[:space:]]*$/ {
-  dns_bind++
+  seen["dns_bind"]++
   print "  SlowDNS_Listen=\"$(hextunnel_dns_listen_address):53\""
   next
 }
 $0 ~ /^[[:space:]]*setLocal\(\"0\.0\.0\.0:53\"\)[[:space:]]*$/ {
-  dnsdist_bind++
+  seen["dnsdist_bind"]++
   print "setLocal(\"$(hextunnel_dns_listen_address):53\")"
   next
 }
 $0 ~ /^[[:space:]]*chmod (644|666) \/root\/udp\/config\.json([[:space:]]|$)/ {
+  seen["chmod-udp-config"]++
   print "chmod 600 /root/udp/config.json"; next
 }
 $0 ~ /^[[:space:]]*chmod (644|666) \/etc\/zivpn\/config\.json([[:space:]]|$)/ {
+  seen["chmod-zivpn-config"]++
   print "chmod 600 /etc/zivpn/config.json"; next
 }
-$0 == "chmod 644 /etc/hysteria1/config.json" {
-  print "chmod 600 /etc/hysteria1/config.json"; next
-}
+# Fase 6: regla muerta chmod-hyst1-config RETIRADA. El ancla
+# `chmod 644 /etc/hysteria1/config.json` no existe en ningún módulo (el
+# módulo ya es 600); si reaparece, el escaneo de prohibidos la caza
+# (patrón `chmod 644 /etc/hysteria1/config.json`).
+# Regla muerta CONSERVADA como defensa (Fase 6): chmod-xray-users no
+# tiene patrón prohibido que cubra su reaparición (ninguno menciona
+# /etc/xray/*_user.txt), así que el contador se exige == 0 en el END:
+# si el ancla reaparece, la reescritura se hace pero el saneador falla
+# con exit 42. Ver BEGIN (expected["chmod-xray-users"] = 0).
 $0 ~ /^chmod 644 \/etc\/xray\/tcp_user\.txt \/etc\/xray\/tls_user\.txt \/etc\/xray\/ws_user\.txt \/etc\/xray\/xhttp_user\.txt \/etc\/xray\/httpupgrade_user\.txt$/ {
+  seen["chmod-xray-users"]++
   print "chmod 600 /etc/xray/tcp_user.txt /etc/xray/tls_user.txt /etc/xray/ws_user.txt /etc/xray/xhttp_user.txt /etc/xray/httpupgrade_user.txt"; next
 }
 $0 ~ /echo 1 > \/proc\/sys\/net\/ipv6\/conf\/all\/disable_ipv6/ {
+  seen["ipv6-echo"]++
   print "echo \"IPv6 se conserva para evitar cortar sesiones y rutas existentes.\""; next
 }
 $0 ~ /sysctl -w net\.ipv6\.conf\.all\.disable_ipv6=1/ {
+  seen["ipv6-sysctl"]++
   print ": # IPv6 preservado"; next
 }
 $0 ~ /echo "nameserver DNS1" > \/etc\/resolv\.conf/ {
+  seen["nameserver-dns1"]++
   print ": # resolver preservado en el servicio de inicio"; next
 }
-$0 ~ /chmod 777 \/var\/run\/sslh\/sslh\.pid/ {
-  print "install -d -m 755 /var/run/sslh; install -o sslh -g sslh -m 640 /dev/null /var/run/sslh/sslh.pid"; next
-}
+# Fase 6: regla muerta sslh-pid RETIRADA. El ancla
+# `chmod 777 /var/run/sslh/sslh.pid` no existe en ningún módulo (la
+# corrección ya vive en el origen); si reaparece, el escaneo de
+# prohibidos la caza (patrón `chmod 777`).
 $0 == "    InstallSlipstream=\"y\"" {
+  seen["slipstream-y"]++
   print "    InstallSlipstream=\"deferred\""
   print "    echo \"SlipStream se instalará mediante el módulo mantenido después del panel.\""
   next
 }
-$0 ~ /https:\/\/sh\.rustup\.rs[[:space:]]*\|[[:space:]]*sh/ {
-  print "        echo \"El instalador Rust heredado está deshabilitado; use el módulo mantenido.\""; next
-}
+# Fase 6: regla muerta rustup RETIRADA. No hay instalador Rust en el
+# head (solo 2 menciones inocuas de `rustup` en comentarios/mensajes);
+# si reaparece una descarga por pipe, el escaneo de prohibidos la caza
+# (patrón `sh.rustup.rs ... | sh`).
 $0 ~ /SLDNS\/main\/slowdns\/sldns-server/ {
-  slowdns++; print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" slowdns"; next
+  seen["slowdns"]++; print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" slowdns"; next
 }
 $0 ~ /sing-box_1\.12\.22_linux_amd64\.deb/ {
-  singbox++
+  seen["singbox"]++
   print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" sing-box"
   next
 }
-$0 == "dpkg -i /tmp/sing-box.deb" || $0 == "apt-mark hold sing-box" || $0 == "rm -f /tmp/sing-box.deb" { next }
+# Fase 6: la regla dpkg de sing-box, antes una condición compuesta de 3
+# líneas, se divide en 3 contadores (dpkg-singbox, hold-singbox,
+# rm-singbox-deb, esperado 1 cada uno), como los nombra el registro.
+$0 == "dpkg -i /tmp/sing-box.deb" { seen["dpkg-singbox"]++; next }
+$0 == "apt-mark hold sing-box" { seen["hold-singbox"]++; next }
+$0 == "rm -f /tmp/sing-box.deb" { seen["rm-singbox-deb"]++; next }
 $0 ~ /UDP-Custom\/main\/bin\/udp-custom-linux-amd64/ {
-  udp_binary++; print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" udp-custom"; next
+  seen["udp_binary"]++; print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" udp-custom"; next
 }
-$0 ~ /UDP-Custom\/main\/config\/config.json/ { udp_config++; next }
+$0 ~ /UDP-Custom\/main\/config\/config.json/ { seen["udp_config"]++; next }
 $0 ~ /udp-zivpn\/releases\/download\/udp-zivpn_1\.4\.9\/udp-zivpn-linux-amd64/ {
-  zivpn++; print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" zivpn"; next
+  seen["zivpn"]++; print "\"$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component\" zivpn"; next
 }
 
 { print }
 END {
-  bad=0
-  if (license != 1) { print "ERROR: llamada de licencia inesperada: " license > "/dev/stderr"; bad=1 }
-  if (upgrade != 1 || resolved_stop != 1 || resolved_disable != 1) { print "ERROR: controles del sistema heredado no identificados" > "/dev/stderr"; bad=1 }
-  if (resolv_rm != 1 || resolv_write != 1) { print "ERROR: controles de red heredados no identificados" > "/dev/stderr"; bad=1 }
-  if (webmin != 1 || profile != 1 || badvpn != 1) { print "ERROR: bloques heredados esperados no identificados" > "/dev/stderr"; bad=1 }
-  if (slowdns != 1 || singbox != 1 || udp_binary != 1 || udp_config != 1 || zivpn != 1) { print "ERROR: descargas heredadas esperadas no identificadas" > "/dev/stderr"; bad=1 }
-  if (dns_bind != 1 || dnsdist_bind != 1) { print "ERROR: listeners DNS heredados no identificados" > "/dev/stderr"; bad=1 }
-  if (warp != 1 || fd3 != 1 || syslog_guard != 1) { print "ERROR: saneamiento WARP/descriptor/syslog heredado no identificado" > "/dev/stderr"; bad=1 }
-  if (os_gate != 1) { print "ERROR: puerta de SO heredada no identificada" > "/dev/stderr"; bad=1 }
+  # BEGIN fallido: salir 1 sin verificar. gawk ejecuta el END tras un
+  # exit en BEGIN; sin este guarda, el exit 42 de abajo taparía el 1
+  # del error de registro y escupiría errores de conteo espurios.
+  if (_begin_failed) exit 1
+  # Fase 6: verificación única basada en el registro. Cada regla contada
+  # debe verse exactamente las veces que el registro declara (suma de
+  # sus `nombre:cuenta` por módulo); una regla muerta conservada como
+  # defensa (chmod-xray-users, esperado 0) falla con un mensaje que dice
+  # que revivió y que hay que actualizar el registro. Los mensajes
+  # nombran la regla y su módulo declarado. Exit 42 = contadores.
+  bad = 0
+  for (_i = 1; _i <= nrules; _i++) {
+    _rule = rules[_i]
+    _got = seen[_rule] + 0
+    if (_got != expected[_rule]) {
+      if (_rule in dead) {
+        print "ERROR: regla muerta " _rule " revivida: esperadas " expected[_rule] ", vistas " _got " (actualiza el registro scripts/legacy-module-anchors.tsv)" > "/dev/stderr"
+      } else {
+        print "ERROR: regla " _rule " (módulo " rule_modules[_rule] "): esperadas " expected[_rule] ", vistas " _got > "/dev/stderr"
+      }
+      bad = 1
+    }
+  }
   if (bad) exit 42
 }
 ' "$SOURCE" > "$OUTPUT"
