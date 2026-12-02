@@ -99,7 +99,9 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y "${AVAILABLE_PACKAGES[@]}"
 # idempotently (iptables -C first) so re-runs do not duplicate them.
 _hextunnel_fw_ok=1
 _hextunnel_fw_add() { iptables -C "$@" 2>/dev/null || iptables -A "$@" || _hextunnel_fw_ok=0; }
-_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000)
+# 80/8080/8880: Xray NTLS (vless-plain-public) — sin ellos las cuentas
+# VMess/VLESS sin TLS agotan el tiempo tras el DROP por defecto.
+_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880)
 _hextunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" 53)
 _hextunnel_fw_add INPUT -i lo -j ACCEPT
 _hextunnel_fw_add INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
