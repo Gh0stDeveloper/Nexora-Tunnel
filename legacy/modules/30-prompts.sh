@@ -103,6 +103,7 @@ UDP_PORT=":36712"
 HYST2_PORT="36713"
 UDP_CUSTOM_PORT="36717"
 ZIVPN_PORT="5667"
+TUIC_PORT="443"
 # No published default: generate a random per-VPS obfs/password so a fresh
 # install never ships the well-known "HexTunnel" credential. The operator
 # may override both at the prompts below; the chosen values are printed

@@ -85,3 +85,96 @@ ahora los enlaces Reality y Shadowsocks del usuario.
 - Tests: `tests/unit/test-xray-family.sh` (61 comprobaciones:
   plantilla JSON, enlaces exactos, creación simulada con stubs,
   filtro de borrado y parches del menú).
+
+# docs/PROTOCOLS.md — sección TUIC (texto para añadir)
+#
+# NOTA: a fecha del head base (9a5cfa89) NO existe docs/PROTOCOLS.md en
+# el repo (docs/ tiene ARCHITECTURE.md, BETA.md, OPERATIONS.md,
+# PRIVATE_DISTRIBUTION.md, RECOVERY.md y UPDATER.md). El coordinador
+# crea el archivo o cuelga esta sección donde corresponda. El texto
+# siguiente es la sección completa, lista para pegar.
+
+## TUIC (sing-box, UDP 443)
+
+TUIC es un proxy sobre QUIC/TLS 1.3 con control de congestión BBR.
+Lado servidor lo sirve el mismo binario sing-box 1.12.22 que Hysteria
+v1 (módulo `legacy/modules/63-hysteria.sh`); el módulo TUIC
+(`legacy/modules/66-tuic.sh`) NO descarga sing-box: exige que exista y
+falla cerrado si falta, para no duplicar la descarga (el saneador exige
+exactamente una ocurrencia de la URL del .deb en todo el instalador).
+
+### Puertos
+
+- **UDP 443** (`$TUIC_PORT`, definido en `legacy/modules/30-prompts.sh`).
+  El **TCP 443 sigue siendo de Xray**: TCP y UDP son espacios distintos
+  y no chocan; TUIC es UDP puro por diseño QUIC. El firewall
+  (`legacy/modules/40-base.sh`, `_hextunnel_fw_udp_ports`) lleva
+  `"$TUIC_PORT"`, y el módulo añade la regla idempotente en la caja
+  (mismo patrón que Hysteria 2).
+
+### Convivencia con Hysteria v1 (sing-box)
+
+TUIC usa **su propia configuración** (`/etc/tuic/config.json`) y **su
+propio servicio** (`tuic-server.service`, `sing-box run -c
+/etc/tuic/config.json`). NO se fusiona con `/etc/hysteria1/config.json`
+porque el cron `hysteria-exp` reescribe `.inbounds[0].users` de
+Hysteria (acoplaría las expiraciones), reiniciar un protocolo
+reiniciaría el otro, y el patrón del repo es un servicio por protocolo.
+
+### Certificado
+
+Se reutiliza el de Xray (`/etc/xray/xray.crt` + `xray.key`, copiados a
+`/etc/tuic/tuic.crt` y `/etc/tuic/tuic.key`, como hace Hysteria v1). Si
+es autofirmado, el cliente debe usar `allow_insecure=1`; el menú lo
+añade al enlace solo en ese caso (detecta `/etc/xray/cert_type`).
+OJO: si el certificado de Xray se renueva, hay que volver a copiarlo a
+`/etc/tuic/` y reiniciar `tuic-server` (misma limitación que Hysteria
+v1; no hay recarga en vivo).
+
+### Cuentas
+
+- Base: `/etc/tuic/users.txt`, modo 600, 4 campos por línea:
+  `usuario uuid contraseña expiración` (la expiración es el ÚLTIMO
+  campo, como en el resto de protocolos). La cuenta inicial es
+  `default` con UUID nuevo, la contraseña UDP del instalador y 365 días.
+- La configuración se regenera SIEMPRE desde `users.txt` con
+  `/usr/local/libexec/tuic-sync-config` (única definición del jq): el
+  menú lo llama en `add_tuic`/`del_tuic` y el cron de expiración
+  también. Valida con `sing-box check` antes de instalar; si falla, no
+  toca la configuración activa.
+- Límite de conexiones por defecto: 1 (registro
+  `/etc/hextunnel/tuic-limits.tsv`, mismo patrón que el resto de
+  protocolos; el monitor lo leerá cuando se integre TUIC en él).
+- Las contraseñas se muestran siempre visibles en el menú (regla de
+  Pedro 2026-12-01): se escriben viendo lo que se teclea y se
+  confirman escribiéndolas dos veces.
+
+### Expiración
+
+`/usr/local/bin/tuic-exp` + `/etc/cron.d/tuic-expiry` (diario, 00:10).
+Poda por el último campo, regenera la config con `tuic-sync-config` y
+reinicia `tuic-server`, con rollback (restaura `users.txt` y
+`config.json` desde el respaldo) si algo falla. Vive en `66-tuic.sh`
+en vez de en `55-expiry-crons.sh` para que el módulo sea
+autocontenido; se puede mover a 55 si se prefiere centralizar.
+
+### Enlace
+
+`tuic://UUID:contraseña@host:443?sni=<dominio>&alpn=h3&congestion_control=bbr#nombre-TUIC`
+(más `&allow_insecure=1` solo con certificado autofirmado). El menú
+lo genera en `add_tuic` y `show_tuic` (`print_tuic_link`).
+
+### Menú
+
+Opción principal `[12] Gestión de Cuentas TUIC (UDP)`: crear, renovar,
+eliminar, listar y mostrar enlace. OJO: `tests/unit/test-menu-parity.sh`
+recorre las etiquetas 00..11 con un bucle fijo; al añadir la [12] hay
+que ampliarlo a 00..12 (ver MANIFEST.md del trabajo TUIC).
+
+### Actualizador
+
+TUIC NO es un componente nuevo del actualizador: usa el binario del
+componente `sing-box` que ya existe (`lib/versions.sh`,
+`HEXTUNNEL_UPDATE_COMPONENTS`). Solo se añade `tuic` al mapa
+`versions_component_for_module` (→ `sing-box`) para que el actualizador
+lo trate como ese componente.

@@ -107,7 +107,7 @@ legacy_display="$(awk '/clear; draw_header; echo/{f=1} f{print} /Selecciona una 
 # submenús van con cuatro) hasta su esac.
 legacy_case="$(awk '/^  case "\$opt" in/{f=1} f{print} /^  esac$/{if (f) exit}' "$LEGACY")"
 [[ -n "$legacy_case" ]] || { printf 'legacy main menu case not found\n' >&2; exit 1; }
-for n in 00 01 02 03 04 05 06 07 08 09 10 11; do
+for n in 00 01 02 03 04 05 06 07 08 09 10 11 12; do
   if [[ "$n" == 00 ]]; then
     label="[\${RED}${n}\${NC}]"
   else

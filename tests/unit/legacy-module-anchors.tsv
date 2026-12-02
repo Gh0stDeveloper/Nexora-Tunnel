@@ -53,3 +53,4 @@ modules/65-udp-zivpn.sh	badvpn:1,udp_binary:1,udp_config:1,zivpn:1	chmod-udp-con
 modules/70-menu.sh	-	-
 modules/80-finishing.sh	-	-
 menu/menu.sh	menu_slip:1	-
+modules/66-tuic.sh	-	-

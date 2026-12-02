@@ -35,6 +35,10 @@ HYST2_CONFIG="/etc/hysteria2/config.json"
 HYST2_USER_DB="/etc/hysteria2/users.txt"
 HYST2_PORT="${HYST2_PORT:-36713}"
 touch "$HYST2_USER_DB" 2>/dev/null || true
+TUIC_CONFIG="/etc/tuic/config.json"
+TUIC_USER_DB="/etc/tuic/users.txt"
+TUIC_PORT="${TUIC_PORT:-443}"
+touch "$TUIC_USER_DB" 2>/dev/null || true
 ZIVPN_CONFIG="/etc/zivpn/config.json"
 ZIVPN_USER_DB="/etc/zivpn/users.txt"
 SSH_LIMIT_DB="/etc/deekayvpn/ssh_limits.txt"
@@ -136,6 +140,7 @@ XRAY_LIMIT_TSV="/etc/hextunnel/xray-limits.tsv"
 HYST_LIMIT_TSV="/etc/hextunnel/hysteria-limits.tsv"
 HYST2_LIMIT_TSV="/etc/hextunnel/hysteria2-limits.tsv"
 ZIVPN_LIMIT_TSV="/etc/hextunnel/zivpn-limits.tsv"
+TUIC_LIMIT_TSV="/etc/hextunnel/tuic-limits.tsv"
 HEXTUNNEL_LIMITS_LOCK="/run/lock/hextunnel-limits.lock"
 
 proto_limit_get() {
@@ -189,6 +194,9 @@ hysteria2_limit_del() { proto_limit_del "$HYST2_LIMIT_TSV" "$1"; }
 zivpn_limit_get() { proto_limit_get "$ZIVPN_LIMIT_TSV" "$1"; }
 zivpn_limit_set() { proto_limit_set "$ZIVPN_LIMIT_TSV" "$1" "$2"; }
 zivpn_limit_del() { proto_limit_del "$ZIVPN_LIMIT_TSV" "$1"; }
+tuic_limit_get() { proto_limit_get "$TUIC_LIMIT_TSV" "$1"; }
+tuic_limit_set() { proto_limit_set "$TUIC_LIMIT_TSV" "$1" "$2"; }
+tuic_limit_del() { proto_limit_del "$TUIC_LIMIT_TSV" "$1"; }
 
 # --- Bloqueo por archivo de configuración (ACC-H2) ---
 # El bloqueo se toma con hextunnel_lock_acquire y se libera SIEMPRE al
@@ -292,6 +300,35 @@ atomic_update_db_user_expiry() {
   atomic_install_db "$tmp" "$db"
 }
 
+tuic_atomic_install_db() {
+  local tmp="$1" dest="$2"
+  awk 'NF && NF != 4 {exit 1} NF==4 && $4 !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ {exit 1} NF==4 && $2 !~ /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/ {exit 1}' "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  atomic_replace_file "$tmp" "$dest"
+}
+tuic_atomic_append_db() {
+  local db="$1" line="$2" tmp=""
+  tmp=$(mktemp "${db}.XXXXXX.txt") || return 1
+  if [[ -s "$db" ]]; then
+    cat "$db" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  else
+    : > "$tmp"
+  fi
+  printf '%s\n' "$line" >> "$tmp"
+  tuic_atomic_install_db "$tmp" "$db"
+}
+tuic_atomic_remove_db_line() {
+  local db="$1" n="$2" tmp=""
+  tmp=$(mktemp "${db}.XXXXXX.txt") || return 1
+  awk -v id="$n" 'NR != id' "$db" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  tuic_atomic_install_db "$tmp" "$db"
+}
+tuic_atomic_update_db_line_expiry() {
+  local db="$1" n="$2" e="$3" tmp=""
+  tmp=$(mktemp "${db}.XXXXXX.txt") || return 1
+  awk -v id="$n" -v e="$e" 'NR==id{$4=e}1' "$db" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  tuic_atomic_install_db "$tmp" "$db"
+}
+
 # --- Respaldos automáticos antes de mutar cuentas (ítem 5) ---
 # backup_snapshot_quiet: el mismo respaldo tar.gz verificado que
 # backup_snapshot(), pero sin mensajes ni pausa, para usarlo antes de
@@ -304,7 +341,7 @@ backup_snapshot_quiet() {
   local out="${HEXTUNNEL_BACKUP_DIR:-/root}/hextunnel_backup_$(date +%Y%m%d%H%M%S).tar.gz"
   local -a dirs=()
   local d
-  for d in /etc/ssh /etc/stunnel /etc/squid /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/zivpn /etc/slowdns /etc/deekayvpn /etc/systemd/system/ws-proxy@.service /etc/xray; do
+  for d in /etc/ssh /etc/stunnel /etc/squid /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /etc/zivpn /etc/slowdns /etc/deekayvpn /etc/systemd/system/ws-proxy@.service /etc/xray; do
     [[ -e "$d" ]] && dirs+=("$d")
   done
   if tar -czf "$out" "${dirs[@]}" 2>/dev/null && tar -tzf "$out" >/dev/null 2>&1; then
@@ -426,7 +463,7 @@ buffer_mem() { free -m 2>/dev/null | awk '/Mem:/ {print $6 "M"}'; }
 
 server_status() {
   local ok=0
-  for s in ssh stunnel4 squid nginx server-sldns hysteria-server hysteria2-server ws-proxy@10080 xray slipstream danted dnsdist; do
+  for s in ssh stunnel4 squid nginx server-sldns hysteria-server hysteria2-server tuic-server ws-proxy@10080 xray slipstream danted dnsdist; do
     systemctl is-active --quiet "$s" 2>/dev/null && ok=$((ok+1))
   done
   [ "$ok" -ge 4 ] && echo -e "${GREEN}EN LÍNEA${NC}" || echo -e "${RED}PROBLEMAS DETECTADOS${NC}"
@@ -832,6 +869,153 @@ show_hysteria2() {
     [ -n "$user" ] || { echo -e "\n${RED}ID no encontrado.${NC}"; pause_return; return; }
     echo
     print_hysteria2_link "$user" "$token"
+    pause_return
+}
+
+print_tuic_link() {
+  local user="$1" uuid="$2" password="$3" encoded_uuid encoded_pass insecure_param
+  encoded_uuid=$(jq -nr --arg v "$uuid" '$v|@uri')
+  encoded_pass=$(jq -nr --arg v "$password" '$v|@uri')
+  insecure_param=""
+  if [ "$XRAY_INSECURE" = "1" ]; then insecure_param="&allow_insecure=1"; fi
+  echo "tuic://${encoded_uuid}:${encoded_pass}@${DOMAIN}:${TUIC_PORT}?sni=${DOMAIN}&alpn=h3&congestion_control=bbr${insecure_param}#${user}-TUIC"
+}
+tuic_sync_or_rollback() {
+  [[ -x /usr/local/libexec/tuic-sync-config ]] || return 1
+  /usr/local/libexec/tuic-sync-config && [[ -s "$TUIC_CONFIG" ]]
+}
+add_tuic() {
+    clear
+    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "                 ${BOLD}CREAR CUENTA TUIC${NC}"
+    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    read -rp " Usuario: " user
+    [[ "$user" =~ ^[A-Za-z0-9._-]+$ ]] || { echo -e "\n${RED}Usuario inválido.${NC}"; pause_return; return; }
+    if awk -v u="$user" '$1 == u {found=1} END {exit !found}' "$TUIC_USER_DB" 2>/dev/null; then
+        echo -e "\n${RED}El usuario ya existe.${NC}"; pause_return; return
+    fi
+    read -rp " Validez (Días): " days
+    [[ "$days" =~ ^[0-9]+$ ]] && [ "$days" -gt 0 ] || { echo -e "\n${RED}Validez inválida.${NC}"; pause_return; return; }
+    if ! prompt_conn_limit "Límite de conexiones" 1; then echo -e "\n${RED}Límite inválido.${NC}"; pause_return; return; fi
+    _tuic_limit="$PROMPT_CONN_LIMIT"
+    read -rp " ¿Usar un UUID personalizado (ej. el mismo que ya usas en V2Ray)? (y/N): " custom_uuid_prompt
+    if [[ "$custom_uuid_prompt" =~ ^[Yy]$ ]]; then
+        read -rp " Ingresa el UUID personalizado: " uuid
+        if ! [[ "$uuid" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+            echo -e "\n${RED}UUID inválido: debe tener formato 8-4-4-4-12 hexadecimal.${NC}"; pause_return; return
+        fi
+        if ! confirm_secret "$uuid" "el UUID"; then pause_return; return; fi
+        if awk -v u="$uuid" '$2 == u {found=1} END {exit !found}' "$TUIC_USER_DB" 2>/dev/null; then
+            echo -e "\n${RED}Ese UUID ya está en uso por otro usuario de TUIC.${NC}"; pause_return; return
+        fi
+    else
+        uuid=$(cat /proc/sys/kernel/random/uuid)
+    fi
+    read -rp " ¿Usar una contraseña personalizada? (y/N): " custom_pass_prompt
+    if [[ "$custom_pass_prompt" =~ ^[Yy]$ ]]; then
+        read -rp " Ingresa la contraseña: " password
+        if [[ -z "$password" ]] || [[ "$password" =~ [[:space:]] ]]; then
+            echo -e "\n${RED}Contraseña inválida: no puede estar vacía ni contener espacios.${NC}"; pause_return; return
+        fi
+        if ! confirm_secret "$password" "la contraseña"; then pause_return; return; fi
+    else
+        password=$(openssl rand -hex 16 2>/dev/null || head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    fi
+    exp=$(date -d "+${days} days" +%Y-%m-%d)
+    hextunnel_lock_acquire /run/lock/tuic-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de TUIC.${NC}"; pause_return; return; }
+    trap 'hextunnel_lock_release' RETURN
+    _tuic_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+    echo -e "Respaldo previo: ${_tuic_snap} (restaurar: tar -xzf ${_tuic_snap} -C /)"
+    if ! tuic_atomic_append_db "$TUIC_USER_DB" "$user $uuid $password $exp"; then
+        echo -e "\n${RED}Error: no se pudo guardar la cuenta TUIC.${NC}"; pause_return; return
+    fi
+    tuic_limit_set "$user" "$_tuic_limit"
+    if ! tuic_sync_or_rollback; then
+        _tuic_total=$(wc -l < "$TUIC_USER_DB" 2>/dev/null || echo 0)
+        tuic_atomic_remove_db_line "$TUIC_USER_DB" "$_tuic_total" 2>/dev/null || true
+        echo -e "\n${RED}Error: no se pudo actualizar la configuración de TUIC; la cuenta no se guardó.${NC}"; pause_return; return
+    fi
+    systemctl restart tuic-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar tuic-server; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
+    echo -e "\n${GREEN}✔ Cuenta TUIC creada.${NC}\nUsuario: $user\nUUID: $uuid\nContraseña: $password\nExpira: $exp\n"
+    print_tuic_link "$user" "$uuid" "$password"
+    pause_return
+}
+del_tuic() {
+    clear
+    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "                 ${BOLD}ELIMINAR USUARIO TUIC${NC}"
+    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    [ -s "$TUIC_USER_DB" ] || { echo "No se encontraron usuarios TUIC."; pause_return; return; }
+    nl -w2 -s'. ' "$TUIC_USER_DB"
+    read -rp " ID de usuario a eliminar: " id
+    [[ "$id" =~ ^[0-9]+$ ]] || { echo -e "\n${RED}ID inválido.${NC}"; pause_return; return; }
+    user=$(sed -n "${id}p" "$TUIC_USER_DB" | awk '{print $1}')
+    [ -n "$user" ] || { echo -e "\n${RED}ID no encontrado.${NC}"; pause_return; return; }
+    del_line=$(sed -n "${id}p" "$TUIC_USER_DB")
+    hextunnel_lock_acquire /run/lock/tuic-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de TUIC.${NC}"; pause_return; return; }
+    trap 'hextunnel_lock_release' RETURN
+    _tuic_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+    echo -e "Respaldo previo: ${_tuic_snap} (restaurar: tar -xzf ${_tuic_snap} -C /)"
+    if ! tuic_atomic_remove_db_line "$TUIC_USER_DB" "$id"; then
+        echo -e "\n${RED}Error: no se pudo eliminar el usuario TUIC.${NC}"; pause_return; return
+    fi
+    tuic_limit_del "$user"
+    if ! tuic_sync_or_rollback; then
+        tuic_atomic_append_db "$TUIC_USER_DB" "$del_line" 2>/dev/null || true
+        echo -e "\n${RED}Error: no se pudo actualizar la configuración de TUIC; el usuario quedó restaurado en la base.${NC}"; pause_return; return
+    fi
+    systemctl restart tuic-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar tuic-server; el usuario quedó eliminado de la configuración pero el servicio no lo ha aplicado.${NC}"
+    echo -e "\n${GREEN}✔ Usuario TUIC '$user' eliminado.${NC}"
+    pause_return
+}
+extend_tuic() {
+    clear
+    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "                 ${BOLD}EXTENDER USUARIO TUIC${NC}"
+    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    [ -s "$TUIC_USER_DB" ] || { echo "No se encontraron usuarios TUIC."; pause_return; return; }
+    nl -w2 -s'. ' "$TUIC_USER_DB"
+    read -rp " ID de usuario a renovar: " id
+    [[ "$id" =~ ^[0-9]+$ ]] || { echo -e "\n${RED}ID inválido.${NC}"; pause_return; return; }
+    line=$(sed -n "${id}p" "$TUIC_USER_DB")
+    user=$(awk '{print $1}' <<< "$line"); uuid=$(awk '{print $2}' <<< "$line"); password=$(awk '{print $3}' <<< "$line"); old_exp=$(awk '{print $4}' <<< "$line")
+    [ -n "$user" ] || { echo -e "\n${RED}ID no encontrado.${NC}"; pause_return; return; }
+    read -rp " Días a agregar: " days
+    [[ "$days" =~ ^[0-9]+$ ]] && [ "$days" -gt 0 ] || { echo -e "\n${RED}Validez inválida.${NC}"; pause_return; return; }
+    base="$old_exp"; [ "$old_exp" \< "$(date +%Y-%m-%d)" ] && base="$(date +%Y-%m-%d)"
+    new_exp=$(date -d "$base +${days} days" +%Y-%m-%d)
+    hextunnel_lock_acquire /run/lock/tuic-config.lock || { echo -e "\n${RED}Error: no se pudo bloquear la base de TUIC.${NC}"; pause_return; return; }
+    trap 'hextunnel_lock_release' RETURN
+    _tuic_snap=$(backup_snapshot_quiet) || { echo -e "\n${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
+    echo -e "Respaldo previo: ${_tuic_snap} (restaurar: tar -xzf ${_tuic_snap} -C /)"
+    if ! tuic_atomic_update_db_line_expiry "$TUIC_USER_DB" "$id" "$new_exp"; then
+        echo -e "\n${RED}Error: no se pudo renovar el usuario TUIC.${NC}"; pause_return; return
+    fi
+    echo -e "\n${GREEN}✔ Usuario TUIC renovado hasta $new_exp.${NC}"
+    pause_return
+}
+list_tuic() {
+    clear
+    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "                 ${BOLD}LISTA DE USUARIOS TUIC${NC}"
+    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    if [ -s "$TUIC_USER_DB" ]; then nl -w2 -s'. ' "$TUIC_USER_DB"; else echo "No se encontraron usuarios."; fi
+    pause_return
+}
+show_tuic() {
+    clear
+    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "                 ${BOLD}ENLACE TUIC${NC}"
+    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    [ -s "$TUIC_USER_DB" ] || { echo "No se encontraron usuarios TUIC."; pause_return; return; }
+    nl -w2 -s'. ' "$TUIC_USER_DB"
+    read -rp " ID de usuario: " id
+  [[ "$id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+    line=$(sed -n "${id}p" "$TUIC_USER_DB")
+    user=$(awk '{print $1}' <<< "$line"); uuid=$(awk '{print $2}' <<< "$line"); password=$(awk '{print $3}' <<< "$line")
+    [ -n "$user" ] || { echo -e "\n${RED}ID no encontrado.${NC}"; pause_return; return; }
+    echo
+    print_tuic_link "$user" "$uuid" "$password"
     pause_return
 }
 
@@ -1767,12 +1951,12 @@ service_control_menu() {
     echo -e "  [${YELLOW}00${NC}] Atrás\n"
     read -rp "  Selecciona una opción: " opt
     case "$opt" in
-      1|01) restart_service "ssh stunnel4 sslh squid nginx server-sldns hysteria-server hysteria2-server badvpn ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086 xray slipstream danted dnsdist" "All Services"; pause_return ;;
+      1|01) restart_service "ssh stunnel4 sslh squid nginx server-sldns hysteria-server hysteria2-server tuic-server badvpn ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086 xray slipstream danted dnsdist" "All Services"; pause_return ;;
       2|02) restart_service "ssh" "SSH"; pause_return ;;
       3|03) restart_service "ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086" "Node WebSocket Proxies"; pause_return ;;
       4|04) restart_service "stunnel4 xray" "Stunnel & Xray Core"; pause_return ;;
       5|05) restart_service "squid nginx" "Squid Proxy & Nginx"; pause_return ;;
-      6|06) restart_service "server-sldns hysteria-server hysteria2-server badvpn" "UDP Core Services"; pause_return ;;
+      6|06) restart_service "server-sldns hysteria-server hysteria2-server tuic-server badvpn" "UDP Core Services"; pause_return ;;
       7|07) restart_service "dnsdist slipstream danted" "Multiplexor (dnsdist/Slipstream/Dante)"; pause_return ;;
       0|00) break ;;
       *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
@@ -2239,7 +2423,7 @@ advanced_menu() {
     echo -e "  [${YELLOW}06${NC}] Cambiar Mensaje de Status (WS, HTML/Texto Libre)"
     echo -e "  [${YELLOW}07${NC}] Editar Banner (SSH / Stunnel)"
     echo -e "  [${YELLOW}08${NC}] SlipStream (Instalar / Cambiar Dominio)"
-    echo -e "  [${YELLOW}09${NC}] Reiniciar UDP Core (SlowDNS/Hysteria/ZiVPN/UDP-Custom)"
+    echo -e "  [${YELLOW}09${NC}] Reiniciar UDP Core (SlowDNS/Hysteria/Hysteria 2/TUIC/ZiVPN/UDP-Custom)"
     echo -e "  [${YELLOW}00${NC}] Atrás\n"
     read -rp "  Selecciona una opción: " opt
     case "$opt" in
@@ -2264,7 +2448,7 @@ advanced_menu() {
       8|08) change_slipstream ;;
       6|06) change_status ;;
       7|07) change_banner ;;
-      9|09) restart_service "server-sldns hysteria-server hysteria2-server badvpn udp-custom zivpn" "UDP Core Services"; pause_return ;;
+      9|09) restart_service "server-sldns hysteria-server hysteria2-server tuic-server badvpn udp-custom zivpn" "UDP Core Services"; pause_return ;;
       5|05) remove_script ;;
       0|00) break ;;
     *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;;
@@ -2288,10 +2472,10 @@ remove_script() {
   fi
   systemctl disable --now hextunnel-license-renew.timer hextunnel-license-renew.service 2>/dev/null || true
   systemctl disable --now hextunnel-ssh-limit.timer hextunnel-ssh-limit.service 2>/dev/null || true
-  systemctl stop "ws-proxy@*" server-sldns badvpn hysteria-server hysteria2-server sslh stunnel4 squid nginx xray slipstream danted dnsdist zivpn.service slowdns 2>/dev/null || true
-  systemctl disable "ws-proxy@*" ws-proxy@.service server-sldns badvpn hysteria-server hysteria2-server xray slipstream danted dnsdist zivpn.service slowdns 2>/dev/null || true
+  systemctl stop "ws-proxy@*" server-sldns badvpn hysteria-server hysteria2-server tuic-server sslh stunnel4 squid nginx xray slipstream danted dnsdist zivpn.service slowdns 2>/dev/null || true
+  systemctl disable "ws-proxy@*" ws-proxy@.service server-sldns badvpn hysteria-server hysteria2-server tuic-server xray slipstream danted dnsdist zivpn.service slowdns 2>/dev/null || true
   systemctl daemon-reload 2>/dev/null || true
-  rm -rf /etc/deekayvpn /etc/slowdns /etc/socksproxy /etc/xray /etc/hysteria /etc/hysteria1 /etc/hysteria2 /usr/local/bin/hysteria2 /usr/local/libexec/hysteria2-auth /etc/dnsdist /etc/danted.conf /opt/slipstream-rust /usr/local/bin/menu /usr/bin/menu /usr/bin/Menu
+  rm -rf /etc/deekayvpn /etc/slowdns /etc/socksproxy /etc/xray /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /usr/local/bin/hysteria2 /usr/local/bin/tuic-exp /usr/local/libexec/hysteria2-auth /usr/local/libexec/tuic-sync-config /etc/cron.d/tuic-expiry /etc/dnsdist /etc/danted.conf /opt/slipstream-rust /usr/local/bin/menu /usr/bin/menu /usr/bin/Menu
   rm -rf /opt/hextunnel /etc/hextunnel /var/lib/hextunnel /var/backups/hextunnel
   rm -f /usr/local/bin/hextunnel* 2>/dev/null || true
   echo "$v_all" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true
@@ -2409,7 +2593,7 @@ draw_header() {
 printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "XRAY Reality:" "8443" "Shadowsocks:" "8388, 8389"
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "SOCKS:" "127.0.0.1:1080" "Hysteria 1:" "20000-50000"
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "Hysteria 2:" "36713/UDP" "UDPCustom:" "1-65535"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "ZiVPN:" "6000-19999"
+  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "ZiVPN:" "6000-19999" "TUIC:" "443/UDP"
   echo -e "${CYAN}----------------------- ${BOLD}Recursos Del Sistema${NC} ${CYAN}-----------------------${NC}"
   printf "  ${WHITE}%-10s${NC} ${YELLOW}%-14s${NC} ${WHITE}%-10s${NC} ${YELLOW}%-10s${NC} ${WHITE}%-8s${NC} ${YELLOW}%s${NC}\n" "RAM Usada:" "$ram" "CPU Usada:" "$cpu" "Buffer:" "$buf"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
@@ -2428,6 +2612,7 @@ while true; do
   echo -e "  [${YELLOW}09${NC}] Utilidades del Sistema (BBR y Netflix)"
   echo -e "  [${YELLOW}10${NC}] Configuración Avanzada (Dominio / Nameserver)"
   echo -e "  [${YELLOW}11${NC}] Reiniciar Servidor"
+  echo -e "  [${YELLOW}12${NC}] Gestión de Cuentas TUIC (UDP)"
   echo -e "  [${RED}00${NC}] Salir\n"
   read -rp "  ► Selecciona una opción: " opt
   case "$opt" in
@@ -2470,6 +2655,12 @@ while true; do
     9|09) utilities_menu ;;
     10) advanced_menu ;;
     11) clear; read -rp "¿Reiniciar el servidor ahora? [y/N]: " ans; [[ "$ans" =~ ^[Yy]$ ]] && reboot ;;
+    12)
+      while true; do
+        clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS TUIC${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
+        echo -e "  [${YELLOW}1${NC}] Agregar Cuenta TUIC\n  [${YELLOW}2${NC}] Renovar Cuenta TUIC\n  [${YELLOW}3${NC}] Eliminar Cuenta TUIC\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Enlace de Cuenta\n  [${YELLOW}0${NC}] Atrás\n"
+        read -rp "  ► Opción: " sub; case "$sub" in 1) add_tuic;; 2) extend_tuic;; 3) del_tuic;; 4) list_tuic;; 5) show_tuic;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
+      done ;;
     0|00) clear; exit 0 ;;
     *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;;
   esac

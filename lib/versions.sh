@@ -143,6 +143,7 @@ versions_env_key_for_component() {
 versions_component_for_module() {
   case "$1" in
     hysteria) printf 'sing-box' ;;
+    tuic) printf 'sing-box' ;;
     legacy-all) printf 'menu' ;;
     *) printf '%s' "$1" ;;
   esac
