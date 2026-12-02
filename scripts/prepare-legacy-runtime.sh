@@ -36,16 +36,87 @@ REGISTRY="$SCRIPT_DIR/legacy-module-anchors.tsv"
 SOURCE_DIR="$(cd -- "$(dirname -- "$SOURCE")" && pwd -P)"
 MANIFEST_FILE="$SOURCE_DIR/manifest.sha256"
 if [[ -r "$MANIFEST_FILE" ]]; then
-  manifest_output="$(cd -- "$SOURCE_DIR" && sha256sum -c -- "$MANIFEST_FILE" 2>&1 || true)"
-  if printf '%s\n' "$manifest_output" | grep -q ': FAILED'; then
-    bad_module="$(printf '%s\n' "$manifest_output" | grep ': FAILED' | head -n 1 | sed 's/: FAILED.*//')"
-    printf 'ERROR: manifiesto legacy desactualizado: %s\n' "$bad_module" >&2
+  # Fase 8: verificación del manifiesto fail-closed, sin tuberías en el
+  # camino de decisión. El patrón anterior
+  # (`manifest_output="$(... sha256sum -c ... || true)"` +
+  # `printf '%s\n' "$manifest_output" | grep -q ': FAILED'`) era una
+  # carrera fail-open: `grep -q` cierra el tubo al primer acierto y el
+  # `printf` builtin de bash (un write() por línea) muere con SIGPIPE
+  # (141), que `pipefail` propagaba como "sin FAILED"; además el
+  # `|| true` tragaba el rc de `sha256sum` y las líneas con formato
+  # inválido se saltaban en silencio (el WARNING real de coreutils es
+  # "improperly formatted", no "no properly formatted"). Ahora el rc de
+  # `sha256sum` se comprueba directamente y su salida se escanea con
+  # construcciones propias de bash (`mapfile` + bucle `for`/`case`),
+  # sin ningún pipeline entre la salida y la decisión. La invariante:
+  # si el chequeo pasa, cada entrada del manifiesto produjo exactamente
+  # una línea de resultado (`OK`).
+  if manifest_output="$(cd -- "$SOURCE_DIR" && sha256sum -c -- "$MANIFEST_FILE" 2>&1)"; then
+    _manifest_rc=0
+  else
+    _manifest_rc=$?
+  fi
+  # Entradas esperadas: líneas del manifiesto que no son comentarios
+  # ni vacías. (`mapfile` captura igualmente la última línea aunque el
+  # manifiesto no termine en newline.)
+  mapfile -t _manifest_entries < "$MANIFEST_FILE"
+  _manifest_expected=0
+  for _line in "${_manifest_entries[@]}"; do
+    case "$_line" in
+      ''|'#'*) ;;
+      *) _manifest_expected=$((_manifest_expected + 1)) ;;
+    esac
+  done
+  unset _manifest_entries
+  # Escaneo línea a línea de la salida de `sha256sum -c`. Coincidencia
+  # por SUFIJO de línea (`: FAILED` al final), no por subcadena: un
+  # módulo llamado `x: FAILED.sh` que verifica OK no es un falso
+  # positivo. El primer FAILED se guarda para el mensaje de error.
+  _manifest_ok=0
+  _manifest_failed=0
+  _manifest_bad_module=''
+  _manifest_format_error=0
+  mapfile -t _manifest_lines <<< "$manifest_output"
+  for _line in "${_manifest_lines[@]}"; do
+    case "$_line" in
+      *': OK')
+        _manifest_ok=$((_manifest_ok + 1))
+        ;;
+      *': FAILED open or read')
+        _manifest_failed=$((_manifest_failed + 1))
+        [[ -n "$_manifest_bad_module" ]] || _manifest_bad_module="${_line%': FAILED open or read'}"
+        ;;
+      *': FAILED')
+        _manifest_failed=$((_manifest_failed + 1))
+        [[ -n "$_manifest_bad_module" ]] || _manifest_bad_module="${_line%': FAILED'}"
+        ;;
+      *'improperly formatted'*|*'no properly formatted'*)
+        _manifest_format_error=1
+        ;;
+    esac
+  done
+  unset _manifest_lines _line
+  if [[ -n "$_manifest_bad_module" ]]; then
+    printf 'ERROR: manifiesto legacy desactualizado: %s\n' "$_manifest_bad_module" >&2
     exit 1
   fi
-  if printf '%s\n' "$manifest_output" | grep -q 'no properly formatted'; then
+  if [[ "$_manifest_format_error" -ne 0 ]]; then
     printf 'ERROR: manifiesto legacy desactualizado: manifest.sha256 (formato inválido)\n' >&2
     exit 1
   fi
+  if [[ "$_manifest_rc" -ne 0 ]]; then
+    printf 'ERROR: manifiesto legacy no verificado: %s (sha256sum rc=%s)\n' "$MANIFEST_FILE" "$_manifest_rc" >&2
+    exit 1
+  fi
+  if [[ "$_manifest_expected" -eq 0 ]]; then
+    printf 'ERROR: manifiesto legacy desactualizado: manifest.sha256 (formato inválido)\n' >&2
+    exit 1
+  fi
+  if [[ "$((_manifest_ok + _manifest_failed))" -ne "$_manifest_expected" ]]; then
+    printf 'ERROR: manifiesto legacy desactualizado: manifest.sha256 (%s de %s entradas verificadas)\n' "$((_manifest_ok + _manifest_failed))" "$_manifest_expected" >&2
+    exit 1
+  fi
+  unset manifest_output _manifest_rc _manifest_expected _manifest_ok _manifest_failed _manifest_bad_module _manifest_format_error
 elif [[ "$(basename -- "$SOURCE")" == "install-all.sh" ]]; then
   printf 'ERROR: manifiesto legacy no encontrado: %s\n' "$MANIFEST_FILE" >&2
   exit 1
