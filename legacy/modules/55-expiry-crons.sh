@@ -14,7 +14,7 @@ work_dir=$(mktemp -d /tmp/xray-exp.XXXXXX) || exit 1
 trap 'rm -rf "$work_dir"' EXIT
 
 mapfile -t expired_users < <(
-  for proto in vless vmess trojan; do
+  for proto in vless vmess trojan reality shadowsocks shadowsocks-legacy; do
     db="/etc/xray/${proto}.txt"
     [ -f "$db" ] && awk -v d="$now" '$3 < d {print $1}' "$db"
   done | sort -u
@@ -43,7 +43,7 @@ if ! systemctl restart xray; then
   exit 1
 fi
 
-for proto in vless vmess trojan; do
+for proto in vless vmess trojan reality shadowsocks shadowsocks-legacy; do
   db="/etc/xray/${proto}.txt"
   [ -f "$db" ] || continue
   awk -v d="$now" '$3 >= d {print}' "$db" > "$work_dir/${proto}.txt" || exit 1

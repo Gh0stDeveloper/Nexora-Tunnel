@@ -29,7 +29,7 @@ port_in_tcp_list() { # port_in_tcp_list <puerto> <archivo>
   printf '%s' "$line" | grep -Eq "(^|[[:space:]])${port}([[:space:]]|\\))"
 }
 
-for port in 80 8080 8880; do
+for port in 80 8080 8880 8443 8388 8389; do
   if port_in_tcp_list "$port" "$MODULE"; then
     ok "TCP $port en la lista del módulo 40-base.sh"
   else
@@ -39,6 +39,26 @@ for port in 80 8080 8880; do
     ok "TCP $port en la lista del instalador ensamblado"
   else
     fail "TCP $port en la lista del instalador ensamblado"
+  fi
+done
+
+port_in_udp_list() { # port_in_udp_list <puerto> <archivo>
+  local port="$1" file="$2" line
+  line="$(grep -F '_hextunnel_fw_udp_ports=(' "$file" | head -n 1)"
+  [[ -n "$line" ]] || return 1
+  printf '%s' "$line" | grep -Eq "(^|[[:space:]])${port}([[:space:]]|\))"
+}
+
+for port in 8388 8389; do
+  if port_in_udp_list "$port" "$MODULE"; then
+    ok "UDP $port en la lista del módulo 40-base.sh"
+  else
+    fail "UDP $port en la lista del módulo 40-base.sh"
+  fi
+  if port_in_udp_list "$port" "$INSTALLER"; then
+    ok "UDP $port en la lista del instalador ensamblado"
+  else
+    fail "UDP $port en la lista del instalador ensamblado"
   fi
 done
 

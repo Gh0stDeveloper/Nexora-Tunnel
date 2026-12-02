@@ -522,8 +522,8 @@ _hextunnel_fw_ok=1
 _hextunnel_fw_add() { iptables -C "$@" 2>/dev/null || iptables -A "$@" || _hextunnel_fw_ok=0; }
 # 80/8080/8880: Xray NTLS (vless-plain-public) — sin ellos las cuentas
 # VMess/VLESS sin TLS agotan el tiempo tras el DROP por defecto.
-_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880)
-_hextunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" 53)
+_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880 8443 8388 8389)
+_hextunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" 53 8388 8389)
 _hextunnel_fw_add INPUT -i lo -j ACCEPT
 _hextunnel_fw_add INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 for _fw_port in "${_hextunnel_fw_tcp_ports[@]}"; do
@@ -761,12 +761,67 @@ fi
 
 touch /etc/xray/vless.txt
 chmod 600 /etc/xray/vless.txt
+touch /etc/xray/reality.txt
+chmod 600 /etc/xray/reality.txt
+touch /etc/xray/shadowsocks.txt
+chmod 600 /etc/xray/shadowsocks.txt
+touch /etc/xray/shadowsocks-legacy.txt
+chmod 600 /etc/xray/shadowsocks-legacy.txt
 
 {
   printf 'XRAY_TLS_ALLOW_INSECURE=%q\n' "$XRAY_TLS_ALLOW_INSECURE"
   printf 'XRAY_CERT_SOURCE=%q\n' "$XRAY_CERT_SOURCE"
 } > /etc/xray/server.env
 chmod 600 /etc/xray/server.env
+
+# VLESS + Reality (puerto 8443): par de claves X25519 y destino/SNI.
+# El par se genera UNA sola vez: si /etc/xray/reality.env ya tiene
+# claves, se reutilizan para no romper los enlaces Reality ya dados.
+# El destino es configurable con la variable de entorno
+# XRAY_REALITY_DEST (formato host:puerto); en instalación interactiva
+# se pregunta con el predeterminado www.microsoft.com:443.
+XRAY_REALITY_ENV="/etc/xray/reality.env"
+if [[ -s "$XRAY_REALITY_ENV" ]]; then
+  # shellcheck disable=SC1090
+  source "$XRAY_REALITY_ENV"
+fi
+if [[ -z "${REALITY_PRIVATE_KEY:-}" || -z "${REALITY_PUBLIC_KEY:-}" ]]; then
+  echo "Generando par de claves Reality (X25519)..."
+  _reality_keys="$(/usr/local/bin/xray x25519 2>/dev/null)" || { echo "No se pudo generar el par de claves Reality." >&2; exit 1; }
+  REALITY_PRIVATE_KEY="$(printf '%s' "$_reality_keys" | awk '/^Private key:/{print $3; exit}')"
+  REALITY_PUBLIC_KEY="$(printf '%s' "$_reality_keys" | awk '/^Public key:/{print $3; exit}')"
+  unset _reality_keys
+  if [[ -z "$REALITY_PRIVATE_KEY" || -z "$REALITY_PUBLIC_KEY" ]]; then
+    echo "No se pudo generar el par de claves Reality (salida de 'xray x25519' inesperada)." >&2
+    exit 1
+  fi
+  REALITY_SHORT_ID="$(openssl rand -hex 8 2>/dev/null || echo "0123456789abcdef")"
+fi
+REALITY_DEST="${XRAY_REALITY_DEST:-${REALITY_DEST:-www.microsoft.com:443}}"
+if [ -t 0 ]; then
+  read -rp "Destino Reality (SNI, host:puerto) [${REALITY_DEST}]: " -e -i "$REALITY_DEST" _reality_dest_in || true
+  if [[ -n "${_reality_dest_in:-}" ]]; then
+    if [[ "$_reality_dest_in" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?:[0-9]{1,5}$ ]]; then
+      REALITY_DEST="$_reality_dest_in"
+    else
+      echo "Destino Reality inválido ('${_reality_dest_in}'); se usa ${REALITY_DEST}."
+    fi
+  fi
+  unset _reality_dest_in
+fi
+if ! [[ "$REALITY_DEST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?:[0-9]{1,5}$ ]]; then
+  echo "Destino Reality inválido ('${REALITY_DEST}'); se usa www.microsoft.com:443." >&2
+  REALITY_DEST="www.microsoft.com:443"
+fi
+REALITY_DEST_HOST="${REALITY_DEST%%:*}"
+{
+  printf 'REALITY_PRIVATE_KEY=%q\n' "$REALITY_PRIVATE_KEY"
+  printf 'REALITY_PUBLIC_KEY=%q\n' "$REALITY_PUBLIC_KEY"
+  printf 'REALITY_SHORT_ID=%q\n' "${REALITY_SHORT_ID:-}"
+  printf 'REALITY_DEST=%q\n' "$REALITY_DEST"
+} > "$XRAY_REALITY_ENV"
+chmod 600 "$XRAY_REALITY_ENV"
+echo "Reality: destino ${REALITY_DEST}, clave pública ${REALITY_PUBLIC_KEY}."
 
 if [[ -s /etc/xray/config.json ]]; then cp -a /etc/xray/config.json "/etc/xray/config.json.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
 cat <<EOF > /etc/xray/config.json
@@ -800,6 +855,29 @@ cat <<EOF > /etc/xray/config.json
           "certificates": [
             { "certificateFile": "/etc/xray/xray.crt", "keyFile": "/etc/xray/xray.key" }
           ]
+        },
+        "sockopt": { "tcpFastOpen": true }
+      }
+    },
+    {
+      "tag": "vless-reality",
+      "port": 8443,
+      "protocol": "vless",
+      "settings": {
+        "clients": [],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+          "show": false,
+          "dest": "$REALITY_DEST",
+          "xver": 0,
+          "serverNames": ["$REALITY_DEST_HOST"],
+          "privateKey": "$REALITY_PRIVATE_KEY",
+          "shortIds": ["", "$REALITY_SHORT_ID"],
+          "fingerprint": "chrome"
         },
         "sockopt": { "tcpFastOpen": true }
       }
@@ -965,6 +1043,26 @@ cat <<EOF > /etc/xray/config.json
         "wsSettings": { "path": "/trojan" },
         "sockopt": { "acceptProxyProtocol": true, "tcpFastOpen": true }
       }
+    },
+    {
+      "tag": "shadowsocks-2022",
+      "port": 8388,
+      "protocol": "shadowsocks",
+      "settings": {
+        "method": "2022-blake3-aes-256-gcm",
+        "users": [],
+        "network": "tcp,udp"
+      }
+    },
+    {
+      "tag": "shadowsocks-legacy",
+      "port": 8389,
+      "protocol": "shadowsocks",
+      "settings": {
+        "method": "aes-256-gcm",
+        "users": [],
+        "network": "tcp,udp"
+      }
     }
   ],
   "outbounds": [
@@ -1079,7 +1177,7 @@ work_dir=$(mktemp -d /tmp/xray-exp.XXXXXX) || exit 1
 trap 'rm -rf "$work_dir"' EXIT
 
 mapfile -t expired_users < <(
-  for proto in vless vmess trojan; do
+  for proto in vless vmess trojan reality shadowsocks shadowsocks-legacy; do
     db="/etc/xray/${proto}.txt"
     [ -f "$db" ] && awk -v d="$now" '$3 < d {print $1}' "$db"
   done | sort -u
@@ -1108,7 +1206,7 @@ if ! systemctl restart xray; then
   exit 1
 fi
 
-for proto in vless vmess trojan; do
+for proto in vless vmess trojan reality shadowsocks shadowsocks-legacy; do
   db="/etc/xray/${proto}.txt"
   [ -f "$db" ] || continue
   awk -v d="$now" '$3 >= d {print}' "$db" > "$work_dir/${proto}.txt" || exit 1

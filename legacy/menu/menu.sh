@@ -849,7 +849,7 @@ add_xray() {
   read -rp " Nombre de usuario: " user
   
   _xray_dup=0
-  for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt; do
+  for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt; do
     [[ -f "$_f" ]] || continue
     awk -v u="$user" '$1==u{found=1; exit} END{exit !found}' "$_f" 2>/dev/null && _xray_dup=1
   done
@@ -872,7 +872,7 @@ add_xray() {
   if ! [[ -x /usr/local/bin/xray ]]; then echo -e "${RED}Error: xray no está instalado.${NC}"; pause_return; return 1; fi
   if [[ "$custom_uuid_prompt" =~ ^[Yy]$ ]]; then
     if ! [[ "$uuid" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then echo -e "${RED}Error: UUID personalizado inválido.${NC}"; pause_return; return 1; fi
-    if grep -qF -- "$uuid" /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt 2>/dev/null; then echo -e "${RED}Error: UUID ya en uso.${NC}"; pause_return; return 1; fi
+    if grep -qF -- "$uuid" /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt 2>/dev/null; then echo -e "${RED}Error: UUID ya en uso.${NC}"; pause_return; return 1; fi
   fi
   exp=$(date -d "+${masa} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return 1; }
   if ! prompt_conn_limit "Límite de conexiones vistas en 15 min" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return 1; fi
@@ -1061,7 +1061,7 @@ list_xray() {
   local f proto user uuid exp state cfg u2
   echo -e "\n${YELLOW}CUENTAS XRAY${NC}"
   printf '  %-20s %-8s %-12s %s\n' "USUARIO" "PROTO" "EXPIRA" "ESTADO"
-  for f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt; do
+  for f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt; do
     proto=$(basename "$f" .txt)
     [[ -f "$f" ]] || continue
     while read -r user uuid exp; do
@@ -1079,7 +1079,7 @@ list_xray() {
   if [[ -f /etc/xray/config.json ]] && command -v jq >/dev/null 2>&1; then
     cfg=$(jq -r '.inbounds[]?.settings.clients[]?.email // empty' /etc/xray/config.json 2>/dev/null || true)
     for u2 in $cfg; do
-      if ! awk -v u="$u2" '$1==u{found=1} END{exit !found}' /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt 2>/dev/null; then
+      if ! awk -v u="$u2" '$1==u{found=1} END{exit !found}' /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt 2>/dev/null; then
         printf '  %-20s %-8s %-12s %s\n' "$u2" "-" "?" "solo-config (huérfana)"
       fi
     done
@@ -1091,7 +1091,7 @@ del_xray() {
   read -rp " Nombre de usuario a eliminar: " user
   if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return; fi
   found=0
-  for f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt; do
+  for f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt; do
     [[ -f "$f" ]] || continue
     awk -v u="$user" '$1==u{found=1} END{exit !found}' "$f" 2>/dev/null && found=1
   done
@@ -1104,7 +1104,7 @@ del_xray() {
   _xtmp=$(mktemp /etc/xray/.xray-del.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
   _xchanged=0
   if [[ -f /etc/xray/config.json ]] && grep -qF "\"email\": \"$user\"" /etc/xray/config.json 2>/dev/null; then
-    if jq --arg u "$user" '.inbounds |= map(if .settings.clients then .settings.clients |= map(select(.email != $u)) else . end)' /etc/xray/config.json > "$_xtmp" 2>/dev/null \
+    if jq --arg u "$user" '.inbounds |= map(if .settings.clients then .settings.clients |= map(select(.email != $u)) else . end | if .settings.users then .settings.users |= map(select(.email != $u)) else . end)' /etc/xray/config.json > "$_xtmp" 2>/dev/null \
       && atomic_install_json "$_xtmp" /etc/xray/config.json 1; then
       _xchanged=1
     else
@@ -1115,7 +1115,7 @@ del_xray() {
   else
     rm -f "$_xtmp"
   fi
-  for proto in vless vmess trojan; do
+  for proto in vless vmess trojan reality shadowsocks shadowsocks-legacy; do
     f="/etc/xray/${proto}.txt"
     [[ -f "$f" ]] || continue
     atomic_remove_db_user "$f" "$user" || echo -e "${YELLOW}Advertencia: no se pudo actualizar $f.${NC}"
@@ -1139,7 +1139,7 @@ renew_xray() {
   hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray.${NC}"; pause_return; return; }
   trap 'hextunnel_lock_release' RETURN
   found=0
-  for proto in vless vmess trojan; do
+  for proto in vless vmess trojan reality shadowsocks shadowsocks-legacy; do
     f="/etc/xray/${proto}.txt"
     [[ -f "$f" ]] || continue
     current_exp=$(awk -v u="$user" '$1==u{print $3; exit}' "$f" 2>/dev/null || true)
@@ -1181,7 +1181,276 @@ show_xray() {
     echo -e "${YELLOW}TROJAN TLS (443):${NC}\ntrojan://${pass}@${DOMAIN}:443?type=ws&security=tls&path=%2Ftrojan&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}\n"
     found=1
   fi
-  if [ "$found" -eq 0 ]; then echo -e "${RED}Usuario no encontrado en ningún protocolo.${NC}"; fi
+    if grep -qw "^$user" /etc/xray/reality.txt; then
+    uuid=$(grep -w "^$user" /etc/xray/reality.txt | awk '{print $2}')
+    echo -e "${YELLOW}VLESS + REALITY (8443):${NC}\n$(xray_reality_link "$uuid" "$user")\n"
+    found=1
+  fi
+  if grep -qw "^$user" /etc/xray/shadowsocks.txt; then
+    _ss_key=$(grep -w "^$user" /etc/xray/shadowsocks.txt | awk '{print $2}')
+    echo -e "${YELLOW}SHADOWSOCKS 2022 (8388):${NC}\nClave: ${_ss_key}\n$(xray_ss_link "$XRAY_SS2022_METHOD" "$_ss_key" "$XRAY_SS2022_PORT" "${user}-SS2022")\n"
+    found=1
+  fi
+  if grep -qw "^$user" /etc/xray/shadowsocks-legacy.txt; then
+    _ss_key=$(grep -w "^$user" /etc/xray/shadowsocks-legacy.txt | awk '{print $2}')
+    echo -e "${YELLOW}SHADOWSOCKS legacy (8389):${NC}\nClave: ${_ss_key}\n$(xray_ss_link "$XRAY_SSLEGACY_METHOD" "$_ss_key" "$XRAY_SSLEGACY_PORT" "${user}-SS")\n"
+    found=1
+  fi
+if [ "$found" -eq 0 ]; then echo -e "${RED}Usuario no encontrado en ningún protocolo.${NC}"; fi
+  pause_return
+}
+
+# --- Ajustes Xray familia: Reality + Shadowsocks (worker A) ---
+XRAY_REALITY_ENV="/etc/xray/reality.env"
+XRAY_REALITY_PORT="8443"
+XRAY_SS2022_PORT="8388"
+XRAY_SS2022_METHOD="2022-blake3-aes-256-gcm"
+XRAY_SSLEGACY_PORT="8389"
+XRAY_SSLEGACY_METHOD="aes-256-gcm"
+
+xray_reality_env_load() {
+  # Carga /etc/xray/reality.env (modo 600, lo escribe el módulo
+  # legacy/modules/50-xray.sh en la instalación). Deja REALITY_PUBLIC_KEY,
+  # REALITY_DEST, REALITY_DEST_HOST y REALITY_SHORT_ID en el entorno.
+  # Devuelve 1 si no hay claves (instalación anterior a Reality).
+  local env_file="$XRAY_REALITY_ENV"
+  [[ -s "$env_file" ]] || return 1
+  # shellcheck disable=SC1090
+  source "$env_file"
+  [[ -n "${REALITY_PUBLIC_KEY:-}" && -n "${REALITY_DEST:-}" ]] || return 1
+  REALITY_DEST_HOST="${REALITY_DEST%%:*}"
+  return 0
+}
+
+xray_reality_link() {
+  # xray_reality_link <uuid> <usuario> — imprime el enlace VLESS Reality.
+  # El SNI es el destino Reality (p. ej. www.microsoft.com), NO el
+  # dominio del servidor; el host del enlace sí es $DOMAIN.
+  local uuid="$1" user="$2"
+  xray_reality_env_load || { echo -e "${RED}Error: no se encontró /etc/xray/reality.env con la clave pública Reality (¿instalación anterior a Reality?).${NC}" >&2; return 1; }
+  printf 'vless://%s@%s:%s?encryption=none&security=reality&pbk=%s&sni=%s&fp=chrome&type=tcp&flow=xtls-rprx-vision#%s-Reality\n' \
+    "$uuid" "$DOMAIN" "$XRAY_REALITY_PORT" "$REALITY_PUBLIC_KEY" "$REALITY_DEST_HOST" "$user"
+}
+
+xray_ss2022_key() {
+  # Clave Shadowsocks 2022: 32 bytes aleatorios en base64 (44 caracteres
+  # con relleno `=`). Es la credencial; se muestra visible al crear.
+  openssl rand -base64 32 2>/dev/null | tr -d '\n'
+}
+
+xray_ss_link() {
+  # xray_ss_link <metodo> <clave> <puerto> <etiqueta> — imprime el enlace
+  # ss:// con userinfo base64(metodo:clave@host:puerto)#etiqueta.
+  local method="$1" key="$2" port="$3" tag="$4" userinfo=""
+  userinfo="$(printf '%s:%s@%s:%s' "$method" "$key" "$DOMAIN" "$port" | base64 -w 0)"
+  printf 'ss://%s#%s\n' "$userinfo" "$tag"
+}
+
+add_xray_reality() {
+  clear
+  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "                   ${BOLD}CREAR CUENTA VLESS + REALITY${NC}"
+  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  read -rp " Nombre de usuario: " user
+  _xray_dup=0
+  for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt; do
+    [[ -f "$_f" ]] || continue
+    awk -v u="$user" '$1==u{found=1; exit} END{exit !found}' "$_f" 2>/dev/null && _xray_dup=1
+  done
+  if (( _xray_dup == 1 )); then
+    echo -e "${RED}¡El nombre de usuario ya existe!${NC}"; pause_return; return
+  fi
+  read -rp " Validez (Días): " masa
+  read -rp " ¿Quieres usar un UUID personalizado? (y/N): " custom_uuid_prompt
+  if [[ "$custom_uuid_prompt" =~ ^[Yy]$ ]]; then
+    read -rp " Ingresa el UUID personalizado: " uuid
+    if ! confirm_secret "$uuid" "el UUID"; then pause_return; return 1; fi
+  else
+    uuid=$(cat /proc/sys/kernel/random/uuid)
+  fi
+  if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return 1; fi
+  if ! valid_days "$masa"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return 1; fi
+  if ! [[ -x /usr/local/bin/xray ]]; then echo -e "${RED}Error: xray no está instalado.${NC}"; pause_return; return 1; fi
+  if [[ "$custom_uuid_prompt" =~ ^[Yy]$ ]]; then
+    if ! [[ "$uuid" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then echo -e "${RED}Error: UUID personalizado inválido.${NC}"; pause_return; return 1; fi
+    if grep -qF -- "$uuid" /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt 2>/dev/null; then echo -e "${RED}Error: UUID ya en uso.${NC}"; pause_return; return 1; fi
+  fi
+  if ! xray_reality_env_load; then echo -e "${RED}Error: Reality no está configurado en este servidor (falta /etc/xray/reality.env). Reinstala con el instalador actual.${NC}"; pause_return; return 1; fi
+  exp=$(date -d "+${masa} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return 1; }
+  if ! prompt_conn_limit "Límite de conexiones vistas en 15 min" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return 1; fi
+  _xray_limit="$PROMPT_CONN_LIMIT"
+  hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray (otro proceso la está usando).${NC}"; pause_return; return 1; }
+  trap 'hextunnel_lock_release' RETURN
+  _xray_snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return 1; }
+  echo -e "Respaldo previo: ${_xray_snap} (restaurar: tar -xzf ${_xray_snap} -C /)"
+  _xray_tmp="$(mktemp /etc/xray/.xray-add.XXXXXX.json)" || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return 1; }
+  _xray_changed=0
+  if jq --arg uuid "$uuid" --arg user "$user" \
+    '(.inbounds[] | select(.tag=="vless-reality") | .settings.clients) += [{"id": $uuid, "email": $user}]' \
+    /etc/xray/config.json > "$_xray_tmp" 2>/dev/null && atomic_install_json "$_xray_tmp" /etc/xray/config.json 1; then
+    if atomic_append_db /etc/xray/reality.txt "$user $uuid $exp"; then
+      xray_limit_set "$user" "$_xray_limit"
+      _xray_changed=1
+    else
+      cp -p /etc/xray/config.json.backup /etc/xray/config.json 2>/dev/null || true
+      echo -e "${RED}Error: no se pudo actualizar /etc/xray/reality.txt; se restauró la configuración anterior.${NC}"; return 1
+    fi
+  else
+    rm -f "$_xray_tmp"
+    echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"; return 1
+  fi
+  clear
+  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "                   ${BOLD}CUENTA VLESS + REALITY CREADA${NC}"
+  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "Usuario  : $user\nExpira   : $exp\nDestino  : $REALITY_DEST"
+  echo -e "\n${YELLOW}[ VLESS + REALITY (8443) ]${NC}\n$(xray_reality_link "$uuid" "$user")"
+  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  if (( _xray_changed == 1 )); then
+    xray_service_restart || true
+  fi
+  pause_return
+}
+
+add_xray_shadowsocks() {
+  clear
+  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "                   ${BOLD}CREAR CUENTA SHADOWSOCKS${NC}"
+  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e " [1] Shadowsocks 2022 (2022-blake3-aes-256-gcm, puerto 8388)"
+  echo -e " [2] Shadowsocks legacy (aes-256-gcm, puerto 8389)"
+  read -rp " Selecciona método: " _ss_choice
+  if ! [[ "$_ss_choice" =~ ^[12]$ ]]; then echo -e "${RED}Error: Método inválido.${NC}"; pause_return; return 1; fi
+  read -rp " Nombre de usuario: " user
+  _xray_dup=0
+  for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt; do
+    [[ -f "$_f" ]] || continue
+    awk -v u="$user" '$1==u{found=1; exit} END{exit !found}' "$_f" 2>/dev/null && _xray_dup=1
+  done
+  if (( _xray_dup == 1 )); then
+    echo -e "${RED}¡El nombre de usuario ya existe!${NC}"; pause_return; return
+  fi
+  read -rp " Validez (Días): " masa
+  if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return 1; fi
+  if ! valid_days "$masa"; then echo -e "${RED}Error: Días inválidos (número mayor que 0).${NC}"; pause_return; return 1; fi
+  if ! [[ -x /usr/local/bin/xray ]]; then echo -e "${RED}Error: xray no está instalado.${NC}"; pause_return; return 1; fi
+  if [[ "$_ss_choice" == "1" ]]; then
+    _ss_tag="shadowsocks-2022"; _ss_db="/etc/xray/shadowsocks.txt"
+    _ss_method="$XRAY_SS2022_METHOD"; _ss_port="$XRAY_SS2022_PORT"; _ss_label="SS2022"
+    _ss_key="$(xray_ss2022_key)"
+    if [[ "$(printf '%s' "$_ss_key" | base64 -d 2>/dev/null | wc -c)" != "32" ]]; then
+      echo -e "${RED}Error: no se pudo generar una clave SS 2022 válida (32 bytes).${NC}"; pause_return; return 1
+    fi
+  else
+    _ss_tag="shadowsocks-legacy"; _ss_db="/etc/xray/shadowsocks-legacy.txt"
+    _ss_method="$XRAY_SSLEGACY_METHOD"; _ss_port="$XRAY_SSLEGACY_PORT"; _ss_label="SS"
+    _ss_key="$(openssl rand -hex 16 2>/dev/null || head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    if [[ -z "$_ss_key" ]]; then echo -e "${RED}Error: no se pudo generar la contraseña.${NC}"; pause_return; return 1; fi
+  fi
+  exp=$(date -d "+${masa} days" +"%Y-%m-%d") || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return 1; }
+  if ! prompt_conn_limit "Límite de conexiones vistas en 15 min" 1; then echo -e "${RED}Error: Límite inválido.${NC}"; pause_return; return 1; fi
+  _xray_limit="$PROMPT_CONN_LIMIT"
+  hextunnel_lock_acquire /run/lock/xray-config.lock || { echo -e "${RED}Error: no se pudo bloquear la configuración de Xray (otro proceso la está usando).${NC}"; pause_return; return 1; }
+  trap 'hextunnel_lock_release' RETURN
+  _xray_snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return 1; }
+  echo -e "Respaldo previo: ${_xray_snap} (restaurar: tar -xzf ${_xray_snap} -C /)"
+  _xray_tmp="$(mktemp /etc/xray/.xray-add.XXXXXX.json)" || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return 1; }
+  _xray_changed=0
+  if jq --arg tag "$_ss_tag" --arg key "$_ss_key" --arg user "$user" \
+    '(.inbounds[] | select(.tag==$tag) | .settings.users) += [{"password": $key, "email": $user}]' \
+    /etc/xray/config.json > "$_xray_tmp" 2>/dev/null && atomic_install_json "$_xray_tmp" /etc/xray/config.json 1; then
+    if atomic_append_db "$_ss_db" "$user $_ss_key $exp"; then
+      xray_limit_set "$user" "$_xray_limit"
+      _xray_changed=1
+    else
+      cp -p /etc/xray/config.json.backup /etc/xray/config.json 2>/dev/null || true
+      echo -e "${RED}Error: no se pudo actualizar ${_ss_db}; se restauró la configuración anterior.${NC}"; return 1
+    fi
+  else
+    rm -f "$_xray_tmp"
+    echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"; return 1
+  fi
+  clear
+  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "                   ${BOLD}CUENTA SHADOWSOCKS CREADA${NC}"
+  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "Usuario  : $user\nMétodo   : ${_ss_method}\nPuerto   : ${_ss_port}\nClave    : ${_ss_key}\nExpira   : $exp"
+  echo -e "\n${YELLOW}[ SHADOWSOCKS (${_ss_port}) ]${NC}\n$(xray_ss_link "$_ss_method" "$_ss_key" "$_ss_port" "${user}-${_ss_label}")"
+  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  if (( _xray_changed == 1 )); then
+    xray_service_restart || true
+  fi
+  pause_return
+}
+
+xray_link_combo() {
+  # xray_link_combo <usuario> <combo> — imprime UN enlace de una de las
+  # combinaciones Xray que ya existen en la plantilla (sin puertos
+  # nuevos; todo pasa por el dispatcher TLS del 443):
+  #   vless-ws-tls | trojan-ws-tls | vless-grpc | vmess-ws-tls | vless-xhttp
+  # Lee el UUID/contraseña de los registros /etc/xray/*.txt.
+  local user="$1" combo="$2" uuid="" pass="" vmess_json=""
+  case "$combo" in
+    vless-ws-tls)
+      uuid=$(awk -v u="$user" '$1==u{print $2; exit}' /etc/xray/vless.txt 2>/dev/null)
+      [[ -n "$uuid" ]] || { echo -e "${RED}Error: '$user' no tiene cuenta VLESS.${NC}" >&2; return 1; }
+      printf 'vless://%s@%s:443?type=ws&security=tls&encryption=none&path=%s&host=%s&sni=%s%s#%s-VLESS-WS\n' \
+        "$uuid" "$DOMAIN" "%2Fvless" "$DOMAIN" "$DOMAIN" "${INSECURE_PARAM:-}" "$user"
+      ;;
+    trojan-ws-tls)
+      pass=$(awk -v u="$user" '$1==u{print $2; exit}' /etc/xray/trojan.txt 2>/dev/null)
+      [[ -n "$pass" ]] || { echo -e "${RED}Error: '$user' no tiene cuenta Trojan.${NC}" >&2; return 1; }
+      printf 'trojan://%s@%s:443?type=ws&security=tls&path=%s&host=%s&sni=%s%s#%s\n' \
+        "$pass" "$DOMAIN" "%2Ftrojan" "$DOMAIN" "$DOMAIN" "${INSECURE_PARAM:-}" "$user"
+      ;;
+    vless-grpc)
+      uuid=$(awk -v u="$user" '$1==u{print $2; exit}' /etc/xray/vless.txt 2>/dev/null)
+      [[ -n "$uuid" ]] || { echo -e "${RED}Error: '$user' no tiene cuenta VLESS.${NC}" >&2; return 1; }
+      printf 'vless://%s@%s:443?type=grpc&security=tls&encryption=none&serviceName=grpc-svc&sni=%s%s&alpn=h2#%s-VLESS-gRPC\n' \
+        "$uuid" "$DOMAIN" "$DOMAIN" "${INSECURE_PARAM:-}" "$user"
+      ;;
+    vmess-ws-tls)
+      uuid=$(awk -v u="$user" '$1==u{print $2; exit}' /etc/xray/vmess.txt 2>/dev/null)
+      [[ -n "$uuid" ]] || { echo -e "${RED}Error: '$user' no tiene cuenta VMess.${NC}" >&2; return 1; }
+      vmess_json="{\"v\":\"2\",\"ps\":\"${user}-TLS-WS\",\"add\":\"${DOMAIN}\",\"port\":\"443\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess\",\"tls\":\"tls\",\"sni\":\"${DOMAIN}\"}"
+      printf 'vmess://%s\n' "$(echo -n "$vmess_json" | base64 -w 0)"
+      ;;
+    vless-xhttp)
+      uuid=$(awk -v u="$user" '$1==u{print $2; exit}' /etc/xray/vless.txt 2>/dev/null)
+      [[ -n "$uuid" ]] || { echo -e "${RED}Error: '$user' no tiene cuenta VLESS.${NC}" >&2; return 1; }
+      printf 'vless://%s@%s:443?type=xhttp&security=tls&encryption=none&path=%s&host=%s&sni=%s%s&mode=auto&alpn=h2%%2Chttp%%2F1.1#%s-VLESS-XHTTP\n' \
+        "$uuid" "$DOMAIN" "%2Fxhttp" "$DOMAIN" "$DOMAIN" "${INSECURE_PARAM:-}" "$user"
+      ;;
+    *)
+      echo -e "${RED}Error: combinación inválida '$combo'.${NC}" >&2; return 1
+      ;;
+  esac
+  return 0
+}
+
+show_xray_combos() {
+  clear
+  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "                   ${BOLD}ENLACE XRAY POR COMBINACIÓN${NC}"
+  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e " [1] VLESS + WS + TLS (443)"
+  echo -e " [2] Trojan + WS + TLS (443)"
+  echo -e " [3] VLESS + gRPC (443)"
+  echo -e " [4] VMess + WS + TLS (443)"
+  echo -e " [5] VLESS + XHTTP (443)"
+  read -rp " Usuario: " user
+  read -rp " Selecciona combinación: " _combo_choice
+  case "$_combo_choice" in
+    1) _combo="vless-ws-tls" ;;
+    2) _combo="trojan-ws-tls" ;;
+    3) _combo="vless-grpc" ;;
+    4) _combo="vmess-ws-tls" ;;
+    5) _combo="vless-xhttp" ;;
+    *) echo -e "${RED}Error: Combinación inválida.${NC}"; pause_return; return 1 ;;
+  esac
+  if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return 1; fi
+  echo -e "\n${YELLOW}[ ${user} — ${_combo} ]${NC}"
+  xray_link_combo "$user" "$_combo" || { pause_return; return 1; }
   pause_return
 }
 
@@ -1430,7 +1699,7 @@ online_users() {
         _xray_seen_map["$_xu"]="${_xn:-0}"
         _xray_all_users["$_xu"]=1
       done < "$_xray_counts_tmp"
-      for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt; do
+      for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt; do
         [[ -f "$_f" ]] || continue
         while read -r _xu _xuuid _xexp; do
           [[ -n "$_xu" ]] || continue
@@ -2137,6 +2406,7 @@ draw_header() {
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "WS/PYTHON:" "80, 8080, 8880" "BadVPN:" "7300"
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "WS/PYTHON:" "2082, 2086, 25" "XRAY NTLS:" "80, 8080, 8880"
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "XRAY TLS:" "443" "SlowDNS/SS:" "53 (dnsdist)"
+printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "XRAY Reality:" "8443" "Shadowsocks:" "8388, 8389"
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "SOCKS:" "127.0.0.1:1080" "Hysteria 1:" "20000-50000"
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "Hysteria 2:" "36713/UDP" "UDPCustom:" "1-65535"
   printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "ZiVPN:" "6000-19999"
@@ -2170,9 +2440,9 @@ while true; do
     2|02) 
       while true; do
         clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS XRAY${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${YELLOW}1${NC}] Agregar Cuenta Xray\n  [${YELLOW}2${NC}] Renovar Cuenta Xray\n  [${YELLOW}3${NC}] Eliminar Cuenta Xray\n  [${YELLOW}4${NC}] Mostrar Enlaces de Config\n  [${YELLOW}5${NC}] Forzar Eliminación de Usuarios Xray Expirados\n  [${YELLOW}6${NC}] Actualizar Versión de Xray Core\n  [${YELLOW}0${NC}] Atrás\n"
+        echo -e "  [${YELLOW}1${NC}] Agregar Cuenta Xray\n  [${YELLOW}2${NC}] Renovar Cuenta Xray\n  [${YELLOW}3${NC}] Eliminar Cuenta Xray\n  [${YELLOW}4${NC}] Mostrar Enlaces de Config\n  [${YELLOW}5${NC}] Forzar Eliminación de Usuarios Xray Expirados\n  [${YELLOW}6${NC}] Actualizar Versión de Xray Core\n  [${YELLOW}8${NC}] Agregar Cuenta VLESS + Reality (8443)\n  [${YELLOW}9${NC}] Agregar Cuenta Shadowsocks (8388/8389)\n  [${YELLOW}10${NC}] Enlace Xray por Combinación (WS/gRPC/XHTTP/Trojan)\n  [${YELLOW}0${NC}] Atrás\n"
   echo -e "  [${YELLOW}7${NC}] Listar Todas Las Cuentas"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) add_xray;; 2) renew_xray;; 3) del_xray;; 4) show_xray;; 5) /usr/local/bin/exp-check; echo "Usuarios Xray expirados eliminados."; pause_return;; 6) update_xray_core;; 0) break;; 7|07) list_xray; pause_return;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
+        read -rp "  ► Opción: " sub; case "$sub" in 1) add_xray;; 2) renew_xray;; 3) del_xray;; 4) show_xray;; 5) /usr/local/bin/exp-check; echo "Usuarios Xray expirados eliminados."; pause_return;; 6) update_xray_core;; 8|08) add_xray_reality;; 9|09) add_xray_shadowsocks;; 10) show_xray_combos;; 0) break;; 7|07) list_xray; pause_return;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
     3|03)
       while true; do
