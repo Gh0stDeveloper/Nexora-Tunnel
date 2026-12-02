@@ -87,7 +87,7 @@ hextunnel_validate_telebotgen_key() {
         return 1
       }
       printf '\n============================================================\n'
-      printf '                 ACTIVACIÓN HEX TUNNEL\n'
+      printf '                 ACTIVACIÓN NEXORA TUNNEL\n'
       printf '============================================================\n'
       read -r -s -p 'KEY: ' key
       printf '\n'
@@ -113,7 +113,7 @@ hextunnel_validate_telebotgen_key() {
           return 0
           ;;
         'KEY INVALIDA!') printf 'La key expiró, ya fue utilizada o no existe.\n' >&2 ;;
-        'KEY DE GENERADOR!'|'KEY DE HEXGEN!') printf 'La key no corresponde a una instalación de Hex Tunnel.\n' >&2 ;;
+        'KEY DE GENERADOR!'|'KEY DE HEXGEN!') printf 'La key no corresponde a una instalación de Nexora Tunnel.\n' >&2 ;;
         *) printf 'No se pudo validar la key con el servidor TeleBotGen.\n' >&2 ;;
       esac
     fi

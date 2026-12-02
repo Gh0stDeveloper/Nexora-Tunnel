@@ -169,7 +169,7 @@ EOF
 
   install_systemd_unit hysteria2.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel Hysteria 2
+Description=Nexora Tunnel Hysteria 2
 After=network-online.target xray.service
 Wants=network-online.target
 
@@ -241,7 +241,7 @@ install -m 600 "$work/flags.tsv" "$flags"
 EOF
   install_systemd_unit hextunnel-hysteria2-limit.service 644 <<'EOF'
 [Unit]
-Description=Detect Hex Tunnel Hysteria2 accounts over their session limit
+Description=Detect Nexora Tunnel Hysteria2 accounts over their session limit
 After=hysteria2.service
 
 [Service]
@@ -256,7 +256,7 @@ ReadOnlyPaths=/etc/hextunnel/hysteria2-limits.tsv
 EOF
   install_systemd_unit hextunnel-hysteria2-limit.timer 644 <<'EOF'
 [Unit]
-Description=Run Hex Tunnel Hysteria2 over-limit detector
+Description=Run Nexora Tunnel Hysteria2 over-limit detector
 
 [Timer]
 OnBootSec=1min

@@ -33,7 +33,7 @@ for module in "${HEXTUNNEL_AVAILABLE_MODULES[@]}"; do
 done
 
 if ((${#failures[@]} > 0)); then
-  message="Hex Tunnel detectó fallos en: $(join_by ', ' "${failures[@]}")"
+  message="Nexora Tunnel detectó fallos en: $(join_by ', ' "${failures[@]}")"
   telegram_notify "$message"
   log_error "$message"
   exit 1

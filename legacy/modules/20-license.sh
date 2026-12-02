@@ -13,7 +13,7 @@ validar_key_hextunnel() {
 
         echo ""
         echo "============================================================"
-        figlet HEX AUTO SCRIPT -c | lolcat
+        figlet NEXORA TUNNEL -c | lolcat
         echo "============================================================"
         read -r -p " KEY: " keyuser
         echo "============================================================"

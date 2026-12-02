@@ -111,7 +111,7 @@ for n in 00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17; do
   if [[ "$n" == 00 ]]; then
     label="[\${RED}${n}\${NC}]"
   else
-    label="[\${YELLOW}${n}\${NC}]"
+    label="[\${BLUE}${n}\${NC}]"
   fi
   count="$(grep -oF "$label" <<< "$legacy_display" | wc -l || true)"
   [[ "$count" == 1 ]] || {

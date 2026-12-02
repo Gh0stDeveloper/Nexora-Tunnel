@@ -96,7 +96,7 @@ EOF
 zivpn_install_nat() {
   install_systemd_unit hextunnel-zivpn-nat.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel ZiVPN UDP range NAT
+Description=Nexora Tunnel ZiVPN UDP range NAT
 After=network-online.target
 Wants=network-online.target
 Before=zivpn.service
@@ -151,7 +151,7 @@ EOF
   zivpn_install_nat
   install_systemd_unit zivpn.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel ZiVPN server
+Description=Nexora Tunnel ZiVPN server
 After=network-online.target hextunnel-zivpn-nat.service
 Wants=network-online.target hextunnel-zivpn-nat.service
 

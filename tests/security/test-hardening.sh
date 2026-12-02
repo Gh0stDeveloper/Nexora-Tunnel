@@ -122,7 +122,7 @@ grep -q 'resolve-component-lock.sh' bin/hextunnel-beta-install
 
 current_version="$(tr -d '\r\n' < VERSION)"
 [[ "$current_version" =~ ^1\.0\.0-rc\.[0-9]+$ ]]
-grep -Fq "Hex Tunnel $current_version" docs/BETA.md
+grep -Fq "Nexora Tunnel $current_version" docs/BETA.md
 
 grep -q 'debian:12|ubuntu:22.04|ubuntu:24.04' lib/validation.sh
 grep -q 'amd64|arm64' lib/validation.sh

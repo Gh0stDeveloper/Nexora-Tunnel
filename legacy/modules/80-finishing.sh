@@ -24,7 +24,8 @@ mask_install_log
 # Finishing
 chown -R www-data:www-data /home/vps/public_html
 clear
-figlet Hex Auto Script By JotchuaDevz -c | lolcat
+figlet NEXORA TUNNEL -c | lolcat
+echo "Desarrollado @Gh0stDeveloper"
 if [[ -n "${PASSWORD:-}" ]]; then
   printf '%s\n' "  Contrasena Hysteria / ZiVPN / UDP (guardala, solo se muestra una vez): ${PASSWORD}"
 fi

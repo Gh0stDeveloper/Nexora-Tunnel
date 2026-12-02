@@ -83,7 +83,7 @@ ln -fs /usr/share/zoneinfo/$MyVPS_Time /etc/localtime
 
 cat > /root/.profile <<'EOF_PROFILE'
 clear
-echo "Script Por JotchuaDevz"
+echo "Nexora Tunnel — Desarrollado @Gh0stDeveloper"
 echo "Escribe 'menu' Para Ver Los Comandos"
 EOF_PROFILE
 
@@ -138,7 +138,7 @@ rm -rf webmin_2.111_all.deb
 systemctl restart webmin || true
 
 cat <<'deekay77' > /etc/zorro-luffy
-<br><font color="#C12267">HEX TUNNEL | VPN | SERVICE<br></font><br>
+<br><font color="#C12267">NEXORA TUNNEL | VPN | SERVICE<br></font><br>
 <font color="#b3b300"> x No DDOS<br></font>
 <font color="#00cc00"> x No Torrent<br></font>
 <font color="#ff1aff"> x No Spamming<br></font>
@@ -241,7 +241,7 @@ if (!LISTEN_PORT) { process.exit(1); }
 const handleConnection = (clientSocket) => {
     clientSocket.once('data', (data) => {
         const targetSocket = net.connect(TARGET_PORT, TARGET_HOST, () => {
-            clientSocket.write('HTTP/1.1 101 <font color="yellow">Hex Tunnel</font>\r\n\r\n');
+            clientSocket.write('HTTP/1.1 101 <font color="yellow">Nexora Tunnel</font>\r\n\r\n');
             clientSocket.pipe(targetSocket); targetSocket.pipe(clientSocket);
         });
         targetSocket.on('error', () => clientSocket.destroy());
@@ -255,7 +255,7 @@ EOF
 
 cat <<'service' > /etc/systemd/system/ws-proxy@.service
 [Unit]
-Description=Hex Tunnel TCP upgrade proxy on port %i
+Description=Nexora Tunnel TCP upgrade proxy on port %i
 After=network-online.target ssh.service
 Wants=network-online.target
 

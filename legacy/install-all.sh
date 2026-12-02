@@ -10,7 +10,7 @@ done
 unset _hextunnel_arg
 
 if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
-  echo "ERROR: Hex Tunnel debe ejecutarse como root." >&2
+  echo "ERROR: Nexora Tunnel debe ejecutarse como root." >&2
   exit 1
 fi
 if [[ ! -r /etc/os-release ]]; then
@@ -146,7 +146,7 @@ apt install lolcat -y >> "$LOG_FILE" 2>&1
 
 clear
 echo "============================================================"
-echo "              Instalador de Script SSH Hex Auto"
+echo "              Instalador Nexora Tunnel"
 echo "        (AutoScript: SSH/Xray/Hysteria/ZiVPN/UDP Custom)"
 echo "============================================================"
 echo ""
@@ -196,7 +196,7 @@ validar_key_hextunnel() {
 
         echo ""
         echo "============================================================"
-        figlet HEX AUTO SCRIPT -c | lolcat
+        figlet NEXORA TUNNEL -c | lolcat
         echo "============================================================"
         read -r -p " KEY: " keyuser
         echo "============================================================"
@@ -301,7 +301,7 @@ if [[ ! -s /etc/xray/xray.key || ! -s /etc/xray/xray.crt ]]; then
     openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
       -keyout /etc/xray/xray.key \
       -out /etc/xray/xray.crt \
-      -subj "/CN=${DOMAIN}/O=HexTunnel/C=US" >> "$LOG_FILE" 2>&1
+      -subj "/CN=${DOMAIN}/O=Nexora Tunnel/C=US" >> "$LOG_FILE" 2>&1
     echo "selfsigned" > /etc/xray/cert_type
 else
     cp "$CERT_PATH" /etc/xray/xray.crt
@@ -505,7 +505,7 @@ ln -fs /usr/share/zoneinfo/$MyVPS_Time /etc/localtime
 
 cat > /root/.profile <<'EOF_PROFILE'
 clear
-echo "Script Por JotchuaDevz"
+echo "Nexora Tunnel — Desarrollado @Gh0stDeveloper"
 echo "Escribe 'menu' Para Ver Los Comandos"
 EOF_PROFILE
 
@@ -560,7 +560,7 @@ rm -rf webmin_2.111_all.deb
 systemctl restart webmin || true
 
 cat <<'deekay77' > /etc/zorro-luffy
-<br><font color="#C12267">HEX TUNNEL | VPN | SERVICE<br></font><br>
+<br><font color="#C12267">NEXORA TUNNEL | VPN | SERVICE<br></font><br>
 <font color="#b3b300"> x No DDOS<br></font>
 <font color="#00cc00"> x No Torrent<br></font>
 <font color="#ff1aff"> x No Spamming<br></font>
@@ -663,7 +663,7 @@ if (!LISTEN_PORT) { process.exit(1); }
 const handleConnection = (clientSocket) => {
     clientSocket.once('data', (data) => {
         const targetSocket = net.connect(TARGET_PORT, TARGET_HOST, () => {
-            clientSocket.write('HTTP/1.1 101 <font color="yellow">Hex Tunnel</font>\r\n\r\n');
+            clientSocket.write('HTTP/1.1 101 <font color="yellow">Nexora Tunnel</font>\r\n\r\n');
             clientSocket.pipe(targetSocket); targetSocket.pipe(clientSocket);
         });
         targetSocket.on('error', () => clientSocket.destroy());
@@ -677,7 +677,7 @@ EOF
 
 cat <<'service' > /etc/systemd/system/ws-proxy@.service
 [Unit]
-Description=Hex Tunnel TCP upgrade proxy on port %i
+Description=Nexora Tunnel TCP upgrade proxy on port %i
 After=network-online.target ssh.service
 Wants=network-online.target
 
@@ -2436,7 +2436,7 @@ if [[ ! -s "$OVPN_EASYRSA_DIR/pki/ca.crt" ]]; then
   mkdir -p "$OVPN_EASYRSA_DIR"
   cp -r /usr/share/easy-rsa/* "$OVPN_EASYRSA_DIR/" 2>/dev/null || { echo "ERROR: no se encontró /usr/share/easy-rsa." >&2; exit 1; }
   cd "$OVPN_EASYRSA_DIR" || exit 1
-  export EASYRSA_BATCH=1 EASYRSA_REQ_CN="Hex Tunnel OpenVPN CA"
+  export EASYRSA_BATCH=1 EASYRSA_REQ_CN="Nexora Tunnel OpenVPN CA"
   ./easyrsa init-pki || { echo "ERROR: easyrsa init-pki falló." >&2; exit 1; }
   ./easyrsa build-ca nopass || { echo "ERROR: no se pudo crear la CA de OpenVPN." >&2; exit 1; }
   ./easyrsa gen-req server nopass || { echo "ERROR: no se pudo crear la solicitud del servidor." >&2; exit 1; }
@@ -2697,7 +2697,7 @@ if [[ ! -s /etc/ipsec.d/cacerts/ca-cert.pem ]]; then
   (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/ca-key.pem) || { echo "ERROR: no se pudo generar la clave de la CA IKEv2." >&2; exit 1; }
   chmod 600 /etc/ipsec.d/private/ca-key.pem
   pki --self --ca --lifetime 3650 --in /etc/ipsec.d/private/ca-key.pem --type rsa \
-    --dn "CN=Hex Tunnel IKEv2 CA" --outform pem > /etc/ipsec.d/cacerts/ca-cert.pem || { echo "ERROR: no se pudo crear la CA IKEv2." >&2; exit 1; }
+    --dn "CN=Nexora Tunnel IKEv2 CA" --outform pem > /etc/ipsec.d/cacerts/ca-cert.pem || { echo "ERROR: no se pudo crear la CA IKEv2." >&2; exit 1; }
   (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/server-key.pem) || { echo "ERROR: no se pudo generar la clave del servidor IKEv2." >&2; exit 1; }
   chmod 600 /etc/ipsec.d/private/server-key.pem
   pki --issue --lifetime 730 --in /etc/ipsec.d/private/server-key.pem --type rsa \
@@ -2710,7 +2710,7 @@ chmod 644 /etc/ipsec.d/cacerts/ca-cert.pem /etc/ipsec.d/certs/server-cert.pem
 
 # ipsec.conf: un solo túnel IKEv2, EAP-MSCHAPv2, pool 10.10.0.0/24.
 cat > /etc/ipsec.conf <<EOF
-# strongSwan IKEv2 (Hex Tunnel) — EAP-MSCHAPv2, usuario + contraseña.
+# strongSwan IKEv2 (Nexora Tunnel) — EAP-MSCHAPv2, usuario + contraseña.
 config setup
     charondebug="ike 1, knl 1, cfg 0"
     uniqueids=no
@@ -2864,7 +2864,7 @@ chmod 644 /etc/ocserv/server.crt
 # SIN VERIFICAR EN CAJA REAL: que ocserv 1.x de Ubuntu 26.04 acepte
 # esta combinación exacta de directivas y arranque con ella.
 cat > /etc/ocserv/ocserv.conf <<EOF
-# OpenConnect (ocserv) — Hex Tunnel
+# OpenConnect (ocserv) — Nexora Tunnel
 auth = "plain[passwd=/etc/ocserv/ocpasswd]"
 tcp-port = $OCSERV_PORT
 listen-host = 0.0.0.0
@@ -3336,7 +3336,7 @@ fi
 echo "Snell v4 instalado en el puerto TCP $SNELL_PORT."
 echo "Servidor: ${DOMAIN}:${SNELL_PORT}  (version=4)"
 echo "PSK de Snell (visible, es la única credencial): $(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf)"
-echo "Línea Surge: HexTunnel = snell, ${DOMAIN}, ${SNELL_PORT}, psk=$(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf), version=4, tfo=true"
+echo "Línea Surge: Nexora Tunnel = snell, ${DOMAIN}, ${SNELL_PORT}, psk=$(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf), version=4, tfo=true"
 echo "Snell no tiene cuentas por usuario: quien tenga la PSK puede usar el servidor."
 # === BROOK (servidor TCP+UDP) — TCP 9999 ===
 # Binario directo precompilado desde github.com/txthinking/brook
@@ -3431,7 +3431,7 @@ echo "Brook instalado en el puerto TCP $BROOK_PORT."
 echo "Servidor: ${DOMAIN}:${BROOK_PORT}"
 echo "Usuario Brook (visible): $(awk 'NR==1{print $1}' /etc/brook/users.txt)"
 echo "Contraseña Brook (visible): $(awk 'NR==1{print $2}' /etc/brook/users.txt)"
-/usr/local/bin/brook link --server "${DOMAIN}:${BROOK_PORT}" --password "$(awk 'NR==1{print $2}' /etc/brook/users.txt)" --name 'HexTunnel-Brook' 2>/dev/null || true
+/usr/local/bin/brook link --server "${DOMAIN}:${BROOK_PORT}" --password "$(awk 'NR==1{print $2}' /etc/brook/users.txt)" --name 'NexoraTunnel-Brook' 2>/dev/null || true
 echo "Brook usa una sola contraseña compartida: no hay cuentas por usuario en un puerto."
 # MENU CREATION - FULL AND UNCOMPRESSED
 # El menú generado lleva el marcador de versión "# hextunnel-version:
@@ -3473,7 +3473,8 @@ mask_install_log
 # Finishing
 chown -R www-data:www-data /home/vps/public_html
 clear
-figlet Hex Auto Script By JotchuaDevz -c | lolcat
+figlet NEXORA TUNNEL -c | lolcat
+echo "Desarrollado @Gh0stDeveloper"
 if [[ -n "${PASSWORD:-}" ]]; then
   printf '%s\n' "  Contrasena Hysteria / ZiVPN / UDP (guardala, solo se muestra una vez): ${PASSWORD}"
 fi

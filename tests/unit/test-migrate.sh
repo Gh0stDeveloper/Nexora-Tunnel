@@ -149,7 +149,7 @@ cat > "$STUB_BIN/hextunnel" <<'EOF'
 printf '%s\n' "$*" >> "$HEXTUNNEL_CALLS"
 case "$1" in
   doctor)
-    printf 'Hex Tunnel Doctor\nVersión: 1.0.0\n'
+    printf 'Nexora Tunnel Doctor\nVersión: 1.0.0\n'
     if [[ "${HEXTUNNEL_TEST_DOCTOR_FAIL:-0}" == 1 ]]; then exit 1; fi
     exit 0
     ;;

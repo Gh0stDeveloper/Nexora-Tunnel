@@ -1,4 +1,4 @@
-# Manual del actualizador de Hex Tunnel
+# Manual del actualizador de Nexora Tunnel
 
 Actualizaciones por componente con manifiesto firmado, una transacción por
 componente y registro de corridas. Comandos: `hextunnel update`.

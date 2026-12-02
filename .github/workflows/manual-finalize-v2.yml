@@ -223,7 +223,7 @@ jobs:
           cat > docs/UPDATES.md <<'EOF'
           # Actualizaciones firmadas
 
-          Hex Tunnel exige firma OpenSSL para el manifiesto y SHA-256 para cada artefacto.
+          Nexora Tunnel exige firma OpenSSL para el manifiesto y SHA-256 para cada artefacto.
 
           ```bash
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out update-private.pem

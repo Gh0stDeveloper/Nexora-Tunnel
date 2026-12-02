@@ -1,4 +1,4 @@
-# Protocolos del instalador Hex Tunnel (legacy)
+# Protocolos del instalador Nexora Tunnel (legacy)
 
 # docs/PROTOCOLS.md — sección nueva (worker A: familia Xray)
 # Añadir al final de docs/PROTOCOLS.md (no existe aún un PROTOCOLS.md;
@@ -7,7 +7,7 @@
 
 ## Familia Xray: VLESS + Reality, Shadowsocks y combinaciones del 443
 
-Servidor únicamente; la app Hex Tunnel se mejora después. Puertos nuevos:
+Servidor únicamente; la app Nexora Tunnel se mejora después. Puertos nuevos:
 TCP 8443 (Reality), TCP+UDP 8388 (Shadowsocks 2022), TCP+UDP 8389
 (Shadowsocks legacy). El coordinador los añade a la lista del firewall
 en `legacy/modules/40-base.sh` (`_hextunnel_fw_tcp_ports` /
@@ -182,7 +182,7 @@ lo trate como ese componente.
 # docs/PROTOCOLS.md — sección VPN clásicas (worker C)
 # Texto para insertar en docs/PROTOCOLS.md (si el archivo aún no
 # existe, esta sección es su primer contenido). Solo lado servidor;
-# la app Hex Tunnel se mejorará después para hablar estos protocolos.
+# la app Nexora Tunnel se mejorará después para hablar estos protocolos.
 
 ## VPN clásicas (solo servidor)
 

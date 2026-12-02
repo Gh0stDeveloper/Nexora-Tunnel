@@ -1,4 +1,4 @@
-# Hex Tunnel 1.0.0-rc.21 — prueba privada
+# Nexora Tunnel 1.0.0-rc.21 — prueba privada
 
 Esta prueba valida instalación comercial, activación permanente, reseller, renovación, actualización privada, menú administrativo y compatibilidad AMD64/ARM64 antes de declarar estable la distribución.
 
@@ -94,7 +94,7 @@ Ubuntu puede mantener estos stubs locales:
 127.0.0.54:53 systemd-resolved
 ```
 
-Hex Tunnel no debe detener ese servicio. SlowDNS o dnsdist deben escuchar en la IPv4 asignada a la interfaz principal del VPS. En Oracle Cloud normalmente será la IPv4 privada de la VNIC porque la IPv4 pública se aplica mediante NAT.
+Nexora Tunnel no debe detener ese servicio. SlowDNS o dnsdist deben escuchar en la IPv4 asignada a la interfaz principal del VPS. En Oracle Cloud normalmente será la IPv4 privada de la VNIC porque la IPv4 pública se aplica mediante NAT.
 
 Comprobar la dirección seleccionable:
 
@@ -247,7 +247,7 @@ Comprobar que los listeners existen localmente:
 sudo ss -lntup | grep -E ':(22|299|443|4443|25|2082|2086|10080)\b'
 ```
 
-En proveedores con firewall externo, como Oracle Cloud, también se deben permitir los puertos correspondientes en la Security List o NSG. Hex Tunnel solo administra el firewall del sistema operativo.
+En proveedores con firewall externo, como Oracle Cloud, también se deben permitir los puertos correspondientes en la Security List o NSG. Nexora Tunnel solo administra el firewall del sistema operativo.
 
 ## Recuperación
 

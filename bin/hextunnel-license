@@ -10,7 +10,7 @@ LOCK_FILE="${HEXTUNNEL_LICENSE_LOCK_FILE:-/run/lock/hextunnel-license.lock}"
 LEASE_ENDPOINT="${HEXTUNNEL_LEASE_ENDPOINT:-https://ghostdeveloperkeys.duckdns.org/api/v1/licenses/lease}"
 PUBLIC_KEY_URL="${HEXTUNNEL_LICENSE_PUBLIC_KEY_URL:-https://ghostdeveloperkeys.duckdns.org/.well-known/hextunnel-license-public.pem}"
 PUBLIC_KEY_SHA256="${HEXTUNNEL_LICENSE_PUBLIC_KEY_SHA256:-804f9b029d39dd9c9ba4246bcecf3cd9963a5555491f7da8dfc3cc6d24f6ec3e}"
-DEFAULT_RESELLER="Hex Tunnel Bot Gen"
+DEFAULT_RESELLER="Nexora Tunnel Bot Gen"
 
 fail(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -35,7 +35,7 @@ load_state(){
 
 show_status(){
   load_state
-  printf 'Hex Tunnel — Activación\n'
+  printf 'Nexora Tunnel — Activación\n'
   printf 'Estado: %s\n' "$([[ "$HEXTUNNEL_INSTALLATION_PERMANENT" == 1 ]] && printf 'permanente' || printf 'heredado')"
   printf 'Versión instalada: %s\n' "${HEXTUNNEL_INSTALLED_VERSION:-desconocida}"
   printf 'IP vinculada: %s\n' "${HEXTUNNEL_LICENSE_SUBJECT:-desconocida}"

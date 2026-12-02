@@ -91,5 +91,5 @@ echo "Brook instalado en el puerto TCP $BROOK_PORT."
 echo "Servidor: ${DOMAIN}:${BROOK_PORT}"
 echo "Usuario Brook (visible): $(awk 'NR==1{print $1}' /etc/brook/users.txt)"
 echo "Contraseña Brook (visible): $(awk 'NR==1{print $2}' /etc/brook/users.txt)"
-/usr/local/bin/brook link --server "${DOMAIN}:${BROOK_PORT}" --password "$(awk 'NR==1{print $2}' /etc/brook/users.txt)" --name 'HexTunnel-Brook' 2>/dev/null || true
+/usr/local/bin/brook link --server "${DOMAIN}:${BROOK_PORT}" --password "$(awk 'NR==1{print $2}' /etc/brook/users.txt)" --name 'NexoraTunnel-Brook' 2>/dev/null || true
 echo "Brook usa una sola contraseña compartida: no hay cuentas por usuario en un puerto."

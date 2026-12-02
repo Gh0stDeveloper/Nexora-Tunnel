@@ -36,7 +36,7 @@ if [[ ! -s /etc/ipsec.d/cacerts/ca-cert.pem ]]; then
   (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/ca-key.pem) || { echo "ERROR: no se pudo generar la clave de la CA IKEv2." >&2; exit 1; }
   chmod 600 /etc/ipsec.d/private/ca-key.pem
   pki --self --ca --lifetime 3650 --in /etc/ipsec.d/private/ca-key.pem --type rsa \
-    --dn "CN=Hex Tunnel IKEv2 CA" --outform pem > /etc/ipsec.d/cacerts/ca-cert.pem || { echo "ERROR: no se pudo crear la CA IKEv2." >&2; exit 1; }
+    --dn "CN=Nexora Tunnel IKEv2 CA" --outform pem > /etc/ipsec.d/cacerts/ca-cert.pem || { echo "ERROR: no se pudo crear la CA IKEv2." >&2; exit 1; }
   (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/server-key.pem) || { echo "ERROR: no se pudo generar la clave del servidor IKEv2." >&2; exit 1; }
   chmod 600 /etc/ipsec.d/private/server-key.pem
   pki --issue --lifetime 730 --in /etc/ipsec.d/private/server-key.pem --type rsa \
@@ -49,7 +49,7 @@ chmod 644 /etc/ipsec.d/cacerts/ca-cert.pem /etc/ipsec.d/certs/server-cert.pem
 
 # ipsec.conf: un solo túnel IKEv2, EAP-MSCHAPv2, pool 10.10.0.0/24.
 cat > /etc/ipsec.conf <<EOF
-# strongSwan IKEv2 (Hex Tunnel) — EAP-MSCHAPv2, usuario + contraseña.
+# strongSwan IKEv2 (Nexora Tunnel) — EAP-MSCHAPv2, usuario + contraseña.
 config setup
     charondebug="ike 1, knl 1, cfg 0"
     uniqueids=no

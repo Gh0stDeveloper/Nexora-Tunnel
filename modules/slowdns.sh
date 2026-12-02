@@ -82,7 +82,7 @@ slowdns_install() {
   slowdns_write_environment
   install_systemd_unit server-sldns.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel SlowDNS server
+Description=Nexora Tunnel SlowDNS server
 After=network-online.target ssh.service
 Wants=network-online.target ssh.service
 

@@ -47,7 +47,7 @@ if [[ ! -s /etc/xray/xray.key || ! -s /etc/xray/xray.crt ]]; then
     openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
       -keyout /etc/xray/xray.key \
       -out /etc/xray/xray.crt \
-      -subj "/CN=${DOMAIN}/O=HexTunnel/C=US" >> "$LOG_FILE" 2>&1
+      -subj "/CN=${DOMAIN}/O=Nexora Tunnel/C=US" >> "$LOG_FILE" 2>&1
     echo "selfsigned" > /etc/xray/cert_type
 else
     cp "$CERT_PATH" /etc/xray/xray.crt

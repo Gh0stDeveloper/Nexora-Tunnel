@@ -45,7 +45,7 @@ legacy_all_resolved_loopback_listeners() {
     found=1
 
     # Ubuntu systemd-resolved uses only its local stub listeners. A public or
-    # wildcard listener must remain a hard conflict because Hex Tunnel needs
+    # wildcard listener must remain a hard conflict because Nexora Tunnel needs
     # the interface address on UDP 53 for SlowDNS/dnsdist.
     [[ "$line" == *systemd-resolv* ]] || return 1
     [[ "$line" =~ 127\.0\.0\.(53|54)(%lo)?:53([[:space:]]|$) ]] || return 1
@@ -55,7 +55,7 @@ legacy_all_resolved_loopback_listeners() {
 }
 
 # A clean Ubuntu/Debian VPS normally has OpenSSH listening on tcp/22 through
-# sshd directly or through systemd socket activation. Hex Tunnel preserves that
+# sshd directly or through systemd socket activation. Nexora Tunnel preserves that
 # listener and later configures sshd on ports 22 and 299, so it is not a port
 # conflict. Port 299 is also accepted when a previous/retried installation has
 # already added it to OpenSSH.

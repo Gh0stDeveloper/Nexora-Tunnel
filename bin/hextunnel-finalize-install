@@ -15,7 +15,7 @@ read_optional_state_value() {
 
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || finalize_error "La finalización debe ejecutarse como root."
 ROOT="${HEXTUNNEL_PACKAGE_ROOT:-${HEXTUNNEL_PRIVATE_PACKAGE_ROOT:-${HEXTUNNEL_BETA_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}}}"
-[[ -f "$ROOT/lib/common.sh" ]] || finalize_error "El paquete no contiene el framework Hex Tunnel."
+[[ -f "$ROOT/lib/common.sh" ]] || finalize_error "El paquete no contiene el framework Nexora Tunnel."
 [[ -x /usr/local/bin/menu ]] || finalize_error "El instalador completo no creó /usr/local/bin/menu."
 
 for file in common logging backup rollback systemd firewall nat secrets validation modules framework; do

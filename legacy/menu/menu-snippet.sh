@@ -248,7 +248,7 @@ snell_psk_get() {
 
 print_snell_line() {
   local psk="$1"
-  echo "HexTunnel = snell, ${DOMAIN}, ${SNELL_PORT}, psk=${psk}, version=4, tfo=true"
+  echo "Nexora Tunnel = snell, ${DOMAIN}, ${SNELL_PORT}, psk=${psk}, version=4, tfo=true"
 }
 
 show_snell() {

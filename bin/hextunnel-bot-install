@@ -11,7 +11,7 @@ Uso:
   hextunnel-bot-install --verify-only
 
 Este entrypoint valida una key de un solo uso generada por TeleBotGen y,
-después de activarla, abre el instalador modular de Hex Tunnel.
+después de activarla, abre el instalador modular de Nexora Tunnel.
 EOF
 }
 
@@ -20,7 +20,7 @@ EOF
   exit 1
 }
 [[ -r "$ROOT/lib/license-compat.sh" && -r "$ROOT/install.sh" ]] || {
-  echo 'ERROR: el paquete de Hex Tunnel está incompleto.' >&2
+  echo 'ERROR: el paquete de Nexora Tunnel está incompleto.' >&2
   exit 1
 }
 

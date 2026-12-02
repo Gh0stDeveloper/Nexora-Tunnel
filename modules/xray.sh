@@ -112,7 +112,7 @@ backend reject-grpc
 EOF
   install_systemd_unit hextunnel-haproxy.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel internal Xray gRPC router
+Description=Nexora Tunnel internal Xray gRPC router
 After=network-online.target
 Wants=network-online.target
 
@@ -202,7 +202,7 @@ install -m 600 "$work/flags.tsv" "$flags"
 EOF
   install_systemd_unit hextunnel-xray-limit.service 644 <<'EOF'
 [Unit]
-Description=Detect Hex Tunnel Xray accounts over their session limit
+Description=Detect Nexora Tunnel Xray accounts over their session limit
 After=xray.service
 
 [Service]
@@ -217,7 +217,7 @@ ReadOnlyPaths=/etc/hextunnel/xray-limits.tsv /var/log/xray/access.log
 EOF
   install_systemd_unit hextunnel-xray-limit.timer 644 <<'EOF'
 [Unit]
-Description=Run Hex Tunnel Xray over-limit detector
+Description=Run Nexora Tunnel Xray over-limit detector
 
 [Timer]
 OnBootSec=1min
@@ -302,7 +302,7 @@ xray_install() {
   xray_install_grpc_router
   install_systemd_unit xray.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel Xray Core
+Description=Nexora Tunnel Xray Core
 After=network-online.target hextunnel-haproxy.service
 Wants=network-online.target hextunnel-haproxy.service
 

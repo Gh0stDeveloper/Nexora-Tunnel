@@ -108,7 +108,7 @@ EOF
 hysteria_install_nat() {
   install_systemd_unit hextunnel-hysteria-nat.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel Hysteria v1 UDP range NAT
+Description=Nexora Tunnel Hysteria v1 UDP range NAT
 After=network-online.target
 Wants=network-online.target
 Before=hextunnel-hysteria.service hysteria2.service
@@ -181,7 +181,7 @@ EOF
   hysteria_install_nat
   install_systemd_unit hextunnel-hysteria.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel Hysteria v1 via Sing-box
+Description=Nexora Tunnel Hysteria v1 via Sing-box
 After=network-online.target hextunnel-hysteria-nat.service
 Wants=network-online.target hextunnel-hysteria-nat.service
 

@@ -174,7 +174,7 @@ mkdir -p "$WORK/etc/xray" "$WORK/etc/hextunnel" "$WORK/run/lock" \
 export PATH="$WORK/bin:$PATH"
 export HEXTUNNEL_BACKUP_DIR="$WORK/backups"
 export LOG_FILE="$WORK/install.log"
-CYAN=""; RED=""; GREEN=""; YELLOW=""; NC=""; BOLD=""
+CYAN=""; RED=""; GREEN=""; YELLOW=""; BLUE=""; NC=""; BOLD=""
 DOMAIN="example.test"; INSECURE_PARAM=""
 PASSWORD=""; OBFS=""; KEY=""; MYID=""; HYST2_INITIAL_TOKEN=""
 _default_password=""; _default_obfs=""
@@ -378,13 +378,13 @@ check "fuente fija LOG_FILE en modo 0600" grep -Fq 'chmod 600 "$LOG_FILE"' "$INS
 cat > "$WORK/pty-match.sh" <<EOF
 #!/usr/bin/env bash
 source "$WORK/lib.sh"
-RED=""; GREEN=""; YELLOW=""; NC=""
+RED=""; GREEN=""; YELLOW=""; BLUE=""; NC=""
 confirm_secret "Secreto123" "la contraseña"
 EOF
 cat > "$WORK/pty-mismatch.sh" <<EOF
 #!/usr/bin/env bash
 source "$WORK/lib.sh"
-RED=""; GREEN=""; YELLOW=""; NC=""
+RED=""; GREEN=""; YELLOW=""; BLUE=""; NC=""
 confirm_secret "Secreto123" "la contraseña"
 EOF
 chmod +x "$WORK/pty-match.sh" "$WORK/pty-mismatch.sh"

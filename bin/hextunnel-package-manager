@@ -8,7 +8,7 @@ pm_error() {
 }
 
 [[ "${EUID:-$(id -u)}" -eq 0 ]] \
-  || pm_error "El gestor de paquetes de Hex Tunnel requiere root."
+  || pm_error "El gestor de paquetes de Nexora Tunnel requiere root."
 
 ROOT="${HEXTUNNEL_PACKAGE_ROOT:-${HEXTUNNEL_INSTALL_DIR:-/opt/hextunnel}}"
 [[ -f "$ROOT/lib/common.sh" ]] \

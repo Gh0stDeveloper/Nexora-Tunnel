@@ -115,7 +115,7 @@ slipstream_install() {
   if [[ ! -s /etc/slipstream/cert.pem || ! -s /etc/slipstream/key.pem ]]; then
     run_cmd openssl req -x509 -nodes -newkey rsa:3072 -days 825 \
       -keyout /etc/slipstream/key.pem -out /etc/slipstream/cert.pem \
-      -subj "/CN=$common_name/O=HexTunnel"
+      -subj "/CN=$common_name/O=Nexora Tunnel"
   fi
   if [[ "${HEXTUNNEL_DRY_RUN:-0}" != 1 ]] && ! slipstream_reset_seed_valid; then
     backup_path /etc/slipstream/reset-seed
@@ -148,7 +148,7 @@ EOF
 
   install_systemd_unit slipstream.service 644 <<EOF
 [Unit]
-Description=Hex Tunnel SlipStream DNS tunnel
+Description=Nexora Tunnel SlipStream DNS tunnel
 After=network-online.target danted.service
 Wants=network-online.target danted.service
 

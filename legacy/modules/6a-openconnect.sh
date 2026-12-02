@@ -39,7 +39,7 @@ chmod 644 /etc/ocserv/server.crt
 # SIN VERIFICAR EN CAJA REAL: que ocserv 1.x de Ubuntu 26.04 acepte
 # esta combinación exacta de directivas y arranque con ella.
 cat > /etc/ocserv/ocserv.conf <<EOF
-# OpenConnect (ocserv) — Hex Tunnel
+# OpenConnect (ocserv) — Nexora Tunnel
 auth = "plain[passwd=/etc/ocserv/ocpasswd]"
 tcp-port = $OCSERV_PORT
 listen-host = 0.0.0.0

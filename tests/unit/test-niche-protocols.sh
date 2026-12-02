@@ -151,12 +151,12 @@ fi
 for fn in show_mtproto regenerate_mtproto rebuild_naiveproxy_caddyfile add_naiveproxy del_naiveproxy extend_naiveproxy list_naiveproxy show_naiveproxy show_snell regenerate_snell print_brook_link add_brook del_brook extend_brook list_brook show_brook regenerate_brook niche_menu; do
   if grep -Fq "$fn() {" "$MENU"; then ok "menú define $fn"; else fail "menú define $fn"; fi
 done
-if [[ $(grep -cF '[${YELLOW}17${NC}] Protocolos Nicho' "$MENU") == 1 ]]; then ok "menú principal: etiqueta [17] Protocolos Nicho una vez"; else fail "menú principal: etiqueta [17] Protocolos Nicho una vez"; fi
+if [[ $(grep -cF '[${BLUE}17${NC}] Protocolos Nicho' "$MENU") == 1 ]]; then ok "menú principal: etiqueta [17] Protocolos Nicho una vez"; else fail "menú principal: etiqueta [17] Protocolos Nicho una vez"; fi
 grep -Fq '17) niche_menu ;;' "$MENU" && ok "menú principal: brazo 17) niche_menu" || fail "menú principal: brazo 17) niche_menu"
 grep -Fq '"MTProto:" "8444/TCP"' "$MENU" && grep -Fq '"Snell:" "8446/TCP"' "$MENU" && grep -Fq '"Brook:" "9999/TCP"' "$MENU" && ok "draw_header muestra los puertos nicho" || fail "draw_header muestra los puertos nicho"
 grep -Fq 'MTProto: ${_mtproto_state}' "$MENU" && ok "online_users muestra el estado de los servicios nicho" || fail "online_users muestra el estado de los servicios nicho"
 grep -Fq 'mtproto naiveproxy snell-server brook-server' "$MENU" && ok "control de servicios incluye los cuatro servicios nicho" || fail "control de servicios incluye los cuatro servicios nicho"
-grep -Fq '[${YELLOW}09${NC}] Reiniciar Protocolos Nicho' "$MENU" && ok "control de servicios: opción 09 Protocolos Nicho" || fail "control de servicios: opción 09 Protocolos Nicho"
+grep -Fq '[${BLUE}09${NC}] Reiniciar Protocolos Nicho' "$MENU" && ok "control de servicios: opción 09 Protocolos Nicho" || fail "control de servicios: opción 09 Protocolos Nicho"
 grep -Fq '/etc/mtproto' "$MENU" && grep -Fq '/etc/naiveproxy' "$MENU" && grep -Fq '/etc/snell' "$MENU" && grep -Fq '/etc/brook' "$MENU" && ok "remove_script cubre los directorios nicho" || fail "remove_script cubre los directorios nicho"
 
 printf 'niche protocols: %s/%s checks ok\n' "$((CHECKS - FAILURES))" "$CHECKS"

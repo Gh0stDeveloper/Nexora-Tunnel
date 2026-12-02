@@ -116,7 +116,7 @@ doctor() {
   trap "$cleanup_command" EXIT
 
   {
-    echo "Hex Tunnel Doctor"
+    echo "Nexora Tunnel Doctor"
     echo "Versión: $HEXTUNNEL_VERSION"
     echo "Canal: $HEXTUNNEL_RELEASE_CHANNEL"
     echo "Fecha: $(date -Is)"
@@ -200,7 +200,7 @@ case "${1:-help}" in
   version|--version|-V)
     # MEN-L5: version no acepta argumentos.
     (($# <= 1)) || { usage; exit 64; }
-    printf 'Hex Tunnel %s (%s)\n' "$HEXTUNNEL_VERSION" "$HEXTUNNEL_RELEASE_CHANNEL"
+    printf 'Nexora Tunnel %s (%s)\n' "$HEXTUNNEL_VERSION" "$HEXTUNNEL_RELEASE_CHANNEL"
     ;;
   preflight)
     shift

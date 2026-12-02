@@ -45,7 +45,7 @@ ssh_ensure_certificate() {
   backup_paths /etc/xray/xray.crt /etc/xray/xray.key
   local common_name subject
   common_name="$(ssh_certificate_common_name)"
-  subject="/CN=$common_name/O=HexTunnel"
+  subject="/CN=$common_name/O=Nexora Tunnel"
   run_cmd openssl req -x509 -nodes -days 825 -newkey rsa:3072 \
     -keyout /etc/xray/xray.key -out /etc/xray/xray.crt -subj "$subject"
   [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || chmod 600 /etc/xray/xray.key
@@ -95,7 +95,7 @@ done < "$limits"
 EOF
   install_systemd_unit hextunnel-ssh-limit.service 644 <<'EOF'
 [Unit]
-Description=Enforce Hex Tunnel SSH per-user session limits
+Description=Enforce Nexora Tunnel SSH per-user session limits
 After=ssh.service
 
 [Service]
@@ -110,7 +110,7 @@ ReadOnlyPaths=/etc/hextunnel/ssh-limits.tsv
 EOF
   install_systemd_unit hextunnel-ssh-limit.timer 644 <<'EOF'
 [Unit]
-Description=Run Hex Tunnel SSH session limiter
+Description=Run Nexora Tunnel SSH session limiter
 
 [Timer]
 OnBootSec=1min
@@ -147,7 +147,7 @@ EOF
 
 ssh_install_sslh() {
   # Distribution-provided sslh.service files load incompatible defaults across
-  # releases. Hex Tunnel uses one explicit libconfig file and a private unit.
+  # releases. Nexora Tunnel uses one explicit libconfig file and a private unit.
   safe_stop_disable_service sslh
   run_cmd systemctl reset-failed sslh || true
   ensure_dir 755 /etc/sslh
@@ -183,7 +183,7 @@ EOF
 
   install_systemd_unit hextunnel-sslh.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel SSH/HTTP protocol multiplexer
+Description=Nexora Tunnel SSH/HTTP protocol multiplexer
 After=network-online.target ssh.service
 Wants=network-online.target
 
@@ -231,7 +231,7 @@ ssh_install() {
   local permit_root="prohibit-password"
   [[ "${HEXTUNNEL_ALLOW_ROOT_PASSWORD:-0}" == 1 ]] && permit_root=yes
   write_file /etc/ssh/sshd_config.d/90-hextunnel.conf 600 <<EOF
-# Managed by Hex Tunnel. Local changes belong in another drop-in.
+# Managed by Nexora Tunnel. Local changes belong in another drop-in.
 Port 22
 Port 299
 PermitRootLogin $permit_root
@@ -293,7 +293,7 @@ EOF
 
   install_systemd_unit ws-proxy@.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel TCP upgrade proxy on port %i
+Description=Nexora Tunnel TCP upgrade proxy on port %i
 After=network-online.target ssh.service
 Wants=network-online.target
 

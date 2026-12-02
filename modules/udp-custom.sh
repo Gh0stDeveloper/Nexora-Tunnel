@@ -91,7 +91,7 @@ EOF
   [[ "${HEXTUNNEL_DRY_RUN:-0}" == 1 ]] || chown root:hextunnel-udp /etc/udp-custom/config.json
   install_systemd_unit hextunnel-badvpn.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel BadVPN UDP gateway
+Description=Nexora Tunnel BadVPN UDP gateway
 After=network-online.target
 Wants=network-online.target
 Before=udp-custom.service
@@ -117,7 +117,7 @@ WantedBy=multi-user.target
 EOF
   install_systemd_unit udp-custom.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel UDP Custom Proxy
+Description=Nexora Tunnel UDP Custom Proxy
 After=network-online.target hextunnel-badvpn.service
 Wants=network-online.target hextunnel-badvpn.service
 

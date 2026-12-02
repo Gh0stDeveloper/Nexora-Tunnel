@@ -286,7 +286,7 @@ jobs:
               echo "=== failed units ==="
               systemctl --failed --no-pager
               echo
-              echo "=== enabled Hex Tunnel units ==="
+              echo "=== enabled Nexora Tunnel units ==="
               systemctl list-unit-files --no-pager | grep -E "hextunnel|hysteria|xray|zivpn|slipstream|server-sldns|udp-custom" || true
               echo
               echo "=== listeners ==="

@@ -181,7 +181,7 @@ grep -q '/etc/xray/\|/usr/local/bin/xray' "$FUNCS" && { printf 'quedaron rutas a
 # Entorno falso: dominio, reality.env, registros con una cuenta por proto.
 DOMAIN="ghostservers.example"
 INSECURE_PARAM=""
-RED='' GREEN='' YELLOW='' NC='' CYAN='' BOLD=''
+RED='' GREEN='' YELLOW='' BLUE='' NC='' CYAN='' BOLD=''
 export DOMAIN INSECURE_PARAM
 XRAY_REALITY_ENV="$TMPDIR_TEST/xray/reality.env"
 XRAY_REALITY_PORT="8443"

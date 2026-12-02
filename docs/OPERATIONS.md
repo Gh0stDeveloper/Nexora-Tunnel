@@ -1,4 +1,4 @@
-# Operación de Hex Tunnel
+# Operación de Nexora Tunnel
 
 Este documento cubre únicamente el instalador, los módulos VPN, el menú y las herramientas locales. El bot, la API de licencias y el servidor privado se integrarán en una fase posterior.
 

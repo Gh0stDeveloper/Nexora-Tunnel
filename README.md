@@ -1,8 +1,8 @@
-# Hex Tunnel
+# Nexora Tunnel
 
 ### Modular tunnel-management tooling for Linux VPS
 
-Hex Tunnel is a Bash-based platform for deploying, operating and updating a set of supported tunnel services on dedicated Linux servers.
+Nexora Tunnel is a Bash-based platform for deploying, operating and updating a set of supported tunnel services on dedicated Linux servers.
 
 ## Overview
 
@@ -33,4 +33,4 @@ Review the repository's installer and configuration requirements before using a 
 
 ---
 
-**Hex Tunnel — modular operation and maintenance of supported tunnel services.**
+**Nexora Tunnel — modular operation and maintenance of supported tunnel services.**

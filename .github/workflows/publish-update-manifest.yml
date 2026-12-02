@@ -204,7 +204,7 @@ jobs:
             release_flags=(--latest)
           fi
           gh release create "$RELEASE_TAG" \
-            --title "Hex Tunnel $RELEASE_TAG" \
+            --title "Nexora Tunnel $RELEASE_TAG" \
             --notes "Manifiesto firmado de actualización incluido (manifest.json + manifest.json.sig). Actualizar con: sudo hextunnel-upgrade" \
             "${release_flags[@]}" \
             "dist/hextunnel-$version.tar.gz" \

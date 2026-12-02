@@ -271,7 +271,7 @@ backup_restore() {
   lock_file="$HEXTUNNEL_OPERATION_LOCK_FILE"
   install -d -m 755 "$(dirname "$lock_file")"
   exec 9>>"$lock_file"
-  flock -n 9 || die "Otra operación de Hex Tunnel está en curso."
+  flock -n 9 || die "Otra operación de Nexora Tunnel está en curso."
   printf 'pid=%s\noperation=restore\nstarted_at=%s\n' "$$" "$(date -Is)" > "$lock_file"
   chmod 600 "$lock_file"
 

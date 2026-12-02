@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright (c) 2026 Hex Applications.
-# Bootstrap sin licencia y gestor transaccional de Hex Tunnel (rama instalacion-sin-licencia).
+# Bootstrap sin licencia y gestor transaccional de Nexora Tunnel (rama instalacion-sin-licencia).
 set -Eeuo pipefail
 
 bootstrap_error() {
@@ -9,7 +9,7 @@ bootstrap_error() {
 }
 
 bootstrap_require_root() {
-  [[ "${EUID:-$(id -u)}" -eq 0 ]] || bootstrap_error "Hex Tunnel debe ejecutarse como root."
+  [[ "${EUID:-$(id -u)}" -eq 0 ]] || bootstrap_error "Nexora Tunnel debe ejecutarse como root."
 }
 
 bootstrap_install_dependencies() {
@@ -32,7 +32,7 @@ bootstrap_install_without_license() {
   bootstrap_require_root
   bootstrap_install_dependencies
 
-  printf 'Hex Tunnel — instalación sin licencia (rama %s).\n' "$branch"
+  printf 'Nexora Tunnel — instalación sin licencia (rama %s).\n' "$branch"
   printf 'Resolviendo el commit de la rama...\n'
 
   sha="$(curl -fsSL --retry 2 --connect-timeout 8 --max-time 20 \

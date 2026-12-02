@@ -408,12 +408,12 @@ jq -n \
     components: {
       installer: {
         version: $version,
-        changelog: ("Hex Tunnel " + $version),
+        changelog: ("Nexora Tunnel " + $version),
         artifacts: { all: { url: $installer_url, sha256: $installer_sha } }
       },
       framework: {
         version: $version,
-        changelog: ("Hex Tunnel " + $version),
+        changelog: ("Nexora Tunnel " + $version),
         artifacts: { all: { url: $framework_url, sha256: $framework_sha } }
       },
       xray: {
@@ -478,7 +478,7 @@ jq -n \
       },
       menu: {
         version: $version,
-        changelog: ("Menú Hex Tunnel " + $version)
+        changelog: ("Menú Nexora Tunnel " + $version)
       },
       "legacy-runtime": {
         version: $legacy_runtime_sha,

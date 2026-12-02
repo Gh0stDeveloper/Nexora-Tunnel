@@ -10,7 +10,7 @@ done
 unset _hextunnel_arg
 
 if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
-  echo "ERROR: Hex Tunnel debe ejecutarse como root." >&2
+  echo "ERROR: Nexora Tunnel debe ejecutarse como root." >&2
   exit 1
 fi
 if [[ ! -r /etc/os-release ]]; then

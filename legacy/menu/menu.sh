@@ -15,11 +15,8 @@ fi
 
 # Modern Color Palette
 RED='\033[1;31m'
-GREEN='\033[1;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[1;34m'
-CYAN='\033[1;36m'
-MAGENTA='\033[1;35m'
 WHITE='\033[1;37m'
 NC='\033[0m' # No Color
 BOLD='\033[1m'
@@ -505,14 +502,14 @@ server_status() {
   for s in ssh stunnel4 squid nginx server-sldns hysteria-server hysteria2-server tuic-server ws-proxy@10080 xray slipstream danted dnsdist; do
     systemctl is-active --quiet "$s" 2>/dev/null && ok=$((ok+1))
   done
-  [ "$ok" -ge 4 ] && echo -e "${GREEN}EN LÍNEA${NC}" || echo -e "${RED}PROBLEMAS DETECTADOS${NC}"
+  [ "$ok" -ge 4 ] && echo -e "${BLUE}EN LÍNEA${NC}" || echo -e "${RED}PROBLEMAS DETECTADOS${NC}"
 }
 pause_return() { echo; read -rp "Presiona ENTER para volver... " _; }
 
 # --- ZIVPN MANAGEMENT FUNCTIONS ---
 add_zivpn() {
   local new_pass days exp_date _ztmp _snap _limit
-  echo -e "\n${YELLOW}AGREGAR USUARIO ZIVPN${NC}"
+  echo -e "\n${BLUE}AGREGAR USUARIO ZIVPN${NC}"
   read -rp " Ingresa Contraseña: " new_pass
   if [[ -z "$new_pass" ]]; then echo -e "${RED}Error: La contraseña no puede estar vacía.${NC}"; pause_return; return; fi
   if (( ${#new_pass} < 4 || ${#new_pass} > 64 )); then echo -e "${RED}Error: La contraseña debe tener entre 4 y 64 caracteres.${NC}"; pause_return; return; fi
@@ -536,7 +533,7 @@ add_zivpn() {
     if atomic_append_db "$ZIVPN_USER_DB" "$new_pass $new_pass $exp_date"; then
       zivpn_limit_set "$new_pass" "$_limit"
       systemctl restart zivpn.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar zivpn; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
-      echo -e "\n${GREEN}✔ Usuario ZiVPN agregado. Expira: $exp_date${NC}"
+      echo -e "\n${BLUE}✔ Usuario ZiVPN agregado. Expira: $exp_date${NC}"
     else
       cp -p "$ZIVPN_CONFIG.backup" "$ZIVPN_CONFIG" 2>/dev/null || true
       echo -e "${RED}Error: no se pudo actualizar la base de usuarios de ZiVPN; se restauró la configuración anterior.${NC}"
@@ -566,7 +563,7 @@ del_zivpn() {
     if atomic_remove_db_line "$ZIVPN_USER_DB" "$del_id"; then
       zivpn_limit_del "$del_pass"
       systemctl restart zivpn.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar zivpn; el usuario quedó eliminado de la configuración pero el servicio no lo ha aplicado.${NC}"
-      echo -e "${GREEN}✔ Usuario ZiVPN eliminado.${NC}"
+      echo -e "${BLUE}✔ Usuario ZiVPN eliminado.${NC}"
     else
       cp -p "$ZIVPN_CONFIG.backup" "$ZIVPN_CONFIG" 2>/dev/null || true
       echo -e "${RED}Error: no se pudo actualizar la base de usuarios de ZiVPN; se restauró la configuración anterior.${NC}"
@@ -598,7 +595,7 @@ extend_zivpn() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$ZIVPN_USER_DB" "$ext_id" "$new_exp"; then
-    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+    echo -e "${BLUE}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
   else
     echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
   fi
@@ -608,7 +605,7 @@ extend_zivpn() {
 list_zivpn() {
   local today total_active total
   today="$(date +%Y-%m-%d)"
-  echo -e "\n${YELLOW}USUARIOS ZIVPN${NC}"
+  echo -e "\n${BLUE}USUARIOS ZIVPN${NC}"
   if [[ ! -s "$ZIVPN_USER_DB" ]]; then echo "  (sin usuarios)"; pause_return; return; fi
   awk '{print " [" NR "] Contraseña: " $2 " | Exp: " $3}' "$ZIVPN_USER_DB"
   total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$ZIVPN_USER_DB" 2>/dev/null || echo 0)
@@ -619,7 +616,7 @@ list_zivpn() {
 
 add_wireguard() {
   local new_user days exp_date _limit _snap _ip _last _priv _pub _psk _srv_pub
-  echo -e "\n${YELLOW}AGREGAR PEER WIREGUARD${NC}"
+  echo -e "\n${BLUE}AGREGAR PEER WIREGUARD${NC}"
   read -rp " Nombre de usuario: " new_user
   if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
   if awk -v u="$new_user" '$1 == u {found=1} END {exit !found}' "$WG_USER_DB" 2>/dev/null; then
@@ -662,8 +659,8 @@ EOF_WG_CLIENT
     chmod 600 "$WG_CLIENTS_DIR/$new_user.conf"
     wireguard_limit_set "$new_user" "$_limit"
     if /usr/local/bin/wg-rebuild 2>/dev/null; then
-      echo -e "\n${GREEN}✔ Peer WireGuard agregado. Expira: $exp_date${NC}"
-      echo -e "${YELLOW}--- Configuración del cliente (copiar tal cual) ---${NC}"
+      echo -e "\n${BLUE}✔ Peer WireGuard agregado. Expira: $exp_date${NC}"
+      echo -e "${BLUE}--- Configuración del cliente (copiar tal cual) ---${NC}"
       cat "$WG_CLIENTS_DIR/$new_user.conf"
     else
       echo -e "${YELLOW}Advertencia: no se pudo aplicar wg-rebuild; el peer quedó guardado pero WireGuard no lo ha cargado.${NC}"
@@ -690,7 +687,7 @@ del_wireguard() {
     rm -f "$WG_KEYS_DIR/$del_user.keys" "$WG_CLIENTS_DIR/$del_user.conf" 2>/dev/null || true
     wireguard_limit_del "$del_user"
     /usr/local/bin/wg-rebuild 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar wg-rebuild; el peer quedó eliminado pero WireGuard no lo ha aplicado.${NC}"
-    echo -e "${GREEN}✔ Peer WireGuard eliminado.${NC}"
+    echo -e "${BLUE}✔ Peer WireGuard eliminado.${NC}"
   else
     echo -e "${RED}Error: no se pudo eliminar el peer de WireGuard.${NC}"
   fi
@@ -715,7 +712,7 @@ extend_wireguard() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$WG_USER_DB" "$ext_id" "$new_exp"; then
-    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+    echo -e "${BLUE}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
   else
     echo -e "${RED}Error: no se pudo extender el peer.${NC}"
   fi
@@ -724,7 +721,7 @@ extend_wireguard() {
 list_wireguard() {
   local today total_active total
   today="$(date +%Y-%m-%d)"
-  echo -e "\n${YELLOW}PEERS WIREGUARD${NC}"
+  echo -e "\n${BLUE}PEERS WIREGUARD${NC}"
   if [[ ! -s "$WG_USER_DB" ]]; then echo "  (sin peers)"; pause_return; return; fi
   awk '{print " [" NR "] Usuario: " $1 " | IP: " $2 " | Exp: " $3}' "$WG_USER_DB"
   total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$WG_USER_DB" 2>/dev/null || echo 0)
@@ -742,7 +739,7 @@ show_wireguard() {
   (( show_id >= 1 && show_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   show_user=$(awk -v id="$show_id" 'NR==id{print $1}' "$WG_USER_DB")
   if [[ -s "$WG_CLIENTS_DIR/$show_user.conf" ]]; then
-    echo -e "${YELLOW}--- Configuración WireGuard de $show_user (copiar tal cual, sin QR) ---${NC}"
+    echo -e "${BLUE}--- Configuración WireGuard de $show_user (copiar tal cual, sin QR) ---${NC}"
     cat "$WG_CLIENTS_DIR/$show_user.conf"
   else
     echo -e "${RED}Error: no se encontró la configuración guardada de $show_user.${NC}"
@@ -751,7 +748,7 @@ show_wireguard() {
 }
 add_openvpn() {
   local new_user days exp_date _limit _snap
-  echo -e "\n${YELLOW}AGREGAR CUENTA OPENVPN${NC}"
+  echo -e "\n${BLUE}AGREGAR CUENTA OPENVPN${NC}"
   read -rp " Nombre de usuario: " new_user
   if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
   if awk -v u="$new_user" '$1 == u {found=1} END {exit !found}' "$OVPN_USER_DB" 2>/dev/null; then
@@ -771,7 +768,7 @@ add_openvpn() {
   if /usr/local/bin/ovpn-make-client "$new_user" 2>/dev/null; then
     if atomic_append_db "$OVPN_USER_DB" "$new_user $new_user $exp_date"; then
       openvpn_limit_set "$new_user" "$_limit"
-      echo -e "\n${GREEN}✔ Cuenta OpenVPN agregada. Expira: $exp_date${NC}"
+      echo -e "\n${BLUE}✔ Cuenta OpenVPN agregada. Expira: $exp_date${NC}"
       echo -e "${YELLOW}Archivos del cliente: $OVPN_CLIENTS_DIR/$new_user-tcp.ovpn y $new_user-udp.ovpn${NC}"
       echo -e "Ver el contenido con: Mostrar archivo .ovpn"
     else
@@ -799,7 +796,7 @@ del_openvpn() {
   if atomic_remove_db_line "$OVPN_USER_DB" "$del_id"; then
     openvpn_limit_del "$del_user"
     /usr/local/bin/ovpn-revoke-client "$del_user" 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo revocar el certificado de $del_user; el usuario quedó eliminado de la base.${NC}"
-    echo -e "${GREEN}✔ Cuenta OpenVPN eliminada (certificado revocado).${NC}"
+    echo -e "${BLUE}✔ Cuenta OpenVPN eliminada (certificado revocado).${NC}"
   else
     echo -e "${RED}Error: no se pudo eliminar la cuenta OpenVPN.${NC}"
   fi
@@ -824,7 +821,7 @@ extend_openvpn() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$OVPN_USER_DB" "$ext_id" "$new_exp"; then
-    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+    echo -e "${BLUE}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
   else
     echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
   fi
@@ -833,7 +830,7 @@ extend_openvpn() {
 list_openvpn() {
   local today total_active total
   today="$(date +%Y-%m-%d)"
-  echo -e "\n${YELLOW}CUENTAS OPENVPN${NC}"
+  echo -e "\n${BLUE}CUENTAS OPENVPN${NC}"
   if [[ ! -s "$OVPN_USER_DB" ]]; then echo "  (sin cuentas)"; pause_return; return; fi
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OVPN_USER_DB"
   total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$OVPN_USER_DB" 2>/dev/null || echo 0)
@@ -851,20 +848,20 @@ show_openvpn() {
   (( show_id >= 1 && show_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   show_user=$(awk -v id="$show_id" 'NR==id{print $1}' "$OVPN_USER_DB")
   if [[ -s "$OVPN_CLIENTS_DIR/$show_user-tcp.ovpn" ]]; then
-    echo -e "${YELLOW}--- Archivo .ovpn TCP de $show_user (copiar tal cual) ---${NC}"
+    echo -e "${BLUE}--- Archivo .ovpn TCP de $show_user (copiar tal cual) ---${NC}"
     cat "$OVPN_CLIENTS_DIR/$show_user-tcp.ovpn"
   else
     echo -e "${RED}Error: no se encontró el .ovpn TCP de $show_user.${NC}"
   fi
   if [[ -s "$OVPN_CLIENTS_DIR/$show_user-udp.ovpn" ]]; then
-    echo -e "${YELLOW}--- Archivo .ovpn UDP de $show_user (copiar tal cual) ---${NC}"
+    echo -e "${BLUE}--- Archivo .ovpn UDP de $show_user (copiar tal cual) ---${NC}"
     cat "$OVPN_CLIENTS_DIR/$show_user-udp.ovpn"
   fi
   pause_return
 }
 add_ikev2() {
   local new_user new_pass days exp_date _limit _snap
-  echo -e "\n${YELLOW}AGREGAR CUENTA IKEv2${NC}"
+  echo -e "\n${BLUE}AGREGAR CUENTA IKEv2${NC}"
   read -rp " Nombre de usuario: " new_user
   if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
   if awk -v u="$new_user" '$1 == u {found=1} END {exit !found}' "$IKEV2_USER_DB" 2>/dev/null; then
@@ -888,8 +885,8 @@ add_ikev2() {
   if atomic_append_db "$IKEV2_USER_DB" "$new_user $new_pass $exp_date"; then
     ikev2_limit_set "$new_user" "$_limit"
     /usr/local/bin/ikev2-sync 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar ikev2-sync; la cuenta quedó guardada pero strongSwan no la ha cargado.${NC}"
-    echo -e "\n${GREEN}✔ Cuenta IKEv2 agregada. Expira: $exp_date${NC}"
-    echo -e "${YELLOW}--- Configuración en el teléfono (VPN nativa, sin app) ---${NC}"
+    echo -e "\n${BLUE}✔ Cuenta IKEv2 agregada. Expira: $exp_date${NC}"
+    echo -e "${BLUE}--- Configuración en el teléfono (VPN nativa, sin app) ---${NC}"
     echo -e " Tipo: IKEv2\n Servidor: $DOMAIN\n Usuario: $new_user\n Contraseña: $new_pass"
   else
     echo -e "${RED}Error: no se pudo actualizar la base de usuarios de IKEv2.${NC}"
@@ -912,7 +909,7 @@ del_ikev2() {
   if atomic_remove_db_line "$IKEV2_USER_DB" "$del_id"; then
     ikev2_limit_del "$del_user"
     /usr/local/bin/ikev2-sync 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar ikev2-sync; el usuario quedó eliminado pero strongSwan no lo ha aplicado.${NC}"
-    echo -e "${GREEN}✔ Cuenta IKEv2 eliminada.${NC}"
+    echo -e "${BLUE}✔ Cuenta IKEv2 eliminada.${NC}"
   else
     echo -e "${RED}Error: no se pudo eliminar la cuenta IKEv2.${NC}"
   fi
@@ -937,7 +934,7 @@ extend_ikev2() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$IKEV2_USER_DB" "$ext_id" "$new_exp"; then
-    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+    echo -e "${BLUE}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
   else
     echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
   fi
@@ -946,7 +943,7 @@ extend_ikev2() {
 list_ikev2() {
   local today total_active total
   today="$(date +%Y-%m-%d)"
-  echo -e "\n${YELLOW}CUENTAS IKEv2${NC}"
+  echo -e "\n${BLUE}CUENTAS IKEv2${NC}"
   if [[ ! -s "$IKEV2_USER_DB" ]]; then echo "  (sin cuentas)"; pause_return; return; fi
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$IKEV2_USER_DB"
   total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$IKEV2_USER_DB" 2>/dev/null || echo 0)
@@ -964,7 +961,7 @@ show_ikev2() {
   (( show_id >= 1 && show_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   show_user=$(awk -v id="$show_id" 'NR==id{print $1}' "$IKEV2_USER_DB")
   show_pass=$(awk -v id="$show_id" 'NR==id{print $2}' "$IKEV2_USER_DB")
-  echo -e "${YELLOW}--- Configuración IKEv2 de $show_user (VPN nativa del teléfono) ---${NC}"
+  echo -e "${BLUE}--- Configuración IKEv2 de $show_user (VPN nativa del teléfono) ---${NC}"
   echo -e " Tipo: IKEv2\n Servidor: $DOMAIN\n Usuario: $show_user\n Contraseña: $show_pass"
   echo -e " Android: Ajustes → Red e Internet → VPN → + → IKEv2/IPSec MSCHAPv2"
   echo -e " iPhone: Ajustes → General → VPN → Añadir configuración → IKEv2"
@@ -972,7 +969,7 @@ show_ikev2() {
 }
 add_openconnect() {
   local new_user new_pass days exp_date _limit _snap
-  echo -e "\n${YELLOW}AGREGAR CUENTA OPENCONNECT${NC}"
+  echo -e "\n${BLUE}AGREGAR CUENTA OPENCONNECT${NC}"
   read -rp " Nombre de usuario: " new_user
   if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
   if awk -v u="$new_user" '$1 == u {found=1} END {exit !found}' "$OCSERV_USER_DB" 2>/dev/null; then
@@ -996,8 +993,8 @@ add_openconnect() {
   if atomic_append_db "$OCSERV_USER_DB" "$new_user $new_pass $exp_date"; then
     openconnect_limit_set "$new_user" "$_limit"
     /usr/local/bin/ocserv-sync 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar ocserv-sync; la cuenta quedó guardada pero ocserv no la ha cargado.${NC}"
-    echo -e "\n${GREEN}✔ Cuenta OpenConnect agregada. Expira: $exp_date${NC}"
-    echo -e "${YELLOW}--- Configuración del cliente (OpenConnect / AnyConnect) ---${NC}"
+    echo -e "\n${BLUE}✔ Cuenta OpenConnect agregada. Expira: $exp_date${NC}"
+    echo -e "${BLUE}--- Configuración del cliente (OpenConnect / AnyConnect) ---${NC}"
     echo -e " Servidor: $DOMAIN:8447\n Usuario: $new_user\n Contraseña: $new_pass"
   else
     echo -e "${RED}Error: no se pudo actualizar la base de usuarios de OpenConnect.${NC}"
@@ -1020,7 +1017,7 @@ del_openconnect() {
   if atomic_remove_db_line "$OCSERV_USER_DB" "$del_id"; then
     openconnect_limit_del "$del_user"
     /usr/local/bin/ocserv-sync 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar ocserv-sync; el usuario quedó eliminado pero ocserv no lo ha aplicado.${NC}"
-    echo -e "${GREEN}✔ Cuenta OpenConnect eliminada.${NC}"
+    echo -e "${BLUE}✔ Cuenta OpenConnect eliminada.${NC}"
   else
     echo -e "${RED}Error: no se pudo eliminar la cuenta OpenConnect.${NC}"
   fi
@@ -1045,7 +1042,7 @@ extend_openconnect() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$OCSERV_USER_DB" "$ext_id" "$new_exp"; then
-    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+    echo -e "${BLUE}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
   else
     echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
   fi
@@ -1054,7 +1051,7 @@ extend_openconnect() {
 list_openconnect() {
   local today total_active total
   today="$(date +%Y-%m-%d)"
-  echo -e "\n${YELLOW}CUENTAS OPENCONNECT${NC}"
+  echo -e "\n${BLUE}CUENTAS OPENCONNECT${NC}"
   if [[ ! -s "$OCSERV_USER_DB" ]]; then echo "  (sin cuentas)"; pause_return; return; fi
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OCSERV_USER_DB"
   total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$OCSERV_USER_DB" 2>/dev/null || echo 0)
@@ -1072,7 +1069,7 @@ show_openconnect() {
   (( show_id >= 1 && show_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
   show_user=$(awk -v id="$show_id" 'NR==id{print $1}' "$OCSERV_USER_DB")
   show_pass=$(awk -v id="$show_id" 'NR==id{print $2}' "$OCSERV_USER_DB")
-  echo -e "${YELLOW}--- Configuración OpenConnect de $show_user (cliente OpenConnect / AnyConnect) ---${NC}"
+  echo -e "${BLUE}--- Configuración OpenConnect de $show_user (cliente OpenConnect / AnyConnect) ---${NC}"
   echo -e " Servidor: $DOMAIN:8447\n Usuario: $show_user\n Contraseña: $show_pass"
   pause_return
 }
@@ -1080,7 +1077,7 @@ show_openconnect() {
 # --- HYSTERIA MANAGEMENT FUNCTIONS ---
 add_hysteria() {
   local new_pass days exp_date _ztmp _snap _limit
-  echo -e "\n${YELLOW}AGREGAR USUARIO HYSTERIA${NC}"
+  echo -e "\n${BLUE}AGREGAR USUARIO HYSTERIA${NC}"
   read -rp " Ingresa Contraseña/Cadena de Auth: " new_pass
   if [[ -z "$new_pass" ]]; then echo -e "${RED}Error: La contraseña no puede estar vacía.${NC}"; pause_return; return; fi
   if (( ${#new_pass} < 4 || ${#new_pass} > 64 )); then echo -e "${RED}Error: La contraseña debe tener entre 4 y 64 caracteres.${NC}"; pause_return; return; fi
@@ -1104,7 +1101,7 @@ add_hysteria() {
     if atomic_append_db "$HYST_USER_DB" "$new_pass $new_pass $exp_date"; then
       hysteria_limit_set "$new_pass" "$_limit"
       systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
-      echo -e "\n${GREEN}✔ Usuario Hysteria agregado. Expira: $exp_date${NC}"
+      echo -e "\n${BLUE}✔ Usuario Hysteria agregado. Expira: $exp_date${NC}"
     else
       cp -p "$HYST_CONFIG.backup" "$HYST_CONFIG" 2>/dev/null || true
       echo -e "${RED}Error: no se pudo actualizar la base de usuarios de Hysteria; se restauró la configuración anterior.${NC}"
@@ -1134,7 +1131,7 @@ del_hysteria() {
     if atomic_remove_db_line "$HYST_USER_DB" "$del_id"; then
       hysteria_limit_del "$del_pass"
       systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria; el usuario quedó eliminado de la configuración pero el servicio no lo ha aplicado.${NC}"
-      echo -e "${GREEN}✔ Usuario Hysteria eliminado.${NC}"
+      echo -e "${BLUE}✔ Usuario Hysteria eliminado.${NC}"
     else
       cp -p "$HYST_CONFIG.backup" "$HYST_CONFIG" 2>/dev/null || true
       echo -e "${RED}Error: no se pudo actualizar la base de usuarios de Hysteria; se restauró la configuración anterior.${NC}"
@@ -1166,7 +1163,7 @@ extend_hysteria() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$HYST_USER_DB" "$ext_id" "$new_exp"; then
-    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+    echo -e "${BLUE}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
   else
     echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
   fi
@@ -1176,7 +1173,7 @@ extend_hysteria() {
 list_hysteria() {
   local today total_active total
   today="$(date +%Y-%m-%d)"
-  echo -e "\n${YELLOW}USUARIOS HYSTERIA${NC}"
+  echo -e "\n${BLUE}USUARIOS HYSTERIA${NC}"
   if [[ ! -s "$HYST_USER_DB" ]]; then echo "  (sin usuarios)"; pause_return; return; fi
   awk '{print " [" NR "] Contraseña: " $2 " | Exp: " $3}' "$HYST_USER_DB"
   total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$HYST_USER_DB" 2>/dev/null || echo 0)
@@ -1187,9 +1184,9 @@ list_hysteria() {
 
 speed_hysteria() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}EDITAR VELOCIDADES SUBIDA/BAJADA${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     current_up=$(jq -r '.inbounds[0].up_mbps' "$HYST_CONFIG" 2>/dev/null || echo "100")
     current_down=$(jq -r '.inbounds[0].down_mbps' "$HYST_CONFIG" 2>/dev/null || echo "100")
     echo -e " Subida Actual:    ${YELLOW}${current_up} Mbps${NC}"
@@ -1205,7 +1202,7 @@ speed_hysteria() {
             _htmp=$(mktemp "${HYST_CONFIG}.XXXXXX.json") || { echo -e "\n${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
             if jq ".inbounds[0].up_mbps = $new_up | .inbounds[0].down_mbps = $new_down" "$HYST_CONFIG" > "$_htmp" 2>/dev/null && atomic_install_json "$_htmp" "$HYST_CONFIG"; then
                 systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria.${NC}"
-                echo -e "\n${GREEN}✔ ¡Velocidades actualizadas exitosamente!${NC}"
+                echo -e "\n${BLUE}✔ ¡Velocidades actualizadas exitosamente!${NC}"
             else
                 rm -f "$_htmp"
                 echo -e "\n${RED}Error: no se pudo actualizar la configuración de Hysteria (se conserva la anterior).${NC}"
@@ -1217,9 +1214,9 @@ speed_hysteria() {
 
 change_obfs_hysteria() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}CAMBIAR OBFS DE HYSTERIA${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     current_obfs=$(jq -r '.inbounds[0].obfs' "$HYST_CONFIG" 2>/dev/null || echo "HexTunnel")
     echo -e " Obfs Actual: ${YELLOW}${current_obfs}${NC}\n"
     read -rp " Ingresa Nuevo Obfs: " new_obfs
@@ -1232,7 +1229,7 @@ change_obfs_hysteria() {
             _htmp=$(mktemp "${HYST_CONFIG}.XXXXXX.json") || { echo -e "\n${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
             if jq --arg o "$new_obfs" '.inbounds[0].obfs = $o' "$HYST_CONFIG" > "$_htmp" 2>/dev/null && atomic_install_json "$_htmp" "$HYST_CONFIG"; then
                 systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria.${NC}"
-                echo -e "\n${GREEN}✔ ¡Obfs actualizado exitosamente a: $new_obfs!${NC}"
+                echo -e "\n${BLUE}✔ ¡Obfs actualizado exitosamente a: $new_obfs!${NC}"
             else
                 rm -f "$_htmp"
                 echo -e "\n${RED}Error: no se pudo actualizar la configuración de Hysteria (se conserva la anterior).${NC}"
@@ -1253,9 +1250,9 @@ print_hysteria2_link() {
 
 add_hysteria2() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}CREAR CUENTA HYSTERIA 2${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     read -rp " Usuario: " user
     [[ "$user" =~ ^[A-Za-z0-9._-]+$ ]] || { echo -e "\n${RED}Usuario inválido.${NC}"; pause_return; return; }
     if awk -v u="$user" '$1 == u {found=1} END {exit !found}' "$HYST2_USER_DB" 2>/dev/null; then
@@ -1289,16 +1286,16 @@ add_hysteria2() {
         echo -e "\n${RED}Error: no se pudo guardar la cuenta Hysteria 2.${NC}"; pause_return; return
     fi
     hysteria2_limit_set "$user" "$_h2_limit"
-    echo -e "\n${GREEN}✔ Cuenta Hysteria 2 creada.${NC}\nUsuario: $user\nToken: $token\nExpira: $exp\n"
+    echo -e "\n${BLUE}✔ Cuenta Hysteria 2 creada.${NC}\nUsuario: $user\nToken: $token\nExpira: $exp\n"
     print_hysteria2_link "$user" "$token"
     pause_return
 }
 
 del_hysteria2() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}ELIMINAR USUARIO HYSTERIA 2${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     [ -s "$HYST2_USER_DB" ] || { echo "No se encontraron usuarios Hysteria 2."; pause_return; return; }
     nl -w2 -s'. ' "$HYST2_USER_DB"
     read -rp " ID de usuario a eliminar: " id
@@ -1313,15 +1310,15 @@ del_hysteria2() {
         echo -e "\n${RED}Error: no se pudo eliminar el usuario Hysteria 2.${NC}"; pause_return; return
     fi
     hysteria2_limit_del "$user"
-    echo -e "\n${GREEN}✔ Usuario Hysteria 2 '$user' eliminado.${NC}"
+    echo -e "\n${BLUE}✔ Usuario Hysteria 2 '$user' eliminado.${NC}"
     pause_return
 }
 
 extend_hysteria2() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}EXTENDER USUARIO HYSTERIA 2${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     [ -s "$HYST2_USER_DB" ] || { echo "No se encontraron usuarios Hysteria 2."; pause_return; return; }
     nl -w2 -s'. ' "$HYST2_USER_DB"
     read -rp " ID de usuario a renovar: " id
@@ -1340,24 +1337,24 @@ extend_hysteria2() {
     if ! atomic_update_db_line_expiry "$HYST2_USER_DB" "$id" "$new_exp"; then
         echo -e "\n${RED}Error: no se pudo renovar el usuario Hysteria 2.${NC}"; pause_return; return
     fi
-    echo -e "\n${GREEN}✔ Usuario Hysteria 2 renovado hasta $new_exp.${NC}"
+    echo -e "\n${BLUE}✔ Usuario Hysteria 2 renovado hasta $new_exp.${NC}"
     pause_return
 }
 
 list_hysteria2() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}LISTA DE USUARIOS HYSTERIA 2${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     if [ -s "$HYST2_USER_DB" ]; then nl -w2 -s'. ' "$HYST2_USER_DB"; else echo "No se encontraron usuarios."; fi
     pause_return
 }
 
 show_hysteria2() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}ENLACE HYSTERIA 2${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     [ -s "$HYST2_USER_DB" ] || { echo "No se encontraron usuarios Hysteria 2."; pause_return; return; }
     nl -w2 -s'. ' "$HYST2_USER_DB"
     read -rp " ID de usuario: " id
@@ -1384,9 +1381,9 @@ tuic_sync_or_rollback() {
 }
 add_tuic() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}CREAR CUENTA TUIC${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     read -rp " Usuario: " user
     [[ "$user" =~ ^[A-Za-z0-9._-]+$ ]] || { echo -e "\n${RED}Usuario inválido.${NC}"; pause_return; return; }
     if awk -v u="$user" '$1 == u {found=1} END {exit !found}' "$TUIC_USER_DB" 2>/dev/null; then
@@ -1434,15 +1431,15 @@ add_tuic() {
         echo -e "\n${RED}Error: no se pudo actualizar la configuración de TUIC; la cuenta no se guardó.${NC}"; pause_return; return
     fi
     systemctl restart tuic-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar tuic-server; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
-    echo -e "\n${GREEN}✔ Cuenta TUIC creada.${NC}\nUsuario: $user\nUUID: $uuid\nContraseña: $password\nExpira: $exp\n"
+    echo -e "\n${BLUE}✔ Cuenta TUIC creada.${NC}\nUsuario: $user\nUUID: $uuid\nContraseña: $password\nExpira: $exp\n"
     print_tuic_link "$user" "$uuid" "$password"
     pause_return
 }
 del_tuic() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}ELIMINAR USUARIO TUIC${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     [ -s "$TUIC_USER_DB" ] || { echo "No se encontraron usuarios TUIC."; pause_return; return; }
     nl -w2 -s'. ' "$TUIC_USER_DB"
     read -rp " ID de usuario a eliminar: " id
@@ -1463,14 +1460,14 @@ del_tuic() {
         echo -e "\n${RED}Error: no se pudo actualizar la configuración de TUIC; el usuario quedó restaurado en la base.${NC}"; pause_return; return
     fi
     systemctl restart tuic-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar tuic-server; el usuario quedó eliminado de la configuración pero el servicio no lo ha aplicado.${NC}"
-    echo -e "\n${GREEN}✔ Usuario TUIC '$user' eliminado.${NC}"
+    echo -e "\n${BLUE}✔ Usuario TUIC '$user' eliminado.${NC}"
     pause_return
 }
 extend_tuic() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}EXTENDER USUARIO TUIC${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     [ -s "$TUIC_USER_DB" ] || { echo "No se encontraron usuarios TUIC."; pause_return; return; }
     nl -w2 -s'. ' "$TUIC_USER_DB"
     read -rp " ID de usuario a renovar: " id
@@ -1489,22 +1486,22 @@ extend_tuic() {
     if ! tuic_atomic_update_db_line_expiry "$TUIC_USER_DB" "$id" "$new_exp"; then
         echo -e "\n${RED}Error: no se pudo renovar el usuario TUIC.${NC}"; pause_return; return
     fi
-    echo -e "\n${GREEN}✔ Usuario TUIC renovado hasta $new_exp.${NC}"
+    echo -e "\n${BLUE}✔ Usuario TUIC renovado hasta $new_exp.${NC}"
     pause_return
 }
 list_tuic() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}LISTA DE USUARIOS TUIC${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     if [ -s "$TUIC_USER_DB" ]; then nl -w2 -s'. ' "$TUIC_USER_DB"; else echo "No se encontraron usuarios."; fi
     pause_return
 }
 show_tuic() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}ENLACE TUIC${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     [ -s "$TUIC_USER_DB" ] || { echo "No se encontraron usuarios TUIC."; pause_return; return; }
     nl -w2 -s'. ' "$TUIC_USER_DB"
     read -rp " ID de usuario: " id
@@ -1527,9 +1524,9 @@ print_mtproto_link() {
 show_mtproto() {
   local secret=""
   clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                 ${BOLD}ENLACE Y SECRETO MTPROTO${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   [[ -s "$MTPROTO_SECRET_FILE" ]] || { echo -e "${RED}MTProto no está instalado o no tiene secreto.${NC}"; pause_return; return; }
   secret="$(cat "$MTPROTO_SECRET_FILE")"
   echo -e " Servidor: ${YELLOW}${DOMAIN}:${MTPROTO_PORT}${NC}"
@@ -1543,9 +1540,9 @@ show_mtproto() {
 regenerate_mtproto() {
   local new_secret=""
   clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                 ${BOLD}REGENERAR SECRETO MTPROTO${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "${YELLOW}El secreto anterior dejará de funcionar de inmediato.${NC}"
   read -rp "¿Regenerar el secreto MTProto? [y/N]: " _ans
   [[ "$_ans" =~ ^[Yy]$ ]] || { echo "Acción cancelada."; pause_return; return; }
@@ -1559,7 +1556,7 @@ regenerate_mtproto() {
   printf '%s\n' "$new_secret" > "$MTPROTO_SECRET_FILE" || { echo -e "${RED}Error: no se pudo guardar el secreto.${NC}"; pause_return; return; }
   chmod 600 "$MTPROTO_SECRET_FILE" 2>/dev/null || true
   systemctl restart mtproto.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar mtproto; el secreto quedó guardado pero el servicio no lo ha cargado.${NC}"
-  echo -e "\n${GREEN}✔ Secreto MTProto regenerado.${NC}"
+  echo -e "\n${BLUE}✔ Secreto MTProto regenerado.${NC}"
   echo -e " Secreto nuevo (visible): ${YELLOW}${new_secret}${NC}"
   echo
   print_mtproto_link "$new_secret"
@@ -1613,7 +1610,7 @@ rebuild_naiveproxy_caddyfile() {
 
 add_naiveproxy() {
   local new_user new_pass days exp_date _snap
-  echo -e "\n${YELLOW}AGREGAR CUENTA NAÏVEPROXY${NC}"
+  echo -e "\n${BLUE}AGREGAR CUENTA NAÏVEPROXY${NC}"
   read -rp " Usuario: " new_user
   if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (3-32 caracteres, letra inicial, letras/números/_/./-).${NC}"; pause_return; return; fi
   if awk -v u="$new_user" '$1 == u {found=1} END {exit !found}' "$NAIVE_USER_DB" 2>/dev/null; then
@@ -1634,7 +1631,7 @@ add_naiveproxy() {
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$NAIVE_USER_DB" "$new_user $new_pass $exp_date" && rebuild_naiveproxy_caddyfile; then
     systemctl restart naiveproxy.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar naiveproxy; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
-    echo -e "\n${GREEN}✔ Cuenta NaïveProxy agregada. Expira: $exp_date${NC}"
+    echo -e "\n${BLUE}✔ Cuenta NaïveProxy agregada. Expira: $exp_date${NC}"
     echo -e " Usuario: ${YELLOW}${new_user}${NC}\n Contraseña (visible): ${YELLOW}${new_pass}${NC}"
     echo " URL de proxy: https://${new_user}:${new_pass}@${DOMAIN}:${NAIVE_PORT}"
   else
@@ -1663,7 +1660,7 @@ del_naiveproxy() {
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_remove_db_line "$NAIVE_USER_DB" "$del_id" && rebuild_naiveproxy_caddyfile; then
     systemctl restart naiveproxy.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar naiveproxy; el usuario quedó eliminado pero el servicio no lo ha aplicado.${NC}"
-    echo -e "${GREEN}✔ Cuenta NaïveProxy '$del_user' eliminada.${NC}"
+    echo -e "${BLUE}✔ Cuenta NaïveProxy '$del_user' eliminada.${NC}"
   else
     echo -e "${RED}Error: no se pudo actualizar NaïveProxy (se conserva la configuración anterior).${NC}"
   fi
@@ -1689,7 +1686,7 @@ extend_naiveproxy() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$NAIVE_USER_DB" "$ext_id" "$new_exp"; then
-    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+    echo -e "${BLUE}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
   else
     echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
   fi
@@ -1699,7 +1696,7 @@ extend_naiveproxy() {
 list_naiveproxy() {
   local today total_active total
   today="$(date +%Y-%m-%d)"
-  echo -e "\n${YELLOW}CUENTAS NAÏVEPROXY${NC}"
+  echo -e "\n${BLUE}CUENTAS NAÏVEPROXY${NC}"
   if [[ ! -s "$NAIVE_USER_DB" ]]; then echo "  (sin cuentas)"; pause_return; return; fi
   awk '{print " [" NR "] Usuario: " $1 " | Contraseña: " $2 " | Exp: " $3}' "$NAIVE_USER_DB"
   total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$NAIVE_USER_DB" 2>/dev/null || echo 0)
@@ -1734,15 +1731,15 @@ snell_psk_get() {
 
 print_snell_line() {
   local psk="$1"
-  echo "HexTunnel = snell, ${DOMAIN}, ${SNELL_PORT}, psk=${psk}, version=4, tfo=true"
+  echo "Nexora Tunnel = snell, ${DOMAIN}, ${SNELL_PORT}, psk=${psk}, version=4, tfo=true"
 }
 
 show_snell() {
   local psk="" ver=""
   clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                 ${BOLD}PSK Y LÍNEA SNELL${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   [[ -s "$SNELL_CONFIG" ]] || { echo -e "${RED}Snell no está instalado.${NC}"; pause_return; return; }
   psk="$(snell_psk_get)"
   [[ -n "$psk" ]] || { echo -e "${RED}No se pudo leer la PSK de Snell.${NC}"; pause_return; return; }
@@ -1759,9 +1756,9 @@ show_snell() {
 regenerate_snell() {
   local new_psk=""
   clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                 ${BOLD}REGENERAR PSK DE SNELL${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "${YELLOW}La PSK anterior dejará de funcionar de inmediato.${NC}"
   read -rp "¿Regenerar la PSK de Snell? [y/N]: " _ans
   [[ "$_ans" =~ ^[Yy]$ ]] || { echo "Acción cancelada."; pause_return; return; }
@@ -1783,7 +1780,7 @@ regenerate_snell() {
   } > "$_stmp"
   if atomic_replace_file "$_stmp" "$SNELL_CONFIG"; then
     systemctl restart snell-server.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar snell-server; la PSK quedó guardada pero el servicio no la ha cargado.${NC}"
-    echo -e "\n${GREEN}✔ PSK de Snell regenerada.${NC}"
+    echo -e "\n${BLUE}✔ PSK de Snell regenerada.${NC}"
     echo -e " PSK nueva (visible): ${YELLOW}${new_psk}${NC}"
     echo
     print_snell_line "$new_psk"
@@ -1809,7 +1806,7 @@ print_brook_link() {
 
 add_brook() {
   local new_user new_pass days exp_date _snap
-  echo -e "\n${YELLOW}AGREGAR CUENTA BROOK${NC}"
+  echo -e "\n${BLUE}AGREGAR CUENTA BROOK${NC}"
   if [[ -s "$BROOK_USER_DB" ]]; then
     echo -e "${RED}Brook ya tiene una cuenta: el servidor usa una sola contraseña compartida.${NC}"
     echo -e "Usa Regenerar contraseña para cambiarla, o Eliminar cuenta para quitarla."
@@ -1831,7 +1828,7 @@ add_brook() {
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$BROOK_USER_DB" "$new_user $new_pass $exp_date"; then
     systemctl restart brook-server.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar brook-server; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
-    echo -e "\n${GREEN}✔ Cuenta Brook agregada. Expira: $exp_date${NC}"
+    echo -e "\n${BLUE}✔ Cuenta Brook agregada. Expira: $exp_date${NC}"
     echo -e " Usuario: ${YELLOW}${new_user}${NC}\n Contraseña (visible): ${YELLOW}${new_pass}${NC}"
     echo
     print_brook_link "$new_user" "$new_pass"
@@ -1860,7 +1857,7 @@ del_brook() {
       systemctl stop brook-server.service 2>/dev/null || true
       echo -e "${YELLOW}Sin cuentas Brook: el servicio brook-server quedó detenido.${NC}"
     fi
-    echo -e "${GREEN}✔ Cuenta Brook '$del_user' eliminada.${NC}"
+    echo -e "${BLUE}✔ Cuenta Brook '$del_user' eliminada.${NC}"
   else
     echo -e "${RED}Error: no se pudo eliminar la cuenta Brook.${NC}"
   fi
@@ -1886,7 +1883,7 @@ extend_brook() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_update_db_line_expiry "$BROOK_USER_DB" "$ext_id" "$new_exp"; then
-    echo -e "${GREEN}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
+    echo -e "${BLUE}✔ Extendido Exitosamente.${NC}\nNueva Expiración: $new_exp"
   else
     echo -e "${RED}Error: no se pudo extender la cuenta.${NC}"
   fi
@@ -1896,7 +1893,7 @@ extend_brook() {
 list_brook() {
   local today total_active total
   today="$(date +%Y-%m-%d)"
-  echo -e "\n${YELLOW}CUENTAS BROOK${NC}"
+  echo -e "\n${BLUE}CUENTAS BROOK${NC}"
   if [[ ! -s "$BROOK_USER_DB" ]]; then echo "  (sin cuentas)"; pause_return; return; fi
   awk '{print " [" NR "] Usuario: " $1 " | Contraseña: " $2 " | Exp: " $3}' "$BROOK_USER_DB"
   total_active=$(awk -v d="$today" '$3 >= d {c++} END {print c+0}' "$BROOK_USER_DB" 2>/dev/null || echo 0)
@@ -1943,7 +1940,7 @@ regenerate_brook() {
   printf '%s %s %s\n' "$user" "$new_pass" "$exp_date" > "$_btmp"
   if atomic_replace_file "$_btmp" "$BROOK_USER_DB"; then
     systemctl restart brook-server.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar brook-server; la contraseña quedó guardada pero el servicio no la ha cargado.${NC}"
-    echo -e "\n${GREEN}✔ Contraseña Brook regenerada.${NC}"
+    echo -e "\n${BLUE}✔ Contraseña Brook regenerada.${NC}"
     echo -e " Contraseña nueva (visible): ${YELLOW}${new_pass}${NC}"
     echo
     print_brook_link "$user" "$new_pass"
@@ -1958,29 +1955,29 @@ regenerate_brook() {
 niche_menu() {
   while true; do
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                   ${BOLD}PROTOCOLOS NICHO${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "  MTProto (Telegram, secreto único, TCP 8444):"
-    echo -e "  [${YELLOW}1${NC}] Mostrar enlace y secreto MTProto"
-    echo -e "  [${YELLOW}2${NC}] Regenerar secreto MTProto"
+    echo -e "  [${BLUE}1${NC}] Mostrar enlace y secreto MTProto"
+    echo -e "  [${BLUE}2${NC}] Regenerar secreto MTProto"
     echo -e "  NaïveProxy (usuario/contraseña, TCP 8445):"
-    echo -e "  [${YELLOW}3${NC}] Agregar cuenta NaïveProxy"
-    echo -e "  [${YELLOW}4${NC}] Eliminar cuenta NaïveProxy"
-    echo -e "  [${YELLOW}5${NC}] Renovar cuenta NaïveProxy"
-    echo -e "  [${YELLOW}6${NC}] Listar cuentas NaïveProxy"
-    echo -e "  [${YELLOW}7${NC}] Mostrar datos de cuenta NaïveProxy"
+    echo -e "  [${BLUE}3${NC}] Agregar cuenta NaïveProxy"
+    echo -e "  [${BLUE}4${NC}] Eliminar cuenta NaïveProxy"
+    echo -e "  [${BLUE}5${NC}] Renovar cuenta NaïveProxy"
+    echo -e "  [${BLUE}6${NC}] Listar cuentas NaïveProxy"
+    echo -e "  [${BLUE}7${NC}] Mostrar datos de cuenta NaïveProxy"
     echo -e "  Snell v4 (PSK única, TCP 8446):"
-    echo -e "  [${YELLOW}8${NC}] Mostrar PSK y línea Snell"
-    echo -e "  [${YELLOW}9${NC}] Regenerar PSK de Snell"
+    echo -e "  [${BLUE}8${NC}] Mostrar PSK y línea Snell"
+    echo -e "  [${BLUE}9${NC}] Regenerar PSK de Snell"
     echo -e "  Brook (una contraseña compartida, TCP 9999):"
-    echo -e "  [${YELLOW}10${NC}] Agregar cuenta Brook"
-    echo -e "  [${YELLOW}11${NC}] Eliminar cuenta Brook"
-    echo -e "  [${YELLOW}12${NC}] Renovar cuenta Brook"
-    echo -e "  [${YELLOW}13${NC}] Listar cuentas Brook"
-    echo -e "  [${YELLOW}14${NC}] Mostrar enlace Brook"
-    echo -e "  [${YELLOW}15${NC}] Regenerar contraseña Brook"
-    echo -e "  [${YELLOW}0${NC}] Atrás\n"
+    echo -e "  [${BLUE}10${NC}] Agregar cuenta Brook"
+    echo -e "  [${BLUE}11${NC}] Eliminar cuenta Brook"
+    echo -e "  [${BLUE}12${NC}] Renovar cuenta Brook"
+    echo -e "  [${BLUE}13${NC}] Listar cuentas Brook"
+    echo -e "  [${BLUE}14${NC}] Mostrar enlace Brook"
+    echo -e "  [${BLUE}15${NC}] Regenerar contraseña Brook"
+    echo -e "  [${BLUE}0${NC}] Atrás\n"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) show_mtproto ;;
@@ -2007,9 +2004,9 @@ niche_menu() {
 # --- XRAY MANAGEMENT FUNCTIONS ---
 add_xray() {
   clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}CREAR CUENTA XRAY${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e " [1] VLESS (TCP, WS, XHTTP, HTTPUpgrade Y gRPC)"
   echo -e " [2] VMESS (TCP, WS, XHTTP, HTTPUpgrade Y gRPC)"
   echo -e " [3] TROJAN (TLS)"
@@ -2075,22 +2072,22 @@ add_xray() {
     fi
     
     clear
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                   ${BOLD}CUENTA VLESS CREADA${NC}"
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "Usuario  : $user\nExpira   : $exp"
-  echo -e "\n${YELLOW}[ VLESS TLS / SHARED PORT 443 ]${NC}\n"
+  echo -e "\n${BLUE}[ VLESS TLS / SHARED PORT 443 ]${NC}\n"
   echo -e "TCP HTTP:  vless://${uuid}@${DOMAIN}:443?type=tcp&headerType=http&security=tls&encryption=none&host=${DOMAIN}&path=%2Fvless-tcp&sni=${DOMAIN}${INSECURE_PARAM}#${user}-VLESS-TCP\n"
   echo -e "WS:        vless://${uuid}@${DOMAIN}:443?type=ws&security=tls&encryption=none&path=%2Fvless&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}-VLESS-WS\n"
   echo -e "XHTTP:     vless://${uuid}@${DOMAIN}:443?type=xhttp&security=tls&encryption=none&path=%2Fxhttp&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}&mode=auto&alpn=h2%2Chttp%2F1.1#${user}-VLESS-XHTTP\n"
   echo -e "HTTPUp:    vless://${uuid}@${DOMAIN}:443?type=httpupgrade&security=tls&encryption=none&path=%2Fhttpupgrade&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}-VLESS-HTTPUp\n"
   echo -e "gRPC:      vless://${uuid}@${DOMAIN}:443?type=grpc&security=tls&encryption=none&serviceName=grpc-svc&sni=${DOMAIN}${INSECURE_PARAM}&alpn=h2#${user}-VLESS-gRPC\n"
 
-  echo -e "${YELLOW}[ VLESS NTLS (80/8080/8880) ]${NC}\n"
+  echo -e "${BLUE}[ VLESS NTLS (80/8080/8880) ]${NC}\n"
   echo -e "TCP: vless://${uuid}@${DOMAIN}:80?type=tcp&headerType=http&security=none&encryption=none&path=%2Fvless-tcp&host=${DOMAIN}#${user}-VLESS-NTLS-TCP\n"
   echo -e "WS:  vless://${uuid}@${DOMAIN}:80?type=ws&security=none&encryption=none&path=%2Fvless&host=${DOMAIN}#${user}-VLESS-NTLS-WS\n"
   echo -e "HUP: vless://${uuid}@${DOMAIN}:80?type=httpupgrade&security=none&encryption=none&path=%2Fhttpupgrade&host=${DOMAIN}#${user}-VLESS-NTLS-HTTPUp\n"
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   
   elif [ "$prot" == "2" ]; then
     if jq --arg uuid "$uuid" --arg user "$user" --argjson tags "$VMESS_TAGS" \
@@ -2109,11 +2106,11 @@ add_xray() {
     fi
     
     clear
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                   ${BOLD}CUENTA VMESS CREADA${NC}"
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "Usuario: $user\nExpira: $exp"
-      echo -e "\n${YELLOW}[ VMESS TLS / PORT 443 ]${NC}"
+      echo -e "\n${BLUE}[ VMESS TLS / PORT 443 ]${NC}"
 VMESS_TCP_JSON="{\"v\":\"2\",\"ps\":\"${user}-TLS-TCP\",\"add\":\"${DOMAIN}\",\"port\":\"443\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"tcp\",\"type\":\"http\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess-tcp\",\"tls\":\"tls\",\"sni\":\"${DOMAIN}\"}"
 echo -e "TCP:        vmess://$(echo -n "$VMESS_TCP_JSON" | base64 -w 0)"
 VMESS_WS_JSON="{\"v\":\"2\",\"ps\":\"${user}-TLS-WS\",\"add\":\"${DOMAIN}\",\"port\":\"443\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess\",\"tls\":\"tls\",\"sni\":\"${DOMAIN}\"}"
@@ -2124,14 +2121,14 @@ VMESS_HUP_JSON="{\"v\":\"2\",\"ps\":\"${user}-TLS-HUP\",\"add\":\"${DOMAIN}\",\"
 echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_HUP_JSON" | base64 -w 0)"
 VMESS_GRPC_JSON="{\"v\":\"2\",\"ps\":\"${user}-TLS-gRPC\",\"add\":\"${DOMAIN}\",\"port\":\"443\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"grpc\",\"type\":\"none\",\"host\":\"\",\"path\":\"\",\"serviceName\":\"vmess-grpc-svc\",\"tls\":\"tls\",\"sni\":\"${DOMAIN}\"}"
 echo -e "gRPC:       vmess://$(echo -n "$VMESS_GRPC_JSON" | base64 -w 0)"
-echo -e "\n${YELLOW}[ VMESS NTLS / PORT 80 ]${NC}"
+echo -e "\n${BLUE}[ VMESS NTLS / PORT 80 ]${NC}"
 VMESS_NTCP_JSON="{\"v\":\"2\",\"ps\":\"${user}-NTLS-TCP\",\"add\":\"${DOMAIN}\",\"port\":\"80\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"tcp\",\"type\":\"http\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess-tcp\",\"tls\":\"\"}"
 echo -e "TCP:        vmess://$(echo -n "$VMESS_NTCP_JSON" | base64 -w 0)"
 VMESS_NWS_JSON="{\"v\":\"2\",\"ps\":\"${user}-NTLS-WS\",\"add\":\"${DOMAIN}\",\"port\":\"80\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess\",\"tls\":\"\"}"
 echo -e "WS:         vmess://$(echo -n "$VMESS_NWS_JSON" | base64 -w 0)"
 VMESS_NHUP_JSON="{\"v\":\"2\",\"ps\":\"${user}-NTLS-HUP\",\"add\":\"${DOMAIN}\",\"port\":\"80\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"httpupgrade\",\"type\":\"none\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess-hup\",\"tls\":\"\"}"
 echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   
   elif [ "$prot" == "3" ]; then
     if jq --arg pass "$pass" --arg user "$user" --argjson tags "$TROJAN_TAGS" \
@@ -2150,12 +2147,12 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
     fi
     
     clear
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                   ${BOLD}CUENTA TROJAN CREADA${NC}"
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "Usuario: $user\nContraseña: $pass\nExpira: $exp"
-    echo -e "\n${YELLOW}TLS (443):${NC}\ntrojan://${pass}@${DOMAIN}:443?type=ws&security=tls&path=%2Ftrojan&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}"
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "\n${BLUE}TLS (443):${NC}\ntrojan://${pass}@${DOMAIN}:443?type=ws&security=tls&path=%2Ftrojan&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
 
   elif [ "$prot" == "4" ]; then
     if jq --arg uuid "$uuid" --arg pass "$pass" --arg user "$user" \
@@ -2180,25 +2177,25 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
     fi
 
     clear
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "               ${BOLD}CUENTA TODO-EN-UNO CREADA${NC}"
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "Usuario: $user\nExpira:   $exp"
-    echo -e "${CYAN}--------------------------------------------------------------${NC}"
+    echo -e "${BLUE}--------------------------------------------------------------${NC}"
     
-      echo -e "\n${YELLOW}[ VLESS TLS / SHARED PORT 443 ]${NC}\n"
+      echo -e "\n${BLUE}[ VLESS TLS / SHARED PORT 443 ]${NC}\n"
   echo -e "TCP HTTP:  vless://${uuid}@${DOMAIN}:443?type=tcp&headerType=http&security=tls&encryption=none&host=${DOMAIN}&path=%2Fvless-tcp&sni=${DOMAIN}${INSECURE_PARAM}#${user}-VLESS-TCP\n"
   echo -e "WS:        vless://${uuid}@${DOMAIN}:443?type=ws&security=tls&encryption=none&path=%2Fvless&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}-VLESS-WS\n"
   echo -e "XHTTP:     vless://${uuid}@${DOMAIN}:443?type=xhttp&security=tls&encryption=none&path=%2Fxhttp&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}&mode=auto&alpn=h2%2Chttp%2F1.1#${user}-VLESS-XHTTP\n"
   echo -e "HTTPUp:    vless://${uuid}@${DOMAIN}:443?type=httpupgrade&security=tls&encryption=none&path=%2Fhttpupgrade&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}-VLESS-HTTPUp\n"
   echo -e "gRPC:      vless://${uuid}@${DOMAIN}:443?type=grpc&security=tls&encryption=none&serviceName=grpc-svc&sni=${DOMAIN}${INSECURE_PARAM}&alpn=h2#${user}-VLESS-gRPC\n"
 
-  echo -e "${YELLOW}[ VLESS NTLS (80/8080/8880) ]${NC}\n"
+  echo -e "${BLUE}[ VLESS NTLS (80/8080/8880) ]${NC}\n"
   echo -e "TCP: vless://${uuid}@${DOMAIN}:80?type=tcp&headerType=http&security=none&encryption=none&path=%2Fvless-tcp&host=${DOMAIN}#${user}-VLESS-NTLS-TCP\n"
   echo -e "WS:  vless://${uuid}@${DOMAIN}:80?type=ws&security=none&encryption=none&path=%2Fvless&host=${DOMAIN}#${user}-VLESS-NTLS-WS\n"
   echo -e "HUP: vless://${uuid}@${DOMAIN}:80?type=httpupgrade&security=none&encryption=none&path=%2Fhttpupgrade&host=${DOMAIN}#${user}-VLESS-NTLS-HTTPUp\n"
 
-  echo -e "\n${YELLOW}[ VMESS TLS / PORT 443 ]${NC}"
+  echo -e "\n${BLUE}[ VMESS TLS / PORT 443 ]${NC}"
 VMESS_TCP_JSON="{\"v\":\"2\",\"ps\":\"${user}-TLS-TCP\",\"add\":\"${DOMAIN}\",\"port\":\"443\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"tcp\",\"type\":\"http\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess-tcp\",\"tls\":\"tls\",\"sni\":\"${DOMAIN}\"}"
 echo -e "TCP:        vmess://$(echo -n "$VMESS_TCP_JSON" | base64 -w 0)"
 VMESS_WS_JSON="{\"v\":\"2\",\"ps\":\"${user}-TLS-WS\",\"add\":\"${DOMAIN}\",\"port\":\"443\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess\",\"tls\":\"tls\",\"sni\":\"${DOMAIN}\"}"
@@ -2209,7 +2206,7 @@ VMESS_HUP_JSON="{\"v\":\"2\",\"ps\":\"${user}-TLS-HUP\",\"add\":\"${DOMAIN}\",\"
 echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_HUP_JSON" | base64 -w 0)"
 VMESS_GRPC_JSON="{\"v\":\"2\",\"ps\":\"${user}-TLS-gRPC\",\"add\":\"${DOMAIN}\",\"port\":\"443\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"grpc\",\"type\":\"none\",\"host\":\"\",\"path\":\"\",\"serviceName\":\"vmess-grpc-svc\",\"tls\":\"tls\",\"sni\":\"${DOMAIN}\"}"
 echo -e "gRPC:       vmess://$(echo -n "$VMESS_GRPC_JSON" | base64 -w 0)"
-echo -e "\n${YELLOW}[ VMESS NTLS / PORT 80 ]${NC}"
+echo -e "\n${BLUE}[ VMESS NTLS / PORT 80 ]${NC}"
 VMESS_NTCP_JSON="{\"v\":\"2\",\"ps\":\"${user}-NTLS-TCP\",\"add\":\"${DOMAIN}\",\"port\":\"80\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"tcp\",\"type\":\"http\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess-tcp\",\"tls\":\"\"}"
 echo -e "TCP:        vmess://$(echo -n "$VMESS_NTCP_JSON" | base64 -w 0)"
 VMESS_NWS_JSON="{\"v\":\"2\",\"ps\":\"${user}-NTLS-WS\",\"add\":\"${DOMAIN}\",\"port\":\"80\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess\",\"tls\":\"\"}"
@@ -2217,8 +2214,8 @@ echo -e "WS:         vmess://$(echo -n "$VMESS_NWS_JSON" | base64 -w 0)"
 VMESS_NHUP_JSON="{\"v\":\"2\",\"ps\":\"${user}-NTLS-HUP\",\"add\":\"${DOMAIN}\",\"port\":\"80\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"httpupgrade\",\"type\":\"none\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess-hup\",\"tls\":\"\"}"
 echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
 
-    echo -e "\n${YELLOW}[ TROJAN TLS (443) ]${NC}\ntrojan://${pass}@${DOMAIN}:443?type=ws&security=tls&path=%2Ftrojan&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}"
-    echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "\n${BLUE}[ TROJAN TLS (443) ]${NC}\ntrojan://${pass}@${DOMAIN}:443?type=ws&security=tls&path=%2Ftrojan&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   fi
   if (( _xray_changed == 1 )); then
     xray_service_restart || true
@@ -2228,7 +2225,7 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
 
 list_xray() {
   local f proto user uuid exp state cfg u2
-  echo -e "\n${YELLOW}CUENTAS XRAY${NC}"
+  echo -e "\n${BLUE}CUENTAS XRAY${NC}"
   printf '  %-20s %-8s %-12s %s\n' "USUARIO" "PROTO" "EXPIRA" "ESTADO"
   for f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt; do
     proto=$(basename "$f" .txt)
@@ -2293,7 +2290,7 @@ del_xray() {
   if (( _xchanged == 1 )); then
     xray_service_restart || true
   fi
-  echo -e "${GREEN}✔ Usuario '$user' eliminado de Xray.${NC}"
+  echo -e "${BLUE}✔ Usuario '$user' eliminado de Xray.${NC}"
   pause_return
 }
 
@@ -2320,49 +2317,49 @@ renew_xray() {
     atomic_update_db_user_expiry "$f" "$user" "$new_exp" || { echo -e "${RED}Error: no se pudo renovar en $f.${NC}"; pause_return; return; }
   done
   if (( found == 0 )); then echo -e "${RED}Usuario no encontrado.${NC}"; pause_return; return; fi
-  echo -e "\n${GREEN}✔ Usuario '$user' renovado exitosamente.${NC}\nNueva Expiración: $new_exp"
+  echo -e "\n${BLUE}✔ Usuario '$user' renovado exitosamente.${NC}\nNueva Expiración: $new_exp"
   pause_return
 }
 
 show_xray() {
   clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}MOSTRAR ENLACES DE CONFIG XRAY${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   read -rp " Usuario a ver: " user
   local found=0
   if grep -qw "^$user" /etc/xray/vless.txt; then
     uuid=$(grep -w "^$user" /etc/xray/vless.txt | awk '{print $2}')
-    echo -e "${YELLOW}VLESS TLS (443):${NC}\nvless://${uuid}@${DOMAIN}:443?type=ws&security=tls&encryption=none&path=%2Fvless&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}"
-    echo -e "\n${YELLOW}VLESS NTLS (80):${NC}\nvless://${uuid}@${DOMAIN}:80?type=ws&security=none&encryption=none&path=%2Fvless&host=${DOMAIN}#${user}\n"
+    echo -e "${BLUE}VLESS TLS (443):${NC}\nvless://${uuid}@${DOMAIN}:443?type=ws&security=tls&encryption=none&path=%2Fvless&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}"
+    echo -e "\n${BLUE}VLESS NTLS (80):${NC}\nvless://${uuid}@${DOMAIN}:80?type=ws&security=none&encryption=none&path=%2Fvless&host=${DOMAIN}#${user}\n"
     found=1
   fi
   if grep -qw "^$user" /etc/xray/vmess.txt; then
     uuid=$(grep -w "^$user" /etc/xray/vmess.txt | awk '{print $2}')
     VMESS_TLS_JSON="{\"v\":\"2\",\"ps\":\"${user}-TLS\",\"add\":\"${DOMAIN}\",\"port\":\"443\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess\",\"tls\":\"tls\",\"sni\":\"${DOMAIN}\"}"
-    echo -e "${YELLOW}VMESS TLS (443):${NC}\nvmess://$(echo -n "$VMESS_TLS_JSON" | base64 -w 0)"
+    echo -e "${BLUE}VMESS TLS (443):${NC}\nvmess://$(echo -n "$VMESS_TLS_JSON" | base64 -w 0)"
     VMESS_NTLS_JSON="{\"v\":\"2\",\"ps\":\"${user}-NTLS\",\"add\":\"${DOMAIN}\",\"port\":\"80\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess\",\"tls\":\"\"}"
-    echo -e "\n${YELLOW}VMESS NTLS (80):${NC}\nvmess://$(echo -n "$VMESS_NTLS_JSON" | base64 -w 0)\n"
+    echo -e "\n${BLUE}VMESS NTLS (80):${NC}\nvmess://$(echo -n "$VMESS_NTLS_JSON" | base64 -w 0)\n"
     found=1
   fi
   if grep -qw "^$user" /etc/xray/trojan.txt; then
     pass=$(grep -w "^$user" /etc/xray/trojan.txt | awk '{print $2}')
-    echo -e "${YELLOW}TROJAN TLS (443):${NC}\ntrojan://${pass}@${DOMAIN}:443?type=ws&security=tls&path=%2Ftrojan&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}\n"
+    echo -e "${BLUE}TROJAN TLS (443):${NC}\ntrojan://${pass}@${DOMAIN}:443?type=ws&security=tls&path=%2Ftrojan&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}\n"
     found=1
   fi
     if grep -qw "^$user" /etc/xray/reality.txt; then
     uuid=$(grep -w "^$user" /etc/xray/reality.txt | awk '{print $2}')
-    echo -e "${YELLOW}VLESS + REALITY (8443):${NC}\n$(xray_reality_link "$uuid" "$user")\n"
+    echo -e "${BLUE}VLESS + REALITY (8443):${NC}\n$(xray_reality_link "$uuid" "$user")\n"
     found=1
   fi
   if grep -qw "^$user" /etc/xray/shadowsocks.txt; then
     _ss_key=$(grep -w "^$user" /etc/xray/shadowsocks.txt | awk '{print $2}')
-    echo -e "${YELLOW}SHADOWSOCKS 2022 (8388):${NC}\nClave: ${_ss_key}\n$(xray_ss_link "$XRAY_SS2022_METHOD" "$_ss_key" "$XRAY_SS2022_PORT" "${user}-SS2022")\n"
+    echo -e "${BLUE}SHADOWSOCKS 2022 (8388):${NC}\nClave: ${_ss_key}\n$(xray_ss_link "$XRAY_SS2022_METHOD" "$_ss_key" "$XRAY_SS2022_PORT" "${user}-SS2022")\n"
     found=1
   fi
   if grep -qw "^$user" /etc/xray/shadowsocks-legacy.txt; then
     _ss_key=$(grep -w "^$user" /etc/xray/shadowsocks-legacy.txt | awk '{print $2}')
-    echo -e "${YELLOW}SHADOWSOCKS legacy (8389):${NC}\nClave: ${_ss_key}\n$(xray_ss_link "$XRAY_SSLEGACY_METHOD" "$_ss_key" "$XRAY_SSLEGACY_PORT" "${user}-SS")\n"
+    echo -e "${BLUE}SHADOWSOCKS legacy (8389):${NC}\nClave: ${_ss_key}\n$(xray_ss_link "$XRAY_SSLEGACY_METHOD" "$_ss_key" "$XRAY_SSLEGACY_PORT" "${user}-SS")\n"
     found=1
   fi
 if [ "$found" -eq 0 ]; then echo -e "${RED}Usuario no encontrado en ningún protocolo.${NC}"; fi
@@ -2417,9 +2414,9 @@ xray_ss_link() {
 
 add_xray_reality() {
   clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}CREAR CUENTA VLESS + REALITY${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   read -rp " Nombre de usuario: " user
   _xray_dup=0
   for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt; do
@@ -2469,12 +2466,12 @@ add_xray_reality() {
     echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"; return 1
   fi
   clear
-  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}CUENTA VLESS + REALITY CREADA${NC}"
-  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "Usuario  : $user\nExpira   : $exp\nDestino  : $REALITY_DEST"
-  echo -e "\n${YELLOW}[ VLESS + REALITY (8443) ]${NC}\n$(xray_reality_link "$uuid" "$user")"
-  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "\n${BLUE}[ VLESS + REALITY (8443) ]${NC}\n$(xray_reality_link "$uuid" "$user")"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   if (( _xray_changed == 1 )); then
     xray_service_restart || true
   fi
@@ -2483,9 +2480,9 @@ add_xray_reality() {
 
 add_xray_shadowsocks() {
   clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}CREAR CUENTA SHADOWSOCKS${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e " [1] Shadowsocks 2022 (2022-blake3-aes-256-gcm, puerto 8388)"
   echo -e " [2] Shadowsocks legacy (aes-256-gcm, puerto 8389)"
   read -rp " Selecciona método: " _ss_choice
@@ -2540,12 +2537,12 @@ add_xray_shadowsocks() {
     echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"; return 1
   fi
   clear
-  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}CUENTA SHADOWSOCKS CREADA${NC}"
-  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "Usuario  : $user\nMétodo   : ${_ss_method}\nPuerto   : ${_ss_port}\nClave    : ${_ss_key}\nExpira   : $exp"
-  echo -e "\n${YELLOW}[ SHADOWSOCKS (${_ss_port}) ]${NC}\n$(xray_ss_link "$_ss_method" "$_ss_key" "$_ss_port" "${user}-${_ss_label}")"
-  echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "\n${BLUE}[ SHADOWSOCKS (${_ss_port}) ]${NC}\n$(xray_ss_link "$_ss_method" "$_ss_key" "$_ss_port" "${user}-${_ss_label}")"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   if (( _xray_changed == 1 )); then
     xray_service_restart || true
   fi
@@ -2599,9 +2596,9 @@ xray_link_combo() {
 
 show_xray_combos() {
   clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}ENLACE XRAY POR COMBINACIÓN${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e " [1] VLESS + WS + TLS (443)"
   echo -e " [2] Trojan + WS + TLS (443)"
   echo -e " [3] VLESS + gRPC (443)"
@@ -2618,7 +2615,7 @@ show_xray_combos() {
     *) echo -e "${RED}Error: Combinación inválida.${NC}"; pause_return; return 1 ;;
   esac
   if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return 1; fi
-  echo -e "\n${YELLOW}[ ${user} — ${_combo} ]${NC}"
+  echo -e "\n${BLUE}[ ${user} — ${_combo} ]${NC}"
   xray_link_combo "$user" "$_combo" || { pause_return; return 1; }
   pause_return
 }
@@ -2626,7 +2623,7 @@ show_xray_combos() {
 # --- SSH USER FUNCTIONS ---
 list_ssh_users() {
   local u exp limit online state exp_iso
-  echo -e "\n${YELLOW}CUENTAS SSH DEL PANEL${NC}"
+  echo -e "\n${BLUE}CUENTAS SSH DEL PANEL${NC}"
   printf '  %-20s %-12s %-10s %-9s %s\n' "USUARIO" "EXPIRA" "LÍMITE" "EN LÍNEA" "ESTADO"
   while IFS= read -r u; do
     [[ -z "$u" ]] && continue
@@ -2664,7 +2661,7 @@ select_user() {
     echo -e "${RED}No hay cuentas SSH del panel.${NC}"
     return 1
   fi
-  echo -e "${YELLOW}${title}${NC}"
+  echo -e "${BLUE}${title}${NC}"
   for u in "${USERS[@]}"; do
     echo "  [$i] $u"
     i=$((i+1))
@@ -2735,7 +2732,7 @@ create_user() {
   ssh_limit_set "$user" "$conn_limit"
   IP=$(server_ip 2>/dev/null || true)
   CURRENT_NS=$(grep -m1 -o 'nameserver [0-9.]*' /etc/resolv.conf 2>/dev/null | awk '{print $2}' || true)
-  echo -e "\n${GREEN}✔ Cuenta SSH creada.${NC}"
+  echo -e "\n${BLUE}✔ Cuenta SSH creada.${NC}"
   echo -e "  Usuario: ${YELLOW}$user${NC} | Expira: $exp | Límite: $conn_limit"
   [[ -n "$IP" ]] && echo -e "  Servidor: $IP"
   [[ -n "$CURRENT_NS" ]] && echo -e "  Nameserver: $CURRENT_NS"
@@ -2763,7 +2760,7 @@ delete_user() {
   if userdel -r -f "$SELECTED_USER" 2>/dev/null || userdel -f "$SELECTED_USER" 2>/dev/null; then
     ssh_registry_del "$SELECTED_USER"
     ssh_limit_del "$SELECTED_USER"
-    echo -e "${GREEN}✔ Usuario '$SELECTED_USER' eliminado.${NC}"
+    echo -e "${BLUE}✔ Usuario '$SELECTED_USER' eliminado.${NC}"
   else
     echo -e "${RED}Error: no se pudo eliminar '$SELECTED_USER'.${NC}"
   fi
@@ -2790,7 +2787,7 @@ extend_user() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if chage -E "$new_exp" "$SELECTED_USER" 2>/dev/null; then
-    echo -e "\n${GREEN}✔ ¡Éxito! Cuenta extendida.${NC}\nNueva Expiración: $new_exp"
+    echo -e "\n${BLUE}✔ ¡Éxito! Cuenta extendida.${NC}\nNueva Expiración: $new_exp"
   else
     echo -e "${RED}Error al extender la cuenta.${NC}"
   fi
@@ -2818,9 +2815,9 @@ _proto_monitor_table() {
   fi
   (( ${#_u[@]} == 0 )) && return 0
   if (( ${#_u[@]} == 1 )); then
-    echo -e "    ${YELLOW}${title}${NC} — ${_u[0]}, expira ${_e[0]}, ${_m[0]}"
+    echo -e "    ${BLUE}${title}${NC} — ${_u[0]}, expira ${_e[0]}, ${_m[0]}"
   else
-    echo -e "    ${YELLOW}${title}${NC}"
+    echo -e "    ${BLUE}${title}${NC}"
     for i in "${!_u[@]}"; do
       echo "      ${_u[$i]} — expira ${_e[$i]} — ${_m[$i]}"
     done
@@ -2851,11 +2848,11 @@ online_users() {
     fi
     _ssh_rows+=("$_row")
   done < <(list_real_users)
-  echo -e "  ${YELLOW}MONITOR DE SESIONES ACTIVAS${NC}"
-  echo -e "    ${YELLOW}SSH${NC} — conectados: ${YELLOW}${total_online}${NC} | máximo total: ${YELLOW}${total_max}${NC}"
+  echo -e "  ${BLUE}MONITOR DE SESIONES ACTIVAS${NC}"
+  echo -e "    ${BLUE}SSH${NC} — conectados: ${YELLOW}${total_online}${NC} | máximo total: ${YELLOW}${total_max}${NC}"
   (( ${#_ssh_rows[@]} > 0 )) && printf '%s\n' "${_ssh_rows[@]}"
   if [[ -f /var/log/xray/access.log ]]; then
-    echo -e "  ${YELLOW}XRAY — vistos recientemente (últimos 15 min, solo lectura)${NC}"
+    echo -e "  ${BLUE}XRAY — vistos recientemente (últimos 15 min, solo lectura)${NC}"
     printf '  %-20s %-9s %s\n' "USUARIO" "EN LÍNEA" "MÁXIMO"
     echo "  ------------------------------------------------"
     _xray_total_seen=0; _xray_total_max=0
@@ -2928,19 +2925,19 @@ restart_service() {
 service_control_menu() {
   while true; do
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                   ${BOLD}CONTROL DE SERVICIOS${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "  [${YELLOW}01${NC}] Reiniciar Todos Los Servicios"
-    echo -e "  [${YELLOW}02${NC}] Reiniciar SSH"
-    echo -e "  [${YELLOW}03${NC}] Reiniciar Proxies WebSocket de Node"
-    echo -e "  [${YELLOW}04${NC}] Reiniciar Stunnel y Xray Core"
-    echo -e "  [${YELLOW}05${NC}] Reiniciar Squid Proxy y Nginx"
-    echo -e "  [${YELLOW}06${NC}] Reiniciar Núcleo UDP (SlowDNS / Hysteria / BadVPN)"
-    echo -e "  [${YELLOW}07${NC}] Reiniciar Multiplexor (dnsdist / Slipstream / Dante)"
-  echo -e "  [${YELLOW}08${NC}] Reiniciar VPN Clásicas (WireGuard / OpenVPN / IKEv2 / OpenConnect)"
-    echo -e "  [${YELLOW}09${NC}] Reiniciar Protocolos Nicho (MTProto / NaïveProxy / Snell / Brook)"
-    echo -e "  [${YELLOW}00${NC}] Atrás\n"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "  [${BLUE}01${NC}] Reiniciar Todos Los Servicios"
+    echo -e "  [${BLUE}02${NC}] Reiniciar SSH"
+    echo -e "  [${BLUE}03${NC}] Reiniciar Proxies WebSocket de Node"
+    echo -e "  [${BLUE}04${NC}] Reiniciar Stunnel y Xray Core"
+    echo -e "  [${BLUE}05${NC}] Reiniciar Squid Proxy y Nginx"
+    echo -e "  [${BLUE}06${NC}] Reiniciar Núcleo UDP (SlowDNS / Hysteria / BadVPN)"
+    echo -e "  [${BLUE}07${NC}] Reiniciar Multiplexor (dnsdist / Slipstream / Dante)"
+  echo -e "  [${BLUE}08${NC}] Reiniciar VPN Clásicas (WireGuard / OpenVPN / IKEv2 / OpenConnect)"
+    echo -e "  [${BLUE}09${NC}] Reiniciar Protocolos Nicho (MTProto / NaïveProxy / Snell / Brook)"
+    echo -e "  [${BLUE}00${NC}] Atrás\n"
     read -rp "  Selecciona una opción: " opt
     case "$opt" in
       1|01) restart_service "ssh stunnel4 sslh squid nginx server-sldns hysteria-server hysteria2-server tuic-server badvpn ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086 xray slipstream danted dnsdist wg-quick@wg0 openvpn-server@server-tcp openvpn-server@server-udp strongswan-starter ocserv mtproto naiveproxy snell-server brook-server" "All Services"; pause_return ;;
@@ -2967,24 +2964,24 @@ backup_snapshot() {
     pause_return
     return 1
   }
-  echo -e "\n${GREEN}✔ ¡Respaldo creado exitosamente!${NC}\nUbicación: ${YELLOW}$out${NC}"
+  echo -e "\n${BLUE}✔ ¡Respaldo creado exitosamente!${NC}\nUbicación: ${YELLOW}$out${NC}"
   echo -e "Restaurar con: ${YELLOW}tar -xzf $out -C /${NC} y luego reiniciar los servicios."
   pause_return
 }
 
 restore_snapshot() {
   clear
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}RESTAURAR CONFIGURACIÓN${NC}"
-  echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   _nullglob_was_set=0; shopt -q nullglob && _nullglob_was_set=1
   shopt -s nullglob
   backups=(/root/hextunnel_backup_*.tar.gz)
   (( _nullglob_was_set == 0 )) && shopt -u nullglob
   if [ ${#backups[@]} -eq 0 ]; then echo -e "${RED}  No se encontraron archivos de respaldo en /root/.${NC}"; pause_return; return; fi
   echo -e "  Respaldos Disponibles:\n"
-  for i in "${!backups[@]}"; do printf "  [${YELLOW}%02d${NC}] %s\n" $((i+1)) "$(basename "${backups[$i]}")"; done
-  echo -e "\n  [${YELLOW}00${NC}] Cancelar\n"
+  for i in "${!backups[@]}"; do printf "  [${BLUE}%02d${NC}] %s\n" $((i+1)) "$(basename "${backups[$i]}")"; done
+  echo -e "\n  [${BLUE}00${NC}] Cancelar\n"
   read -rp "  Selecciona respaldo a restaurar: " sel
   if [[ "$sel" == "00" || "$sel" == "0" ]]; then return; fi
   if ! [[ "$sel" =~ ^[0-9]+$ ]] || [ "$sel" -le 0 ] || [ "$sel" -gt "${#backups[@]}" ]; then echo -e "${RED}Selección inválida.${NC}"; pause_return; return; fi
@@ -2998,7 +2995,7 @@ restore_snapshot() {
   [[ "$_confirm" =~ ^[Yy]$ ]] || { echo "Restauración cancelada."; pause_return; return; }
     tar -xzf "${backups[$idx]}" -C /
     systemctl daemon-reload; systemctl restart ssh stunnel4 sslh squid nginx server-sldns hysteria-server hysteria2-server tuic-server badvpn ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086 xray slipstream danted dnsdist wg-quick@wg0 openvpn-server@server-tcp openvpn-server@server-udp strongswan-starter ocserv mtproto naiveproxy snell-server brook-server 2>/dev/null || true
-    echo -e "${GREEN}✔ ¡Restauración completa!${NC}"
+    echo -e "${BLUE}✔ ¡Restauración completa!${NC}"
   else echo -e "${RED}Selección inválida.${NC}"; fi
   pause_return
   (( _nullglob_was_set == 0 )) && shopt -u nullglob 2>/dev/null || true
@@ -3008,12 +3005,12 @@ restore_snapshot() {
 utilities_menu() {
   while true; do
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                   ${BOLD}UTILIDADES DEL SISTEMA${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "  [${YELLOW}1${NC}] Activar BBR Nativo del Kernel (Rápido y Silencioso)"
-    echo -e "  [${YELLOW}2${NC}] Verificar Desbloqueos de Netflix y Streaming (Inglés)"
-    echo -e "  [${YELLOW}0${NC}] Atrás\n"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "  [${BLUE}1${NC}] Activar BBR Nativo del Kernel (Rápido y Silencioso)"
+    echo -e "  [${BLUE}2${NC}] Verificar Desbloqueos de Netflix y Streaming (Inglés)"
+    echo -e "  [${BLUE}0${NC}] Atrás\n"
     read -rp "  Selecciona una opción: " subopt
     case "$subopt" in 
       1) 
@@ -3023,7 +3020,7 @@ utilities_menu() {
          echo "net.core.default_qdisc=fq" >> /etc/sysctl.conf
          echo "net.ipv4.tcp_congestion_control=bbr" >> /etc/sysctl.conf
          sysctl -p >/dev/null 2>&1
-         if [[ "$(sysctl net.ipv4.tcp_congestion_control 2>/dev/null)" == *"bbr"* ]]; then echo -e "${GREEN}✔ ¡BBR Activado Exitosamente!${NC}"
+         if [[ "$(sysctl net.ipv4.tcp_congestion_control 2>/dev/null)" == *"bbr"* ]]; then echo -e "${BLUE}✔ ¡BBR Activado Exitosamente!${NC}"
          else echo -e "${RED}✖ Fallo al activar BBR (puede que el kernel no lo soporte).${NC}"; fi
          pause_return
          ;; 
@@ -3043,9 +3040,9 @@ utilities_menu() {
 # --- Domain & DNS Management ---
 change_domain() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}CAMBIAR DOMINIO DEL SERVIDOR${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     current_dom=$(cat /etc/deekayvpn/domain.txt 2>/dev/null || echo "No configurado")
     current_cert=$(cat /etc/xray/cert_type 2>/dev/null || echo "desconocido")
     echo -e " Dominio/IP Actual: ${YELLOW}$current_dom${NC}  (certificado: ${YELLOW}$current_cert${NC})\n"
@@ -3063,7 +3060,7 @@ change_domain() {
         openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
           -keyout /etc/xray/xray.key \
           -out /etc/xray/xray.crt \
-          -subj "/CN=${new_dom}/O=HexTunnel/C=US"
+          -subj "/CN=${new_dom}/O=Nexora Tunnel/C=US"
         echo "selfsigned" > /etc/xray/cert_type
         rm -f /etc/cron.d/certbot-renew
         NEW_CERT_TYPE="selfsigned"
@@ -3086,12 +3083,12 @@ change_domain() {
             openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
               -keyout /etc/xray/xray.key \
               -out /etc/xray/xray.crt \
-              -subj "/CN=${new_dom}/O=HexTunnel/C=US"
+              -subj "/CN=${new_dom}/O=Nexora Tunnel/C=US"
             echo "selfsigned" > /etc/xray/cert_type
             rm -f /etc/cron.d/certbot-renew
             NEW_CERT_TYPE="selfsigned"
         else
-            echo -e "${GREEN}Dominio verificado. Solicitando certificado Let's Encrypt...${NC}"
+            echo -e "${BLUE}Dominio verificado. Solicitando certificado Let's Encrypt...${NC}"
             command -v certbot >/dev/null 2>&1 || apt-get install -y certbot >/dev/null 2>&1
             systemctl stop xray 2>/dev/null || true
             systemctl stop nginx 2>/dev/null || true
@@ -3140,8 +3137,8 @@ EOF_RENEW
     systemctl restart xray stunnel4 2>/dev/null || true
     systemctl restart nginx 2>/dev/null || true
 
-    echo -e "\n${GREEN}✔ Dominio actualizado a: $new_dom${NC}"
-    echo -e "${GREEN}✔ Certificado regenerado (${NEW_CERT_TYPE}) y Xray/Stunnel reiniciados.${NC}"
+    echo -e "\n${BLUE}✔ Dominio actualizado a: $new_dom${NC}"
+    echo -e "${BLUE}✔ Certificado regenerado (${NEW_CERT_TYPE}) y Xray/Stunnel reiniciados.${NC}"
     echo -e "${YELLOW}Nota: los enlaces vless/vmess/trojan que ya diste a usuarios usaban el dominio/cert${NC}"
     echo -e "${YELLOW}anterior. Genera enlaces nuevos desde el menú de Xray (opción 4, Mostrar Enlaces).${NC}"
     pause_return
@@ -3149,9 +3146,9 @@ EOF_RENEW
 
 change_slowdns() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "               ${BOLD}CAMBIAR NAMESERVER DE SLOWDNS${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     svc_file="/etc/systemd/system/server-sldns.service"
     if [ ! -f "$svc_file" ]; then echo -e "${RED}Archivo de servicio SlowDNS no encontrado.${NC}"; pause_return; return; fi
     current_ns=$(grep 'ExecStart=' "$svc_file" | sed 's/.*server\.key \([^ ]*\) .*/\1/')
@@ -3169,16 +3166,16 @@ change_slowdns() {
   printf '%s\n' "$new_ns" > /etc/deekayvpn/slowdns_ns.txt 2>/dev/null || true
   chmod 600 /etc/deekayvpn/slowdns_ns.txt 2>/dev/null || true
         systemctl daemon-reload; systemctl restart server-sldns
-        echo -e "\n${GREEN}✔ Nameserver de SlowDNS actualizado a: $new_ns${NC}"
+        echo -e "\n${BLUE}✔ Nameserver de SlowDNS actualizado a: $new_ns${NC}"
     else echo -e "\n${RED}Acción cancelada o se ingresó el mismo NS.${NC}"; fi
     pause_return
 }
 
 change_slipstream() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                     ${BOLD}SLIPSTREAM${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     svc_file="/etc/systemd/system/slipstream.service"
     dnsdist_conf="/etc/dnsdist/dnsdist.conf"
     sldns_svc="/etc/systemd/system/server-sldns.service"
@@ -3206,7 +3203,7 @@ change_slipstream() {
         [ -f "$dnsdist_conf" ] && sed -i "s/${current_dom}\./${new_dom}./g" "$dnsdist_conf"
         echo "$new_dom" > /etc/deekayvpn/slipstream_domain.txt
         systemctl daemon-reload; systemctl restart slipstream dnsdist
-        echo -e "\n${GREEN}✔ Dominio de Slipstream actualizado a: $new_dom${NC}"
+        echo -e "\n${BLUE}✔ Dominio de Slipstream actualizado a: $new_dom${NC}"
     else echo -e "\n${RED}Se ingresó el mismo dominio, sin cambios.${NC}"; fi
     pause_return
 }
@@ -3215,9 +3212,9 @@ change_slipstream() {
 # Mueve SlowDNS del puerto 53 público a uno interno y pone dnsdist al frente como multiplexor.
 install_slipstream() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}INSTALAR SLIPSTREAM${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
 
     sldns_svc="/etc/systemd/system/server-sldns.service"
     if [ ! -f "$sldns_svc" ]; then
@@ -3239,16 +3236,16 @@ install_slipstream() {
         read -rp " Ingresa un dominio distinto para SlipStream: " -e -i "ss.$current_ns" SlipstreamDomain
     done
 
-    echo -e "\n${GREEN}Instalando dependencias...${NC}"
+    echo -e "\n${BLUE}Instalando dependencias...${NC}"
     command -v danted >/dev/null 2>&1 || apt-get install -y dante-server
     command -v dnsdist >/dev/null 2>&1 || apt-get install -y dnsdist
     apt-get install -y cmake pkg-config libssl-dev build-essential git >/dev/null 2>&1
 
-    echo -e "${GREEN}Moviendo SlowDNS al puerto interno ${SlowDNS_Internal_Port}...${NC}"
+    echo -e "${BLUE}Moviendo SlowDNS al puerto interno ${SlowDNS_Internal_Port}...${NC}"
     sed -i "s|-udp [^ ]* -privkey-file|-udp 127.0.0.1:${SlowDNS_Internal_Port} -privkey-file|" "$sldns_svc"
     systemctl daemon-reload; systemctl restart server-sldns
 
-    echo -e "${GREEN}Configurando Dante SOCKS...${NC}"
+    echo -e "${BLUE}Configurando Dante SOCKS...${NC}"
     EXT_IP="$(ip -4 addr show scope global 2>/dev/null | awk '/inet/{print $2}' | cut -d/ -f1 | head -1)"
     [ -z "$EXT_IP" ] && EXT_IP="$(curl -s --max-time 5 https://ifconfig.me 2>/dev/null)"
     cat > /etc/danted.conf <<DANTE_EOF
@@ -3274,7 +3271,7 @@ DANTE_EOF
     systemctl restart danted || { echo "ERROR: no se pudo reiniciar Dante." >&2; pause_return; return 1; }
     systemctl enable danted >/dev/null 2>&1 || echo "ADVERTENCIA: no se pudo habilitar Dante." >&2
 
-    echo -e "${GREEN}Instalando Rust (si hace falta)...${NC}"
+    echo -e "${BLUE}Instalando Rust (si hace falta)...${NC}"
     # No se instala Rust automáticamente: el instalador Rust heredado
     # ejecutaba código remoto mutable.
     if ! command -v cargo &>/dev/null; then
@@ -3283,7 +3280,7 @@ DANTE_EOF
     fi
     source "$HOME/.cargo/env" 2>/dev/null || true
 
-    echo -e "${GREEN}Clonando y compilando Slipstream (esto tarda unos minutos)...${NC}"
+    echo -e "${BLUE}Clonando y compilando Slipstream (esto tarda unos minutos)...${NC}"
     if [ -d "$SlipstreamInstallDir/.git" ]; then
         cd "$SlipstreamInstallDir" || { echo "ERROR: no se pudo entrar a $SlipstreamInstallDir." >&2; pause_return; return 1; }
     else
@@ -3330,7 +3327,7 @@ SLIPSTREAM_EOF
     echo "$SlipstreamDomain" > /etc/deekayvpn/slipstream_domain.txt
     chmod 600 /etc/deekayvpn/slipstream_domain.txt
 
-    echo -e "${GREEN}Configurando dnsdist como multiplexor en el puerto 53...${NC}"
+    echo -e "${BLUE}Configurando dnsdist como multiplexor en el puerto 53...${NC}"
     mkdir -p "$(dirname "$DnsdistConf")"
     cat > "$DnsdistConf" <<DNSDIST_EOF
 setLocal("0.0.0.0:53")
@@ -3351,7 +3348,7 @@ DNSDIST_EOF
     systemctl restart dnsdist || { echo "ERROR: no se pudo reiniciar dnsdist." >&2; pause_return; return 1; }
 
     if systemctl is-active --quiet slipstream && systemctl is-active --quiet dnsdist && systemctl is-active --quiet danted; then
-        echo -e "\n${GREEN}✔ SlipStream instalado y multiplexado con SlowDNS en el puerto 53.${NC}"
+        echo -e "\n${BLUE}✔ SlipStream instalado y multiplexado con SlowDNS en el puerto 53.${NC}"
         echo -e "  Dominio SlipStream : ${YELLOW}${SlipstreamDomain}${NC}"
         echo -e "  SOCKS interno      : 127.0.0.1:${SlipstreamSocksPort}"
     else
@@ -3365,9 +3362,9 @@ DNSDIST_EOF
 
 change_status() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "             ${BOLD}CAMBIAR MENSAJE DE STATUS (WS)${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     proxy_file="/etc/socksproxy/proxy.js"
     if [ ! -f "$proxy_file" ]; then echo -e "${RED}Archivo proxy.js no encontrado.${NC}"; pause_return; return; fi
     line_num=$(grep -n "clientSocket.write('HTTP/1.1 101" "$proxy_file" | head -n1 | cut -d: -f1)
@@ -3382,23 +3379,23 @@ change_status() {
         esc_msg=$(printf '%s' "$new_status" | sed "s/'/’/g")
         awk -v ln="$line_num" -v msg="$esc_msg" 'NR==ln{printf "            clientSocket.write(%cHTTP/1.1 101 %s\\r\\n\\r\\n%c);\n", 39, msg, 39; next} {print}' "$proxy_file" > "${proxy_file}.tmp" && mv "${proxy_file}.tmp" "$proxy_file"
         for u in $(systemctl list-units --all --type=service --no-legend 'ws-proxy@*' 2>/dev/null | awk '{print $1}'); do systemctl restart "$u"; done
-        echo -e "\n${GREEN}✔ Mensaje de status actualizado.${NC}"
+        echo -e "\n${BLUE}✔ Mensaje de status actualizado.${NC}"
     else echo -e "\n${RED}Acción cancelada.${NC}"; fi
     pause_return
 }
 
 change_banner() {
     clear
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}EDITAR BANNER (SSH / STUNNEL)${NC}"
-    echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e " Se abrirá el banner en nano para que lo edites a tu gusto."
     echo -e " Guarda con ${YELLOW}CTRL+O${NC} + ENTER y sal con ${YELLOW}CTRL+X${NC}.\n"
     read -rp " Presiona ENTER para continuar o escribe 0 para cancelar: " conf
     if [ "$conf" = "0" ]; then echo -e "\n${RED}Acción cancelada.${NC}"; pause_return; return; fi
     nano /etc/zorro-luffy
     systemctl restart ssh stunnel4 2>/dev/null
-    echo -e "\n${GREEN}✔ Banner actualizado y servicios reiniciados.${NC}"
+    echo -e "\n${BLUE}✔ Banner actualizado y servicios reiniciados.${NC}"
     pause_return
 }
 
@@ -3409,16 +3406,16 @@ advanced_menu() {
     echo -e "${RED}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                     ${BOLD}CONFIGURACIÓN AVANZADA${NC}"
     echo -e "${RED}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "  [${YELLOW}01${NC}] Ver JSON Crudo de Hysteria"
-    echo -e "  [${YELLOW}02${NC}] Ver Logs de Acciones de Servicios (Journalctl)"
-    echo -e "  [${YELLOW}03${NC}] Cambiar Dominio/IP del Servidor"
-    echo -e "  [${YELLOW}04${NC}] Cambiar Nameserver de SlowDNS (NS)"
+    echo -e "  [${BLUE}01${NC}] Ver JSON Crudo de Hysteria"
+    echo -e "  [${BLUE}02${NC}] Ver Logs de Acciones de Servicios (Journalctl)"
+    echo -e "  [${BLUE}03${NC}] Cambiar Dominio/IP del Servidor"
+    echo -e "  [${BLUE}04${NC}] Cambiar Nameserver de SlowDNS (NS)"
     echo -e "  [${RED}05${NC}] Desinstalar Script Completo (Peligro)"
-    echo -e "  [${YELLOW}06${NC}] Cambiar Mensaje de Status (WS, HTML/Texto Libre)"
-    echo -e "  [${YELLOW}07${NC}] Editar Banner (SSH / Stunnel)"
-    echo -e "  [${YELLOW}08${NC}] SlipStream (Instalar / Cambiar Dominio)"
-    echo -e "  [${YELLOW}09${NC}] Reiniciar UDP Core (SlowDNS/Hysteria/Hysteria 2/TUIC/ZiVPN/UDP-Custom)"
-    echo -e "  [${YELLOW}00${NC}] Atrás\n"
+    echo -e "  [${BLUE}06${NC}] Cambiar Mensaje de Status (WS, HTML/Texto Libre)"
+    echo -e "  [${BLUE}07${NC}] Editar Banner (SSH / Stunnel)"
+    echo -e "  [${BLUE}08${NC}] SlipStream (Instalar / Cambiar Dominio)"
+    echo -e "  [${BLUE}09${NC}] Reiniciar UDP Core (SlowDNS/Hysteria/Hysteria 2/TUIC/ZiVPN/UDP-Custom)"
+    echo -e "  [${BLUE}00${NC}] Atrás\n"
     read -rp "  Selecciona una opción: " opt
     case "$opt" in
       1|01) clear; cat /etc/hysteria1/config.json 2>/dev/null || echo "No encontrado."; pause_return ;;
@@ -3456,7 +3453,7 @@ advanced_menu() {
 
 remove_script() {
   local ans ans2 v_all v_default
-  echo -e "${RED}ADVERTENCIA: Esto eliminará Hex Tunnel, sus configuraciones y el framework modular.${NC}"
+  echo -e "${RED}ADVERTENCIA: Esto eliminará Nexora Tunnel, sus configuraciones y el framework modular.${NC}"
   read -rp "¿Desinstalar todo? [y/N]: " ans
   [[ "$ans" =~ ^[Yy]$ ]] || { echo "Desinstalación cancelada."; pause_return; return; }
   read -rp "Escribe DESINSTALAR para confirmar: " ans2
@@ -3481,7 +3478,7 @@ remove_script() {
   sysctl -w net.ipv6.conf.all.disable_ipv6="$v_all" net.ipv6.conf.default.disable_ipv6="$v_default" 2>/dev/null || true
   sed -i '/disable_ipv6/d' /etc/deekaystartup 2>/dev/null || true
   rm -f /etc/sysctl.d/99-disable-ipv6.conf 2>/dev/null || true
-  echo -e "${GREEN}Eliminación completa.${NC}"
+  echo -e "${BLUE}Eliminación completa.${NC}"
   echo "Se eliminaron: servicios heredados, framework modular (/opt/hextunnel, /etc/hextunnel), temporizadores de licencia/límite SSH y el menú."
   echo "IPv6 restaurado a su estado previo a la instalación (all=$v_all, default=$v_default)."
   pause_return
@@ -3534,7 +3531,7 @@ update_xray_core() {
   fi
   systemctl start xray 2>/dev/null || true
   if systemctl is-active --quiet xray 2>/dev/null; then
-    echo -e "${GREEN}✔ ¡Xray actualizado a ${ver}!${NC}"
+    echo -e "${BLUE}✔ ¡Xray actualizado a ${ver}!${NC}"
     [[ -f "$old_bin" ]] && echo -e "Respaldo anterior: ${YELLOW}$old_bin${NC}"
     # Fase 5 del split: registrar la versión instalada para que el
     # `check` del actualizador no quede desactualizado. El check
@@ -3551,7 +3548,7 @@ update_xray_core() {
         "$ver" "$reg_sha" "$(date -Is)" "menu" > "$reg_tmp" \
       && chmod 600 "$reg_tmp" 2>/dev/null \
       && mv -f "$reg_tmp" "$reg_dir/xray" 2>/dev/null; then
-      echo -e "${GREEN}✔ Versión registrada: ${ver} (registro /etc/hextunnel/versions/xray).${NC}"
+      echo -e "${BLUE}✔ Versión registrada: ${ver} (registro /etc/hextunnel/versions/xray).${NC}"
     else
       echo -e "${YELLOW}Advertencia: no se pudo registrar la versión en /etc/hextunnel/versions/xray; el binario sí quedó en ${ver}.${NC}"
       [[ -n "$reg_tmp" ]] && rm -f "$reg_tmp" 2>/dev/null || true
@@ -3577,81 +3574,91 @@ draw_header() {
   local buf=$(buffer_mem)
 
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "${BLUE}       >>>>>  🐉  ${YELLOW}${BOLD}Hex Auto${NC}${BLUE}  ✸  ${YELLOW}${BOLD}Por JotchuaDevz${NC}${BLUE}  🐉  <<<<<${NC}"
+  echo -e "${BLUE}             █   █ █████ █   █  ███  ████   ███ ${NC}"
+  echo -e "${BLUE}             ██  █ █      █ █  █   █ █   █ █   █${NC}"
+  echo -e "${BLUE}             █ █ █ ████    █   █   █ ████  █████${NC}"
+  echo -e "${BLUE}             █  ██ █      █ █  █   █ █ █   █   █${NC}"
+  echo -e "${BLUE}             █   █ █████ █   █  ███  █  ██ █   █${NC}"
+  echo -e "${BLUE}             █████ █   █ █   █ █   █ █████ █    ${NC}"
+  echo -e "${BLUE}               █   █   █ ██  █ ██  █ █     █    ${NC}"
+  echo -e "${BLUE}               █   █   █ █ █ █ █ █ █ ████  █    ${NC}"
+  echo -e "${BLUE}               █   █   █ █  ██ █  ██ █     █    ${NC}"
+  echo -e "${BLUE}               █    ███  █   █ █   █ █████ █████${NC}"
+  echo -e "${WHITE}                 Desarrollado @Gh0stDeveloper${NC}"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   printf "  ${WHITE}%-5s${NC} ${YELLOW}%-17s${NC} ${WHITE}%-6s${NC} ${YELLOW}%-14s${NC} ${WHITE}%-7s${NC} ${YELLOW}%s${NC}\n" "OS:" "$os" "Arch:" "$arch" "Cores:" "$cores"
   printf "  ${WHITE}%-5s${NC} ${YELLOW}%-17s${NC} ${WHITE}%-6s${NC} ${YELLOW}%-14s${NC} ${WHITE}%-7s${NC} %s\n" "IP:" "$ip" "Time:" "$time" "Status:" "$status"
-  echo -e "${CYAN}------------------------ ${BOLD}Puertos Abiertos${NC} ${CYAN}------------------------${NC}"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "SSH:" "22, 299" "System-DNS:" "53"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "WEB-Nginx:" "85" "SSL:" "443"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "SSL/PYTHON:" "443"  "Squid:" "3128, 8000"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "WS/PYTHON:" "80, 8080, 8880" "BadVPN:" "7300"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "WS/PYTHON:" "2082, 2086, 25" "XRAY NTLS:" "80, 8080, 8880"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "XRAY TLS:" "443" "SlowDNS/SS:" "53 (dnsdist)"
-printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "XRAY Reality:" "8443" "Shadowsocks:" "8388, 8389"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "SOCKS:" "127.0.0.1:1080" "Hysteria 1:" "20000-50000"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "Hysteria 2:" "36713/UDP" "UDPCustom:" "1-65535"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "ZiVPN:" "6000-19999" "TUIC:" "443/UDP"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "WireGuard:" "51820/UDP" "OpenVPN:" "1194/TCP+UDP"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "IKEv2:" "500,4500/UDP" "OpenConnect:" "8447/TCP"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "MTProto:" "8444/TCP" "NaïveProxy:" "8445/TCP"
-  printf "  ${WHITE}• %-12s${NC} ${GREEN}%-22s${NC} ${WHITE}• %-13s${NC} ${GREEN}%s${NC}\n" "Snell:" "8446/TCP" "Brook:" "9999/TCP"
-  echo -e "${CYAN}----------------------- ${BOLD}Recursos Del Sistema${NC} ${CYAN}-----------------------${NC}"
+  echo -e "${BLUE}------------------------ ${BOLD}Puertos Abiertos${NC} ${BLUE}------------------------${NC}"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "SSH:" "22, 299" "System-DNS:" "53"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "WEB-Nginx:" "85" "SSL:" "443"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "SSL/PYTHON:" "443"  "Squid:" "3128, 8000"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "WS/PYTHON:" "80, 8080, 8880" "BadVPN:" "7300"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "WS/PYTHON:" "2082, 2086, 25" "XRAY NTLS:" "80, 8080, 8880"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "XRAY TLS:" "443" "SlowDNS/SS:" "53 (dnsdist)"
+printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "XRAY Reality:" "8443" "Shadowsocks:" "8388, 8389"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "SOCKS:" "127.0.0.1:1080" "Hysteria 1:" "20000-50000"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "Hysteria 2:" "36713/UDP" "UDPCustom:" "1-65535"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "ZiVPN:" "6000-19999" "TUIC:" "443/UDP"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "WireGuard:" "51820/UDP" "OpenVPN:" "1194/TCP+UDP"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "IKEv2:" "500,4500/UDP" "OpenConnect:" "8447/TCP"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "MTProto:" "8444/TCP" "NaïveProxy:" "8445/TCP"
+  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "Snell:" "8446/TCP" "Brook:" "9999/TCP"
+  echo -e "${BLUE}----------------------- ${BOLD}Recursos Del Sistema${NC} ${BLUE}-----------------------${NC}"
   printf "  ${WHITE}%-10s${NC} ${YELLOW}%-14s${NC} ${WHITE}%-10s${NC} ${YELLOW}%-10s${NC} ${WHITE}%-8s${NC} ${YELLOW}%s${NC}\n" "RAM Usada:" "$ram" "CPU Usada:" "$cpu" "Buffer:" "$buf"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
 }
 
 while true; do
   clear; draw_header; echo
-  echo -e "  [${YELLOW}01${NC}] Gestión de Cuentas SSH (Legado)"
-  echo -e "  [${YELLOW}02${NC}] Gestión de Cuentas Xray (V2ray)"
-  echo -e "  [${YELLOW}03${NC}] Gestión de Cuentas Hysteria (UDP)"
-  echo -e "  [${YELLOW}04${NC}] Gestión de Cuentas Hysteria 2 (UDP)"
-  echo -e "  [${YELLOW}05${NC}] ZiVPN Account Management (UDP)"
-  echo -e "  [${YELLOW}06${NC}] Monitorear Conexiones Activas"
-  echo -e "  [${YELLOW}07${NC}] Control de Servicios (Reiniciar Protocolos)"
-  echo -e "  [${YELLOW}08${NC}] Respaldar y Restaurar Datos"
-  echo -e "  [${YELLOW}09${NC}] Utilidades del Sistema (BBR y Netflix)"
-  echo -e "  [${YELLOW}10${NC}] Configuración Avanzada (Dominio / Nameserver)"
-  echo -e "  [${YELLOW}11${NC}] Reiniciar Servidor"
-  echo -e "  [${YELLOW}12${NC}] Gestión de Cuentas TUIC (UDP)"
-  echo -e "  [${YELLOW}13${NC}] Gestión de Peers WireGuard (UDP)"
-  echo -e "  [${YELLOW}14${NC}] Gestión de Cuentas OpenVPN"
-  echo -e "  [${YELLOW}15${NC}] Gestión de Cuentas IKEv2 (VPN nativa)"
-  echo -e "  [${YELLOW}16${NC}] Gestión de Cuentas OpenConnect"
-  echo -e "  [${YELLOW}17${NC}] Protocolos Nicho (MTProto / NaïveProxy / Snell / Brook)"
+  echo -e "  [${BLUE}01${NC}] Gestión de Cuentas SSH (Legado)"
+  echo -e "  [${BLUE}02${NC}] Gestión de Cuentas Xray (V2ray)"
+  echo -e "  [${BLUE}03${NC}] Gestión de Cuentas Hysteria (UDP)"
+  echo -e "  [${BLUE}04${NC}] Gestión de Cuentas Hysteria 2 (UDP)"
+  echo -e "  [${BLUE}05${NC}] ZiVPN Account Management (UDP)"
+  echo -e "  [${BLUE}06${NC}] Monitorear Conexiones Activas"
+  echo -e "  [${BLUE}07${NC}] Control de Servicios (Reiniciar Protocolos)"
+  echo -e "  [${BLUE}08${NC}] Respaldar y Restaurar Datos"
+  echo -e "  [${BLUE}09${NC}] Utilidades del Sistema (BBR y Netflix)"
+  echo -e "  [${BLUE}10${NC}] Configuración Avanzada (Dominio / Nameserver)"
+  echo -e "  [${BLUE}11${NC}] Reiniciar Servidor"
+  echo -e "  [${BLUE}12${NC}] Gestión de Cuentas TUIC (UDP)"
+  echo -e "  [${BLUE}13${NC}] Gestión de Peers WireGuard (UDP)"
+  echo -e "  [${BLUE}14${NC}] Gestión de Cuentas OpenVPN"
+  echo -e "  [${BLUE}15${NC}] Gestión de Cuentas IKEv2 (VPN nativa)"
+  echo -e "  [${BLUE}16${NC}] Gestión de Cuentas OpenConnect"
+  echo -e "  [${BLUE}17${NC}] Protocolos Nicho (MTProto / NaïveProxy / Snell / Brook)"
   echo -e "  [${RED}00${NC}] Salir\n"
   read -rp "  ► Selecciona una opción: " opt
   case "$opt" in
     1|01) 
       while true; do
-        clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS SSH${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${YELLOW}1${NC}] Crear Usuario SSH\n  [${YELLOW}2${NC}] Extender Expiración\n  [${YELLOW}3${NC}] Eliminar Usuario SSH\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}0${NC}] Atrás\n"
+        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS SSH${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
+        echo -e "  [${BLUE}1${NC}] Crear Usuario SSH\n  [${BLUE}2${NC}] Extender Expiración\n  [${BLUE}3${NC}] Eliminar Usuario SSH\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}0${NC}] Atrás\n"
         read -rp "  ► Opción: " sub; case "$sub" in 1) create_user;; 2) extend_user;; 3) delete_user;; 4) list_ssh_users; pause_return;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
     2|02) 
       while true; do
-        clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS XRAY${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${YELLOW}1${NC}] Agregar Cuenta Xray\n  [${YELLOW}2${NC}] Renovar Cuenta Xray\n  [${YELLOW}3${NC}] Eliminar Cuenta Xray\n  [${YELLOW}4${NC}] Mostrar Enlaces de Config\n  [${YELLOW}5${NC}] Forzar Eliminación de Usuarios Xray Expirados\n  [${YELLOW}6${NC}] Actualizar Versión de Xray Core\n  [${YELLOW}8${NC}] Agregar Cuenta VLESS + Reality (8443)\n  [${YELLOW}9${NC}] Agregar Cuenta Shadowsocks (8388/8389)\n  [${YELLOW}10${NC}] Enlace Xray por Combinación (WS/gRPC/XHTTP/Trojan)\n  [${YELLOW}0${NC}] Atrás\n"
-  echo -e "  [${YELLOW}7${NC}] Listar Todas Las Cuentas"
+        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS XRAY${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
+        echo -e "  [${BLUE}1${NC}] Agregar Cuenta Xray\n  [${BLUE}2${NC}] Renovar Cuenta Xray\n  [${BLUE}3${NC}] Eliminar Cuenta Xray\n  [${BLUE}4${NC}] Mostrar Enlaces de Config\n  [${BLUE}5${NC}] Forzar Eliminación de Usuarios Xray Expirados\n  [${BLUE}6${NC}] Actualizar Versión de Xray Core\n  [${BLUE}8${NC}] Agregar Cuenta VLESS + Reality (8443)\n  [${BLUE}9${NC}] Agregar Cuenta Shadowsocks (8388/8389)\n  [${BLUE}10${NC}] Enlace Xray por Combinación (WS/gRPC/XHTTP/Trojan)\n  [${BLUE}0${NC}] Atrás\n"
+  echo -e "  [${BLUE}7${NC}] Listar Todas Las Cuentas"
         read -rp "  ► Opción: " sub; case "$sub" in 1) add_xray;; 2) renew_xray;; 3) del_xray;; 4) show_xray;; 5) /usr/local/bin/exp-check; echo "Usuarios Xray expirados eliminados."; pause_return;; 6) update_xray_core;; 8|08) add_xray_reality;; 9|09) add_xray_shadowsocks;; 10) show_xray_combos;; 0) break;; 7|07) list_xray; pause_return;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
     3|03)
       while true; do
-        clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS HYSTERIA${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${YELLOW}1${NC}] Agregar Cuenta Hysteria\n  [${YELLOW}2${NC}] Renovar Cuenta Hysteria\n  [${YELLOW}3${NC}] Eliminar Cuenta Hysteria\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Editar Velocidades Subida/Bajada\n  [${YELLOW}6${NC}] Cambiar Obfs\n  [${YELLOW}0${NC}] Atrás\n"
+        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS HYSTERIA${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
+        echo -e "  [${BLUE}1${NC}] Agregar Cuenta Hysteria\n  [${BLUE}2${NC}] Renovar Cuenta Hysteria\n  [${BLUE}3${NC}] Eliminar Cuenta Hysteria\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Editar Velocidades Subida/Bajada\n  [${BLUE}6${NC}] Cambiar Obfs\n  [${BLUE}0${NC}] Atrás\n"
         read -rp "  ► Opción: " sub; case "$sub" in 1) add_hysteria;; 2) extend_hysteria;; 3) del_hysteria;; 4) list_hysteria;; 5) speed_hysteria;; 6) change_obfs_hysteria;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
     4|04)
       while true; do
-        clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS HYSTERIA 2${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${YELLOW}1${NC}] Agregar Cuenta Hysteria 2\n  [${YELLOW}2${NC}] Renovar Cuenta Hysteria 2\n  [${YELLOW}3${NC}] Eliminar Cuenta Hysteria 2\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Enlace de Cuenta\n  [${YELLOW}0${NC}] Atrás\n"
+        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS HYSTERIA 2${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
+        echo -e "  [${BLUE}1${NC}] Agregar Cuenta Hysteria 2\n  [${BLUE}2${NC}] Renovar Cuenta Hysteria 2\n  [${BLUE}3${NC}] Eliminar Cuenta Hysteria 2\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Mostrar Enlace de Cuenta\n  [${BLUE}0${NC}] Atrás\n"
         read -rp "  ► Opción: " sub; case "$sub" in 1) add_hysteria2;; 2) extend_hysteria2;; 3) del_hysteria2;; 4) list_hysteria2;; 5) show_hysteria2;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
       5|05)
       while true; do
-        clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTION DE CUENTAS ZIVPN${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${YELLOW}1${NC}] Agregar Cuenta ZiVPN\n  [${YELLOW}2${NC}] Renovar Cuenta ZiVPN\n  [${YELLOW}3${NC}] Eliminar Cuenta ZiVPN\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}0${NC}] Atrás\n"
+        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTION DE CUENTAS ZIVPN${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
+        echo -e "  [${BLUE}1${NC}] Agregar Cuenta ZiVPN\n  [${BLUE}2${NC}] Renovar Cuenta ZiVPN\n  [${BLUE}3${NC}] Eliminar Cuenta ZiVPN\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}0${NC}] Atrás\n"
         read -rp "  ► Opción: " sub; case "$sub" in 1) add_zivpn;; 2) extend_zivpn;; 3) del_zivpn;; 4) list_zivpn;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
     6|06) online_users ;;
@@ -3664,32 +3671,32 @@ while true; do
     11) clear; read -rp "¿Reiniciar el servidor ahora? [y/N]: " ans; [[ "$ans" =~ ^[Yy]$ ]] && reboot ;;
     12)
       while true; do
-        clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS TUIC${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${YELLOW}1${NC}] Agregar Cuenta TUIC\n  [${YELLOW}2${NC}] Renovar Cuenta TUIC\n  [${YELLOW}3${NC}] Eliminar Cuenta TUIC\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Enlace de Cuenta\n  [${YELLOW}0${NC}] Atrás\n"
+        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS TUIC${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
+        echo -e "  [${BLUE}1${NC}] Agregar Cuenta TUIC\n  [${BLUE}2${NC}] Renovar Cuenta TUIC\n  [${BLUE}3${NC}] Eliminar Cuenta TUIC\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Mostrar Enlace de Cuenta\n  [${BLUE}0${NC}] Atrás\n"
         read -rp "  ► Opción: " sub; case "$sub" in 1) add_tuic;; 2) extend_tuic;; 3) del_tuic;; 4) list_tuic;; 5) show_tuic;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
       done ;;
    13)
      while true; do
-       clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE PEERS WIREGUARD${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-       echo -e "  [${YELLOW}1${NC}] Agregar Peer WireGuard\n  [${YELLOW}2${NC}] Renovar Peer WireGuard\n  [${YELLOW}3${NC}] Eliminar Peer WireGuard\n  [${YELLOW}4${NC}] Listar Todos Los Peers\n  [${YELLOW}5${NC}] Mostrar Configuración del Cliente\n  [${YELLOW}0${NC}] Atrás\n"
+       clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE PEERS WIREGUARD${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
+       echo -e "  [${BLUE}1${NC}] Agregar Peer WireGuard\n  [${BLUE}2${NC}] Renovar Peer WireGuard\n  [${BLUE}3${NC}] Eliminar Peer WireGuard\n  [${BLUE}4${NC}] Listar Todos Los Peers\n  [${BLUE}5${NC}] Mostrar Configuración del Cliente\n  [${BLUE}0${NC}] Atrás\n"
        read -rp "  ► Opción: " sub; case "$sub" in 1) add_wireguard;; 2) extend_wireguard;; 3) del_wireguard;; 4) list_wireguard;; 5) show_wireguard;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
      done ;;
    14)
      while true; do
-       clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS OPENVPN${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-       echo -e "  [${YELLOW}1${NC}] Agregar Cuenta OpenVPN\n  [${YELLOW}2${NC}] Renovar Cuenta OpenVPN\n  [${YELLOW}3${NC}] Eliminar Cuenta OpenVPN\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Archivo .ovpn\n  [${YELLOW}0${NC}] Atrás\n"
+       clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS OPENVPN${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
+       echo -e "  [${BLUE}1${NC}] Agregar Cuenta OpenVPN\n  [${BLUE}2${NC}] Renovar Cuenta OpenVPN\n  [${BLUE}3${NC}] Eliminar Cuenta OpenVPN\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Mostrar Archivo .ovpn\n  [${BLUE}0${NC}] Atrás\n"
        read -rp "  ► Opción: " sub; case "$sub" in 1) add_openvpn;; 2) extend_openvpn;; 3) del_openvpn;; 4) list_openvpn;; 5) show_openvpn;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
      done ;;
    15)
      while true; do
-       clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS IKEv2${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-       echo -e "  [${YELLOW}1${NC}] Agregar Cuenta IKEv2\n  [${YELLOW}2${NC}] Renovar Cuenta IKEv2\n  [${YELLOW}3${NC}] Eliminar Cuenta IKEv2\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Datos de Conexión\n  [${YELLOW}0${NC}] Atrás\n"
+       clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS IKEv2${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
+       echo -e "  [${BLUE}1${NC}] Agregar Cuenta IKEv2\n  [${BLUE}2${NC}] Renovar Cuenta IKEv2\n  [${BLUE}3${NC}] Eliminar Cuenta IKEv2\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Mostrar Datos de Conexión\n  [${BLUE}0${NC}] Atrás\n"
        read -rp "  ► Opción: " sub; case "$sub" in 1) add_ikev2;; 2) extend_ikev2;; 3) del_ikev2;; 4) list_ikev2;; 5) show_ikev2;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
      done ;;
    16)
      while true; do
-       clear; echo -e "${CYAN}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS OPENCONNECT${NC}\n${CYAN}══════════════════════════════════════════════════════════════${NC}"
-       echo -e "  [${YELLOW}1${NC}] Agregar Cuenta OpenConnect\n  [${YELLOW}2${NC}] Renovar Cuenta OpenConnect\n  [${YELLOW}3${NC}] Eliminar Cuenta OpenConnect\n  [${YELLOW}4${NC}] Listar Todas Las Cuentas\n  [${YELLOW}5${NC}] Mostrar Datos de Conexión\n  [${YELLOW}0${NC}] Atrás\n"
+       clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS OPENCONNECT${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
+       echo -e "  [${BLUE}1${NC}] Agregar Cuenta OpenConnect\n  [${BLUE}2${NC}] Renovar Cuenta OpenConnect\n  [${BLUE}3${NC}] Eliminar Cuenta OpenConnect\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Mostrar Datos de Conexión\n  [${BLUE}0${NC}] Atrás\n"
        read -rp "  ► Opción: " sub; case "$sub" in 1) add_openconnect;; 2) extend_openconnect;; 3) del_openconnect;; 4) list_openconnect;; 5) show_openconnect;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
      done ;;
     17) niche_menu ;;

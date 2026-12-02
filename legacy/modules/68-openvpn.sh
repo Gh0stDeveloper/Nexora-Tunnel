@@ -34,7 +34,7 @@ if [[ ! -s "$OVPN_EASYRSA_DIR/pki/ca.crt" ]]; then
   mkdir -p "$OVPN_EASYRSA_DIR"
   cp -r /usr/share/easy-rsa/* "$OVPN_EASYRSA_DIR/" 2>/dev/null || { echo "ERROR: no se encontró /usr/share/easy-rsa." >&2; exit 1; }
   cd "$OVPN_EASYRSA_DIR" || exit 1
-  export EASYRSA_BATCH=1 EASYRSA_REQ_CN="Hex Tunnel OpenVPN CA"
+  export EASYRSA_BATCH=1 EASYRSA_REQ_CN="Nexora Tunnel OpenVPN CA"
   ./easyrsa init-pki || { echo "ERROR: easyrsa init-pki falló." >&2; exit 1; }
   ./easyrsa build-ca nopass || { echo "ERROR: no se pudo crear la CA de OpenVPN." >&2; exit 1; }
   ./easyrsa gen-req server nopass || { echo "ERROR: no se pudo crear la solicitud del servidor." >&2; exit 1; }

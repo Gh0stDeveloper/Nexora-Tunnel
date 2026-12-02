@@ -443,7 +443,7 @@ network_apply_ipv6_policy() {
   network_ipv6_record_pre_install_state
   network_prepare_ipv4_only_configs
   write_file "$HEXTUNNEL_IPV6_DROPIN" 644 <<'EOF'
-# Administrado por Hex Tunnel.
+# Administrado por Nexora Tunnel.
 net.ipv6.conf.all.disable_ipv6 = 1
 net.ipv6.conf.default.disable_ipv6 = 1
 EOF

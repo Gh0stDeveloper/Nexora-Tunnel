@@ -43,7 +43,7 @@ repair reconcilia accounts.tsv con el runtime (usuarios del SO, configs y
 credenciales): las filas "creating" con runtime y credencial completos pasan
 a activas; las incompletas y los huérfanos se limpian. No acepta argumentos.
 
-Al crear una cuenta SSH desde una terminal, Hex Tunnel solicita una contraseña
+Al crear una cuenta SSH desde una terminal, Nexora Tunnel solicita una contraseña
 visible y su confirmación. Para automatización puede definirse temporalmente:
   HEXTUNNEL_ACCOUNT_SECRET='contraseña' hextunnel-account create ssh ...
 EOF

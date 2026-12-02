@@ -95,7 +95,7 @@ apt install lolcat -y >> "$LOG_FILE" 2>&1
 
 clear
 echo "============================================================"
-echo "              Instalador de Script SSH Hex Auto"
+echo "              Instalador Nexora Tunnel"
 echo "        (AutoScript: SSH/Xray/Hysteria/ZiVPN/UDP Custom)"
 echo "============================================================"
 echo ""

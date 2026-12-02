@@ -109,12 +109,12 @@ case "$architecture" in
 set -Eeuo pipefail
 command -v clear >/dev/null 2>&1 && clear || true
 printf '\033[1;36m============================================================\033[0m\n'
-printf '\033[1;37m                       HEX TUNNEL\033[0m\n'
+printf '\033[1;37m                       NEXORA TUNNEL\033[0m\n'
 printf '\033[0;36m          @Gh0stDeveloper  ·  @Jotchua_DevzZ\033[0m\n'
 if [[ -x /usr/local/bin/hextunnel-license ]]; then
   printf '\033[0;32mActivación: permanente\033[0m\n'
   printf '\033[0;36mReseller: %s\033[0m\n' \
-    "$(/usr/local/bin/hextunnel-license reseller 2>/dev/null || printf 'Hex Tunnel Bot Gen')"
+    "$(/usr/local/bin/hextunnel-license reseller 2>/dev/null || printf 'Nexora Tunnel Bot Gen')"
 fi
 printf '\033[1;36m============================================================\033[0m\n\n'
 exec /usr/local/lib/hextunnel/menu-original "$@"
@@ -131,7 +131,7 @@ esac
 
 cat > /etc/systemd/system/hextunnel-license-renew.service <<'UNIT'
 [Unit]
-Description=Renovar autorización firmada de Hex Tunnel
+Description=Renovar autorización firmada de Nexora Tunnel
 After=network-online.target
 Wants=network-online.target
 
@@ -151,7 +151,7 @@ UNIT
 
 cat > /etc/systemd/system/hextunnel-license-renew.timer <<'UNIT'
 [Unit]
-Description=Renovación periódica de la activación Hex Tunnel
+Description=Renovación periódica de la activación Nexora Tunnel
 
 [Timer]
 OnBootSec=10min

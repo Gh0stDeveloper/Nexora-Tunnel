@@ -10,7 +10,7 @@ beta_error() {
 }
 
 beta_require_root() {
-  [[ "${EUID:-$(id -u)}" -eq 0 ]] || beta_error "Hex Tunnel Beta debe ejecutarse como root."
+  [[ "${EUID:-$(id -u)}" -eq 0 ]] || beta_error "Nexora Tunnel Beta debe ejecutarse como root."
 }
 
 beta_install_dependencies() {
@@ -55,7 +55,7 @@ beta_main() {
     || beta_error "HEXTUNNEL_BETA_VERIFY_ONLY solo admite 0 o 1."
 
   printf '%s\n' '============================================================'
-  printf '%s\n' '              HEX TUNNEL — BETA PRIVADA'
+  printf '%s\n' '              NEXORA TUNNEL — BETA PRIVADA'
   printf '%s\n' '============================================================'
   printf 'Commit fijado: %s\n' "${ref,,}"
   printf '%s\n' 'Esta edición no usa todavía el servidor de licencias.'

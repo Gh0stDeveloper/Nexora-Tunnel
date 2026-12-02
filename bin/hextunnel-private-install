@@ -20,7 +20,7 @@ private_ui_init
 
 private_ui_header() {
   printf '\n%s╭──────────────────────────────────────────────────────────╮%s\n' "$P_CYAN" "$P_RESET" >&2
-  printf '%s│%s %-56s %s│%s\n' "$P_CYAN" "$P_WHITE" "HEX TUNNEL · INSTALADOR SEGURO" "$P_CYAN" "$P_RESET" >&2
+  printf '%s│%s %-56s %s│%s\n' "$P_CYAN" "$P_WHITE" "NEXORA TUNNEL · INSTALADOR SEGURO" "$P_CYAN" "$P_RESET" >&2
   printf '%s╰──────────────────────────────────────────────────────────╯%s\n' "$P_CYAN" "$P_RESET" >&2
 }
 
@@ -301,7 +301,7 @@ trap - EXIT
 rm -f "$runtime_installer" "$runtime_env"
 
 if [[ -x /usr/local/bin/menu ]]; then
-  private_ui_ok "Hex Tunnel quedó instalado correctamente"
+  private_ui_ok "Nexora Tunnel quedó instalado correctamente"
   printf '%s[•]%s Panel: sudo menu\n' "$P_CYAN" "$P_RESET"
   printf '%s[•]%s Estado: sudo hextunnel status\n' "$P_CYAN" "$P_RESET"
   printf '%s[•]%s Activación: sudo hextunnel-license status\n' "$P_CYAN" "$P_RESET"

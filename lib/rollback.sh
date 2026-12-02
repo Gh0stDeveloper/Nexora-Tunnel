@@ -6,7 +6,7 @@ operation_lock_acquire() {
   command_exists flock || die "flock es obligatorio para operaciones transaccionales."
   install -d -m 755 "$(dirname "$lock_file")"
   exec 8>>"$lock_file"
-  flock -n 8 || die "Otra operación de Hex Tunnel está en curso. Revisa $lock_file."
+  flock -n 8 || die "Otra operación de Nexora Tunnel está en curso. Revisa $lock_file."
   HEXTUNNEL_OPERATION_LOCK_HELD=1
   export HEXTUNNEL_OPERATION_LOCK_HELD
   printf 'pid=%s\noperation=%s\nstarted_at=%s\n' "$$" "$label" "$(date -Is)" > "$lock_file"

@@ -63,7 +63,7 @@ systemctl is-active --quiet hextunnel-license-renew.timer
 transaction_commit
 trap - ERR INT TERM
 
-printf 'Hex Tunnel actualizado y validado de forma transaccional.\n'
+printf 'Nexora Tunnel actualizado y validado de forma transaccional.\n'
 printf 'Módulos comprobados: %s\n' "${installed_modules[*]:-ninguno}"
 printf 'Comprueba el sistema con: sudo hextunnel doctor\n'
 printf 'Estado de licencia: sudo hextunnel-license status\n'

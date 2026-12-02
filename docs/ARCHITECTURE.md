@@ -1,4 +1,4 @@
-# Arquitectura manual de Hex Tunnel
+# Arquitectura manual de Nexora Tunnel
 
 ```text
 Porno-OS/

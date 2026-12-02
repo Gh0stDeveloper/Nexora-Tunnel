@@ -127,7 +127,7 @@ create_account() {
     # MEN-L10: el menú muestra su propio error; antes, si create fallaba,
     # solo quedaba el mensaje de hextunnel-account y el menú seguía como si
     # nada (o el usuario no veía por qué no apareció la cuenta).
-    printf "${RED}No se pudo crear la cuenta %s/%s. Revisa el usuario, la fecha y los registros de Hex Tunnel.${NC}\n" "$p" "$user"
+    printf "${RED}No se pudo crear la cuenta %s/%s. Revisa el usuario, la fecha y los registros de Nexora Tunnel.${NC}\n" "$p" "$user"
   fi
   pause_menu
 }
@@ -223,9 +223,9 @@ service_action() {
   [[ -n "$unit" ]] || { printf 'Servicio vacío.\n'; pause_menu; return; }
   # MEN-L8: solo se actúa sobre la lista administrada. Un servicio fuera de
   # ella exige confirmación explícita (escape hatch): sin ella, un error de
-  # tecleo ("sshd" por "ssh") podría reiniciar o parar algo ajeno a Hex Tunnel.
+  # tecleo ("sshd" por "ssh") podría reiniciar o parar algo ajeno a Nexora Tunnel.
   if ! managed_units | grep -qxF "$unit"; then
-    printf "${YELLOW}Advertencia: %s no está en la lista de servicios administrados por Hex Tunnel.${NC}\n" "$unit"
+    printf "${YELLOW}Advertencia: %s no está en la lista de servicios administrados por Nexora Tunnel.${NC}\n" "$unit"
     confirm '¿Actuar sobre este servicio de todos modos?' || { pause_menu; return; }
   fi
   case "$action" in restart) systemctl restart "$unit";; start) systemctl enable --now "$unit";; stop) systemctl stop "$unit";; logs) journalctl -u "$unit" -n 100 --no-pager;; esac
@@ -272,7 +272,7 @@ utilities_menu() {
   while true; do
     clear_screen; top; title "${WHITE}${BOLD}UTILIDADES DEL SERVIDOR${NC}"; sep
     item 1 'Estado de módulos'; item 2 'Diagnóstico completo'; item 3 'Puertos'; item 4 'Firewall'; item 5 'CPU/RAM/Disco'
-    item 6 'Activar BBR'; item 7 'Errores recientes'; item 8 'Estado de licencia'; item 9 'Actualizar Hex Tunnel'; item 0 "${GRAY}Atrás${NC}"; bottom
+    item 6 'Activar BBR'; item 7 'Errores recientes'; item 8 'Estado de licencia'; item 9 'Actualizar Nexora Tunnel'; item 0 "${GRAY}Atrás${NC}"; bottom
     read -r -p 'Selecciona una opción: ' op
     case "$op" in
       1) clear_screen; hextunnel status; pause_menu;; 2) clear_screen; hextunnel doctor || true; pause_menu;; 3) clear_screen; ss -lntup; pause_menu;;
@@ -317,7 +317,7 @@ main_menu() {
     clear_screen; header; printf '\n'; top; title "${WHITE}${BOLD}MENÚ PRINCIPAL${NC}"; sep
     pair 01 'Cuentas SSH' 02 'Cuentas Xray'; pair 03 'Cuentas Hysteria' 04 'Cuentas Hysteria 2'
     pair 05 'Cuentas ZiVPN' 06 'Conexiones activas'; pair 07 'Control de servicios' 08 'Backup y restaurar'
-    pair 09 'Utilidades' 10 'Configuración avanzada'; pair 11 'Reiniciar servidor' 12 'Actualizar Hex Tunnel'
+    pair 09 'Utilidades' 10 'Configuración avanzada'; pair 11 'Reiniciar servidor' 12 'Actualizar Nexora Tunnel'
     pair 13 'Estado de licencia' 00 'Salir'; bottom; printf '\n'
     read -r -p 'Selecciona una opción: ' op
     case "$op" in

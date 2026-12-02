@@ -106,7 +106,7 @@ EOF
 
   install_systemd_unit hextunnel-health.service 644 <<'EOF'
 [Unit]
-Description=Hex Tunnel health audit
+Description=Nexora Tunnel health audit
 After=network-online.target
 Wants=network-online.target
 
@@ -128,7 +128,7 @@ ReadWritePaths=/var/log/hextunnel /var/lib/hextunnel
 EOF
   install_systemd_unit hextunnel-health.timer 644 <<'EOF'
 [Unit]
-Description=Run Hex Tunnel health audit periodically
+Description=Run Nexora Tunnel health audit periodically
 
 [Timer]
 OnBootSec=3min

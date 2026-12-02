@@ -38,7 +38,7 @@ join_by() {
 }
 
 require_root() {
-  [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "Hex Tunnel debe ejecutarse como root."
+  [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "Nexora Tunnel debe ejecutarse como root."
 }
 
 ensure_dir() {

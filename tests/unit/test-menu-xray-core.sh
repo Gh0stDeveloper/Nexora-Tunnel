@@ -66,7 +66,7 @@ EOF
 FAKE_ZIP_SHA="$(sha256sum "$TMPDIR_TEST/fake-xray.zip" | awk '{print $1}')"
 
 stage installs-26-3-27-and-registers
-RED='' GREEN='' YELLOW='' NC=''
+RED='' GREEN='' YELLOW='' BLUE='' NC=''
 export FAKE_ZIP="$TMPDIR_TEST/fake-xray.zip" FAKE_ZIP_SHA
 export SYSTEMCTL_CALLS
 pause_return() { :; }

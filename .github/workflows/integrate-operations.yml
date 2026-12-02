@@ -109,7 +109,7 @@ jobs:
           sed -i 's/^          //' docs/LICENSE_VALIDATION.md
 
           cat > README.md <<'EOF'
-          # Hex Tunnel Script
+          # Nexora Tunnel Script
 
           Instalador modular y transaccional para VPS Debian/Ubuntu. La fuente mantenible es Bash en `lib/`, `modules/`, `bin/` y `templates/`; no depende de generadores Python.
 

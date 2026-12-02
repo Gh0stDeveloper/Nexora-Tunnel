@@ -5,7 +5,7 @@ umask 077
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || { echo "ERROR: el preflight debe ejecutarse como root." >&2; exit 1; }
 
 ROOT="${HEXTUNNEL_PACKAGE_ROOT:-${HEXTUNNEL_PRIVATE_PACKAGE_ROOT:-${HEXTUNNEL_BETA_PACKAGE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}}}"
-[[ -f "$ROOT/lib/common.sh" ]] || { echo "ERROR: paquete Hex Tunnel incompleto." >&2; exit 1; }
+[[ -f "$ROOT/lib/common.sh" ]] || { echo "ERROR: paquete Nexora Tunnel incompleto." >&2; exit 1; }
 
 WARP_RECOVERY="$ROOT/bin/hextunnel-cloudflare-warp"
 LEGACY_RECOVERY="$ROOT/bin/hextunnel-recover-legacy-partial"
@@ -41,7 +41,7 @@ load_runtime_config
 load_hextunnel_secrets
 load_module_registry
 
-ui_header "HEX TUNNEL · INSTALACIÓN"
+ui_header "NEXORA TUNNEL · INSTALACIÓN"
 ui_step "Iniciando instalación"
 ui_phase 1 6 "Revisando sistema, arquitectura y recursos"
 ui_step "Revisando puertos requeridos"

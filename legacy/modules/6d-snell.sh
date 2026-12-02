@@ -106,5 +106,5 @@ fi
 echo "Snell v4 instalado en el puerto TCP $SNELL_PORT."
 echo "Servidor: ${DOMAIN}:${SNELL_PORT}  (version=4)"
 echo "PSK de Snell (visible, es la única credencial): $(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf)"
-echo "Línea Surge: HexTunnel = snell, ${DOMAIN}, ${SNELL_PORT}, psk=$(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf), version=4, tfo=true"
+echo "Línea Surge: Nexora Tunnel = snell, ${DOMAIN}, ${SNELL_PORT}, psk=$(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf), version=4, tfo=true"
 echo "Snell no tiene cuentas por usuario: quien tenga la PSK puede usar el servidor."

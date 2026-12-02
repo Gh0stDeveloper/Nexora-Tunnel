@@ -32,7 +32,7 @@ ui_colors_init() {
 ui_colors_init
 
 ui_header() {
-  local title="${1:-HEX TUNNEL}"
+  local title="${1:-NEXORA TUNNEL}"
   printf '\n%s╭──────────────────────────────────────────────────────────╮%s\n' "$UI_CYAN" "$UI_RESET" >&2
   printf '%s│%s %-56s %s│%s\n' "$UI_CYAN" "$UI_WHITE" "$title" "$UI_CYAN" "$UI_RESET" >&2
   printf '%s╰──────────────────────────────────────────────────────────╯%s\n' "$UI_CYAN" "$UI_RESET" >&2
