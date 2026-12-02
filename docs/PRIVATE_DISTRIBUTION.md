@@ -22,7 +22,7 @@ El servidor o el comando generado por el bot debe establecer:
 
 ```bash
 NEXORA_TUNNEL_DISTRIBUTION_ENDPOINT="https://panel.example.com/api/v1/install/authorize"
-NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_URL="https://panel.example.com/.well-known/hextunnel-license-public.pem"
+NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_URL="https://panel.example.com/.well-known/nexora-tunnel-license-public.pem"
 NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_SHA256="<sha256-de-64-caracteres>"
 ```
 
@@ -40,7 +40,7 @@ La key del cliente no debe incluirse en el mensaje del bot. El bootstrap la soli
   "ip": "203.0.113.10",
   "nonce": "48-caracteres-hex",
   "timestamp": 1785080000,
-  "product": "hextunnel",
+  "product": "nexora-tunnel",
   "action": "install"
 }
 ```
@@ -109,7 +109,7 @@ Puede incluir el resto del panel, menús, módulos, plantillas y configuraciones
 Cuando existan el dominio y el SHA-256 reales:
 
 ```bash
-sudo apt-get update -y && sudo apt-get install -y curl ca-certificates && curl -fsSL "https://panel.example.com/install.sh" -o /tmp/nexora-tunnel-install.sh && chmod 700 /tmp/nexora-tunnel-install.sh && sudo NEXORA_TUNNEL_DISTRIBUTION_ENDPOINT="https://panel.example.com/api/v1/install/authorize" NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_URL="https://panel.example.com/.well-known/hextunnel-license-public.pem" NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_SHA256="<SHA256>" /tmp/nexora-tunnel-install.sh
+sudo apt-get update -y && sudo apt-get install -y curl ca-certificates && curl -fsSL "https://panel.example.com/install.sh" -o /tmp/nexora-tunnel-install.sh && chmod 700 /tmp/nexora-tunnel-install.sh && sudo NEXORA_TUNNEL_DISTRIBUTION_ENDPOINT="https://panel.example.com/api/v1/install/authorize" NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_URL="https://panel.example.com/.well-known/nexora-tunnel-license-public.pem" NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_SHA256="<SHA256>" /tmp/nexora-tunnel-install.sh
 ```
 
 No se debe usar `apt upgrade -y` en el comando de instalación.

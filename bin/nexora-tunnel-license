@@ -8,15 +8,13 @@ TOKEN_FILE="$STATE_DIR/activation.token"
 PUBLIC_KEY_FILE="${NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_FILE:-$STATE_DIR/license-public.pem}"
 LOCK_FILE="${NEXORA_TUNNEL_LICENSE_LOCK_FILE:-/run/lock/nexora-tunnel-license.lock}"
 LEASE_ENDPOINT="${NEXORA_TUNNEL_LEASE_ENDPOINT:-https://ghostdeveloperkeys.duckdns.org/api/v1/licenses/lease}"
-PUBLIC_KEY_URL="${NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_URL:-https://ghostdeveloperkeys.duckdns.org/.well-known/hextunnel-license-public.pem}"
+PUBLIC_KEY_URL="${NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_URL:-https://ghostdeveloperkeys.duckdns.org/.well-known/nexora-tunnel-license-public.pem}"
 # LICENSE_PRODUCT_PROTOCOL — valor de `product` del protocolo de licencias.
-# El servidor de licencias es externo al repo y no está confirmado que
-# acepte `nexora-tunnel`: el valor que viaja al servidor y el que se exige
-# en su respuesta SE QUEDA en `hextunnel` (Fase 10). Todo el código
-# alrededor usa el nombre nuevo; solo este literal conserva el valor viejo,
-# en esta única constante. Igual que el nombre del archivo de la clave
-# pública en PUBLIC_KEY_URL (ruta del servidor, tampoco renombrada).
-LICENSE_PRODUCT_PROTOCOL="hextunnel"
+# Renombre limpio a `nexora-tunnel` (2026-12-02, sin compatibilidad): el
+# servidor de licencias publica la clave pública bajo el nombre
+# nexora-tunnel-license-public.pem y acepta `nexora-tunnel` como producto.
+# La clave en sí no cambia, así que PUBLIC_KEY_SHA256 sigue siendo válido.
+LICENSE_PRODUCT_PROTOCOL="nexora-tunnel"
 PUBLIC_KEY_SHA256="${NEXORA_TUNNEL_LICENSE_PUBLIC_KEY_SHA256:-804f9b029d39dd9c9ba4246bcecf3cd9963a5555491f7da8dfc3cc6d24f6ec3e}"
 DEFAULT_RESELLER="Nexora Tunnel Bot Gen"
 

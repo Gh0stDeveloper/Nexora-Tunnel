@@ -106,13 +106,13 @@ cat > "$TMP/lease.payload" <<EOF
 status=active
 lease_expires_at=$new_lease
 subject=203.0.113.10
-product=hextunnel
+product=nexora-tunnel
 activation_id=$activation_id
 EOF
 openssl dgst -sha256 -sign "$TMP/private.pem" -out "$TMP/lease.sig" "$TMP/lease.payload"
 signature="$(base64 -w0 "$TMP/lease.sig")"
 jq -n --arg lease "$new_lease" --arg activation_id "$activation_id" --arg signature "$signature" \
-  '{status:"active",lease_expires_at:$lease,subject:"203.0.113.10",product:"hextunnel",activation_id:$activation_id,signature:$signature}' \
+  '{status:"active",lease_expires_at:$lease,subject:"203.0.113.10",product:"nexora-tunnel",activation_id:$activation_id,signature:$signature}' \
   > "$TMP/lease-response.json"
 
 mkdir -p "$TMP/mock-bin"
