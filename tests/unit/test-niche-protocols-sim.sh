@@ -55,9 +55,18 @@ fi
 if [[ "$1" == "version" ]]; then echo "v2.11.7-naive2"; exit 0; fi
 exit 0
 EOF_STUB
-chmod +x "$T/bin/systemctl" "$T/bin/mtg" "$T/bin/brook" "$T/bin/caddy-naive"
+cat > "$T/bin/snell-server" <<'EOF_STUB'
+#!/bin/bash
+exit 0
+EOF_STUB
+chmod +x "$T/bin/systemctl" "$T/bin/mtg" "$T/bin/brook" "$T/bin/caddy-naive" "$T/bin/snell-server"
 export PATH="$T/bin:$PATH"
 export NICHE_SIM_SYSLOG="$SYSLOG"
+# Estado "instalado" para las guardas proto_*: unidades falsas en
+# PROTO_UNIT_DIR (los binarios ya están en PATH y las configs se siembran abajo).
+mkdir -p "$T/units"
+for _u in mtproto.service naiveproxy.service snell-server.service brook-server.service; do : > "$T/units/$_u"; done
+export PROTO_UNIT_DIR="$T/units"
 
 # --- Globales del menú (rutas redirigidas al tmp) ---
 # Se exportan: las usan las funciones nicho importadas (externas al
@@ -118,6 +127,16 @@ else
   echo "ni menu.sh ni menu-snippet.sh traen las funciones nicho" >&2
   exit 1
 fi
+# Las funciones nicho llaman a proto_* (guardas de la opción 18):
+# se extraen también de menu.sh y se anteponen al bloque nicho.
+PROTO_FUNCS="$T/proto-funcs.sh"
+: > "$PROTO_FUNCS"
+for fn in _proto_display_name _proto_bin _proto_unit_exists _proto_xray_has_inbound proto_is_installed proto_status_line proto_require_installed; do
+  awk "/^${fn}\(\) \{/,/^}/" "$MENU" >> "$PROTO_FUNCS"
+  printf '\n' >> "$PROTO_FUNCS"
+done
+[[ -s "$PROTO_FUNCS" ]] || { echo "no se extrajeron las funciones proto_* de menu.sh" >&2; exit 1; }
+{ cat "$PROTO_FUNCS"; cat "$FUNCS"; } > "$FUNCS.tmp" && mv "$FUNCS.tmp" "$FUNCS"
 # shellcheck disable=SC1090
 source "$FUNCS"
 
@@ -125,6 +144,7 @@ source "$FUNCS"
 printf '%s\n' "eeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa676f6f676c652e636f6d" > "$MTPROTO_SECRET_FILE"
 printf 'probe-0123456789abcdef.invalid\n' > "$NAIVE_PROBE_FILE"
 : > "$NAIVE_USER_DB"
+: > "$NAIVE_CONFIG"
 : > "$BROOK_USER_DB"
 printf '[snell-server]\nlisten = 0.0.0.0:8446\npsk = 0123456789abcdef0123456789abcdef\nipv6 = false\n' > "$SNELL_CONFIG"
 

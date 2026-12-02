@@ -616,6 +616,7 @@ list_zivpn() {
 
 add_wireguard() {
   local new_user days exp_date _limit _snap _ip _last _priv _pub _psk _srv_pub
+  proto_require_installed wireguard || { pause_return; return; }
   echo -e "\n${BLUE}AGREGAR PEER WIREGUARD${NC}"
   read -rp " Nombre de usuario: " new_user
   if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
@@ -672,6 +673,7 @@ EOF_WG_CLIENT
 }
 del_wireguard() {
   local del_id del_user total _snap
+  proto_require_installed wireguard || { pause_return; return; }
   [[ -s "$WG_USER_DB" ]] || { echo -e "${RED}No hay peers WireGuard.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | IP: " $2 " | Exp: " $3}' "$WG_USER_DB"
   read -rp " ID a eliminar: " del_id
@@ -695,6 +697,7 @@ del_wireguard() {
 }
 extend_wireguard() {
   local ext_id ext_days current_exp base new_exp total _snap
+  proto_require_installed wireguard || { pause_return; return; }
   [[ -s "$WG_USER_DB" ]] || { echo -e "${RED}No hay peers WireGuard.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | IP: " $2 " | Exp: " $3}' "$WG_USER_DB"
   read -rp " ID a extender: " ext_id
@@ -719,6 +722,7 @@ extend_wireguard() {
   pause_return
 }
 list_wireguard() {
+  if ! proto_is_installed wireguard; then proto_status_line wireguard "WireGuard (UDP 51820)"; pause_return; return; fi
   local today total_active total
   today="$(date +%Y-%m-%d)"
   echo -e "\n${BLUE}PEERS WIREGUARD${NC}"
@@ -730,6 +734,7 @@ list_wireguard() {
   pause_return
 }
 show_wireguard() {
+  if ! proto_is_installed wireguard; then proto_status_line wireguard "WireGuard (UDP 51820)"; pause_return; return; fi
   local show_id show_user total
   [[ -s "$WG_USER_DB" ]] || { echo -e "${RED}No hay peers WireGuard.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | IP: " $2 " | Exp: " $3}' "$WG_USER_DB"
@@ -748,6 +753,7 @@ show_wireguard() {
 }
 add_openvpn() {
   local new_user days exp_date _limit _snap
+  proto_require_installed openvpn || { pause_return; return; }
   echo -e "\n${BLUE}AGREGAR CUENTA OPENVPN${NC}"
   read -rp " Nombre de usuario: " new_user
   if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
@@ -782,6 +788,7 @@ add_openvpn() {
 }
 del_openvpn() {
   local del_id del_user total _snap
+  proto_require_installed openvpn || { pause_return; return; }
   [[ -s "$OVPN_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenVPN.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OVPN_USER_DB"
   read -rp " ID a eliminar: " del_id
@@ -804,6 +811,7 @@ del_openvpn() {
 }
 extend_openvpn() {
   local ext_id ext_days current_exp base new_exp total _snap
+  proto_require_installed openvpn || { pause_return; return; }
   [[ -s "$OVPN_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenVPN.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OVPN_USER_DB"
   read -rp " ID a extender: " ext_id
@@ -828,6 +836,7 @@ extend_openvpn() {
   pause_return
 }
 list_openvpn() {
+  if ! proto_is_installed openvpn; then proto_status_line openvpn "OpenVPN (TCP+UDP 1194)"; pause_return; return; fi
   local today total_active total
   today="$(date +%Y-%m-%d)"
   echo -e "\n${BLUE}CUENTAS OPENVPN${NC}"
@@ -839,6 +848,7 @@ list_openvpn() {
   pause_return
 }
 show_openvpn() {
+  if ! proto_is_installed openvpn; then proto_status_line openvpn "OpenVPN (TCP+UDP 1194)"; pause_return; return; fi
   local show_id show_user total
   [[ -s "$OVPN_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenVPN.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OVPN_USER_DB"
@@ -861,6 +871,7 @@ show_openvpn() {
 }
 add_ikev2() {
   local new_user new_pass days exp_date _limit _snap
+  proto_require_installed ikev2 || { pause_return; return; }
   echo -e "\n${BLUE}AGREGAR CUENTA IKEv2${NC}"
   read -rp " Nombre de usuario: " new_user
   if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
@@ -895,6 +906,7 @@ add_ikev2() {
 }
 del_ikev2() {
   local del_id del_user total _snap
+  proto_require_installed ikev2 || { pause_return; return; }
   [[ -s "$IKEV2_USER_DB" ]] || { echo -e "${RED}No hay cuentas IKEv2.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$IKEV2_USER_DB"
   read -rp " ID a eliminar: " del_id
@@ -917,6 +929,7 @@ del_ikev2() {
 }
 extend_ikev2() {
   local ext_id ext_days current_exp base new_exp total _snap
+  proto_require_installed ikev2 || { pause_return; return; }
   [[ -s "$IKEV2_USER_DB" ]] || { echo -e "${RED}No hay cuentas IKEv2.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$IKEV2_USER_DB"
   read -rp " ID a extender: " ext_id
@@ -941,6 +954,7 @@ extend_ikev2() {
   pause_return
 }
 list_ikev2() {
+  if ! proto_is_installed ikev2; then proto_status_line ikev2 "IKEv2 (UDP 500/4500)"; pause_return; return; fi
   local today total_active total
   today="$(date +%Y-%m-%d)"
   echo -e "\n${BLUE}CUENTAS IKEv2${NC}"
@@ -952,6 +966,7 @@ list_ikev2() {
   pause_return
 }
 show_ikev2() {
+  if ! proto_is_installed ikev2; then proto_status_line ikev2 "IKEv2 (UDP 500/4500)"; pause_return; return; fi
   local show_id show_user show_pass total
   [[ -s "$IKEV2_USER_DB" ]] || { echo -e "${RED}No hay cuentas IKEv2.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$IKEV2_USER_DB"
@@ -969,6 +984,7 @@ show_ikev2() {
 }
 add_openconnect() {
   local new_user new_pass days exp_date _limit _snap
+  proto_require_installed openconnect || { pause_return; return; }
   echo -e "\n${BLUE}AGREGAR CUENTA OPENCONNECT${NC}"
   read -rp " Nombre de usuario: " new_user
   if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (letra inicial, 3-32 caracteres, letras/números/_ . -).${NC}"; pause_return; return; fi
@@ -1003,6 +1019,7 @@ add_openconnect() {
 }
 del_openconnect() {
   local del_id del_user total _snap
+  proto_require_installed openconnect || { pause_return; return; }
   [[ -s "$OCSERV_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenConnect.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OCSERV_USER_DB"
   read -rp " ID a eliminar: " del_id
@@ -1025,6 +1042,7 @@ del_openconnect() {
 }
 extend_openconnect() {
   local ext_id ext_days current_exp base new_exp total _snap
+  proto_require_installed openconnect || { pause_return; return; }
   [[ -s "$OCSERV_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenConnect.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OCSERV_USER_DB"
   read -rp " ID a extender: " ext_id
@@ -1049,6 +1067,7 @@ extend_openconnect() {
   pause_return
 }
 list_openconnect() {
+  if ! proto_is_installed openconnect; then proto_status_line openconnect "OpenConnect (TCP 8447)"; pause_return; return; fi
   local today total_active total
   today="$(date +%Y-%m-%d)"
   echo -e "\n${BLUE}CUENTAS OPENCONNECT${NC}"
@@ -1060,6 +1079,7 @@ list_openconnect() {
   pause_return
 }
 show_openconnect() {
+  if ! proto_is_installed openconnect; then proto_status_line openconnect "OpenConnect (TCP 8447)"; pause_return; return; fi
   local show_id show_user show_pass total
   [[ -s "$OCSERV_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenConnect.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OCSERV_USER_DB"
@@ -1384,6 +1404,7 @@ add_tuic() {
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}CREAR CUENTA TUIC${NC}"
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
+    proto_require_installed tuic || { pause_return; return; }
     read -rp " Usuario: " user
     [[ "$user" =~ ^[A-Za-z0-9._-]+$ ]] || { echo -e "\n${RED}Usuario inválido.${NC}"; pause_return; return; }
     if awk -v u="$user" '$1 == u {found=1} END {exit !found}' "$TUIC_USER_DB" 2>/dev/null; then
@@ -1440,6 +1461,7 @@ del_tuic() {
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}ELIMINAR USUARIO TUIC${NC}"
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
+    proto_require_installed tuic || { pause_return; return; }
     [ -s "$TUIC_USER_DB" ] || { echo "No se encontraron usuarios TUIC."; pause_return; return; }
     nl -w2 -s'. ' "$TUIC_USER_DB"
     read -rp " ID de usuario a eliminar: " id
@@ -1468,6 +1490,7 @@ extend_tuic() {
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}EXTENDER USUARIO TUIC${NC}"
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
+    proto_require_installed tuic || { pause_return; return; }
     [ -s "$TUIC_USER_DB" ] || { echo "No se encontraron usuarios TUIC."; pause_return; return; }
     nl -w2 -s'. ' "$TUIC_USER_DB"
     read -rp " ID de usuario a renovar: " id
@@ -1490,6 +1513,7 @@ extend_tuic() {
     pause_return
 }
 list_tuic() {
+    if ! proto_is_installed tuic; then proto_status_line tuic "TUIC (UDP 443)"; pause_return; return; fi
     clear
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}LISTA DE USUARIOS TUIC${NC}"
@@ -1498,6 +1522,7 @@ list_tuic() {
     pause_return
 }
 show_tuic() {
+    if ! proto_is_installed tuic; then proto_status_line tuic "TUIC (UDP 443)"; pause_return; return; fi
     clear
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                 ${BOLD}ENLACE TUIC${NC}"
@@ -1527,7 +1552,7 @@ show_mtproto() {
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                 ${BOLD}ENLACE Y SECRETO MTPROTO${NC}"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-  [[ -s "$MTPROTO_SECRET_FILE" ]] || { echo -e "${RED}MTProto no está instalado o no tiene secreto.${NC}"; pause_return; return; }
+  if ! proto_is_installed mtproto; then proto_status_line mtproto "MTProto (TCP 8444)"; pause_return; return; fi
   secret="$(cat "$MTPROTO_SECRET_FILE")"
   echo -e " Servidor: ${YELLOW}${DOMAIN}:${MTPROTO_PORT}${NC}"
   echo -e " Secreto (visible): ${YELLOW}${secret}${NC}"
@@ -1539,6 +1564,7 @@ show_mtproto() {
 
 regenerate_mtproto() {
   local new_secret=""
+  proto_require_installed mtproto || { pause_return; return; }
   clear
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                 ${BOLD}REGENERAR SECRETO MTPROTO${NC}"
@@ -1610,6 +1636,7 @@ rebuild_naiveproxy_caddyfile() {
 
 add_naiveproxy() {
   local new_user new_pass days exp_date _snap
+  proto_require_installed naiveproxy || { pause_return; return; }
   echo -e "\n${BLUE}AGREGAR CUENTA NAÏVEPROXY${NC}"
   read -rp " Usuario: " new_user
   if ! valid_username "$new_user"; then echo -e "${RED}Error: usuario inválido (3-32 caracteres, letra inicial, letras/números/_/./-).${NC}"; pause_return; return; fi
@@ -1642,6 +1669,7 @@ add_naiveproxy() {
 
 del_naiveproxy() {
   local del_id del_user total _snap
+  proto_require_installed naiveproxy || { pause_return; return; }
   [[ -s "$NAIVE_USER_DB" ]] || { echo -e "${RED}No hay cuentas NaïveProxy.${NC}"; pause_return; return; }
   total=$(wc -l < "$NAIVE_USER_DB")
   if (( total <= 1 )); then
@@ -1669,6 +1697,7 @@ del_naiveproxy() {
 
 extend_naiveproxy() {
   local ext_id ext_days current_exp base new_exp total _snap
+  proto_require_installed naiveproxy || { pause_return; return; }
   [[ -s "$NAIVE_USER_DB" ]] || { echo -e "${RED}No hay cuentas NaïveProxy.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$NAIVE_USER_DB"
   read -rp " ID a extender: " ext_id
@@ -1694,6 +1723,7 @@ extend_naiveproxy() {
 }
 
 list_naiveproxy() {
+  if ! proto_is_installed naiveproxy; then proto_status_line naiveproxy "NaïveProxy (TCP 8445)"; pause_return; return; fi
   local today total_active total
   today="$(date +%Y-%m-%d)"
   echo -e "\n${BLUE}CUENTAS NAÏVEPROXY${NC}"
@@ -1706,6 +1736,7 @@ list_naiveproxy() {
 }
 
 show_naiveproxy() {
+  if ! proto_is_installed naiveproxy; then proto_status_line naiveproxy "NaïveProxy (TCP 8445)"; pause_return; return; fi
   local id user pass
   [[ -s "$NAIVE_USER_DB" ]] || { echo -e "${RED}No hay cuentas NaïveProxy.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$NAIVE_USER_DB"
@@ -1740,7 +1771,7 @@ show_snell() {
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                 ${BOLD}PSK Y LÍNEA SNELL${NC}"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-  [[ -s "$SNELL_CONFIG" ]] || { echo -e "${RED}Snell no está instalado.${NC}"; pause_return; return; }
+  if ! proto_is_installed snell; then proto_status_line snell "Snell (TCP 8446)"; pause_return; return; fi
   psk="$(snell_psk_get)"
   [[ -n "$psk" ]] || { echo -e "${RED}No se pudo leer la PSK de Snell.${NC}"; pause_return; return; }
   ver="$(cat /etc/snell/version.txt 2>/dev/null || echo "v4")"
@@ -1755,6 +1786,7 @@ show_snell() {
 
 regenerate_snell() {
   local new_psk=""
+  proto_require_installed snell || { pause_return; return; }
   clear
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                 ${BOLD}REGENERAR PSK DE SNELL${NC}"
@@ -1806,6 +1838,7 @@ print_brook_link() {
 
 add_brook() {
   local new_user new_pass days exp_date _snap
+  proto_require_installed brook || { pause_return; return; }
   echo -e "\n${BLUE}AGREGAR CUENTA BROOK${NC}"
   if [[ -s "$BROOK_USER_DB" ]]; then
     echo -e "${RED}Brook ya tiene una cuenta: el servidor usa una sola contraseña compartida.${NC}"
@@ -1840,6 +1873,7 @@ add_brook() {
 
 del_brook() {
   local del_id del_user _snap
+  proto_require_installed brook || { pause_return; return; }
   [[ -s "$BROOK_USER_DB" ]] || { echo -e "${RED}No hay cuentas Brook.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$BROOK_USER_DB"
   read -rp " ID a eliminar: " del_id
@@ -1866,6 +1900,7 @@ del_brook() {
 
 extend_brook() {
   local ext_id ext_days current_exp base new_exp total _snap
+  proto_require_installed brook || { pause_return; return; }
   [[ -s "$BROOK_USER_DB" ]] || { echo -e "${RED}No hay cuentas Brook.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$BROOK_USER_DB"
   read -rp " ID a extender: " ext_id
@@ -1891,6 +1926,7 @@ extend_brook() {
 }
 
 list_brook() {
+  if ! proto_is_installed brook; then proto_status_line brook "Brook (TCP 9999)"; pause_return; return; fi
   local today total_active total
   today="$(date +%Y-%m-%d)"
   echo -e "\n${BLUE}CUENTAS BROOK${NC}"
@@ -1903,6 +1939,7 @@ list_brook() {
 }
 
 show_brook() {
+  if ! proto_is_installed brook; then proto_status_line brook "Brook (TCP 9999)"; pause_return; return; fi
   local id user pass
   [[ -s "$BROOK_USER_DB" ]] || { echo -e "${RED}No hay cuentas Brook.${NC}"; pause_return; return; }
   awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$BROOK_USER_DB"
@@ -1921,6 +1958,7 @@ show_brook() {
 
 regenerate_brook() {
   local user exp_date new_pass _snap
+  proto_require_installed brook || { pause_return; return; }
   [[ -s "$BROOK_USER_DB" ]] || { echo -e "${RED}No hay cuentas Brook.${NC}"; pause_return; return; }
   user=$(awk 'NR==1{print $1}' "$BROOK_USER_DB")
   exp_date=$(awk 'NR==1{print $3}' "$BROOK_USER_DB")
@@ -2417,6 +2455,7 @@ add_xray_reality() {
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}CREAR CUENTA VLESS + REALITY${NC}"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
+  proto_require_installed reality || { pause_return; return; }
   read -rp " Nombre de usuario: " user
   _xray_dup=0
   for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt; do
@@ -2483,6 +2522,7 @@ add_xray_shadowsocks() {
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "                   ${BOLD}CREAR CUENTA SHADOWSOCKS${NC}"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
+  proto_require_installed shadowsocks || { pause_return; return; }
   echo -e " [1] Shadowsocks 2022 (2022-blake3-aes-256-gcm, puerto 8388)"
   echo -e " [2] Shadowsocks legacy (aes-256-gcm, puerto 8389)"
   read -rp " Selecciona método: " _ss_choice
@@ -3208,6 +3248,1635 @@ change_slipstream() {
     pause_return
 }
 
+# --- INSTALAR PROTOCOLOS (opción 18) — Nexora Tunnel ---
+# Bloque autocontenido para legacy/menu/menu.sh (ancla: justo antes de
+# install_slipstream()). Adapta los pasos de legacy/modules/66-tuic.sh
+# … 6e-brook.sh y 50-xray.sh (mismos puertos, rutas, versiones fijadas,
+# helpers y crons); NO hace `source` de ningún módulo (son código
+# lineal de nivel superior) ni ejecuta el instalador completo.
+# Reglas: solo BLUE/WHITE/RED/YELLOW/NC/BOLD; nombre "Nexora Tunnel";
+# contraseñas visibles (nunca `read -s`); sin cambios de firewall en
+# vivo (sin `iptables` directo ni `netfilter-persistent save` — los
+# puertos ya están en 40-base.sh; las unidades *-nat.service de los
+# módulos se escriben tal cual porque restauran el MASQUERADE necesario
+# para el enrutado); sin reboot. Cada función conserva users.txt,
+# claves, PSK y secretos existentes (solo crea valores por defecto si
+# no existen) y es idempotente. DOMAIN viene de menu.sh (L27).
+# Ver DESIGN.md (matriz de detección, enfoque por protocolo) y
+# SPLICE.md (anclas de inserción y guardas) en work/install-draft/.
+
+# --- Ayudantes internos (prefijo _proto_) ---
+
+# _proto_display_name <clave> — nombre visible del protocolo.
+_proto_display_name() {
+  case "${1:-}" in
+    tuic) echo "TUIC" ;;
+    wireguard) echo "WireGuard" ;;
+    openvpn) echo "OpenVPN" ;;
+    ikev2) echo "IKEv2" ;;
+    openconnect) echo "OpenConnect" ;;
+    mtproto) echo "MTProto" ;;
+    naiveproxy) echo "NaïveProxy" ;;
+    snell) echo "Snell" ;;
+    brook) echo "Brook" ;;
+    reality) echo "VLESS + Reality" ;;
+    shadowsocks) echo "Shadowsocks" ;;
+    xray) echo "Xray" ;;
+    hysteria) echo "Hysteria v1" ;;
+    hysteria2) echo "Hysteria 2" ;;
+    zivpn) echo "ZiVPN" ;;
+    slowdns) echo "SlowDNS" ;;
+    udp-custom) echo "UDP Custom" ;;
+    slipstream) echo "SlipStream" ;;
+    ssh) echo "SSH" ;;
+    *) echo "${1:-desconocido}" ;;
+  esac
+}
+
+# _proto_bin <comando> — 0 si el binario está en PATH.
+_proto_bin() { command -v "$1" >/dev/null 2>&1; }
+
+# _proto_unit_exists <unidad> — 0 si existe el archivo de unidad.
+# PROTO_UNIT_DIR (solo tests) se comprueba antes que los directorios
+# reales; en la caja siempre está vacío y no cambia nada.
+_proto_unit_exists() {
+  local unit="$1"
+  if [[ -n "${PROTO_UNIT_DIR:-}" && -f "$PROTO_UNIT_DIR/$unit" ]]; then return 0; fi
+  [[ -f "/etc/systemd/system/$unit" || -f "/lib/systemd/system/$unit" || -f "/usr/lib/systemd/system/$unit" ]]
+}
+
+# _proto_xray_has_inbound <tag> — 0 si config.json trae ese inbound.
+_proto_xray_has_inbound() {
+  local tag="$1" cfg="${XRAY_CONFIG:-/etc/xray/config.json}"
+  [[ -f "$cfg" ]] || return 1
+  if command -v jq >/dev/null 2>&1; then
+    jq -e --arg t "$tag" '.inbounds[]? | select(.tag == $t)' "$cfg" >/dev/null 2>&1
+  else
+    grep -Fq "\"tag\": \"$tag\"" "$cfg"
+  fi
+}
+
+# _proto_service_ok <unidad> — 0 si el servicio quedó activo; si no,
+# imprime cómo revisarlo. La usa cada install_*() al final.
+_proto_service_ok() {
+  local unit="$1"
+  if systemctl is-active --quiet "$unit" 2>/dev/null; then return 0; fi
+  echo -e "${RED}Error: el servicio $unit no quedó activo; revisa 'journalctl -u $unit -n 50 --no-pager'.${NC}"
+  return 1
+}
+
+# _proto_rand_hex <bytes-hex> — hex aleatorio (openssl, con respaldo).
+_proto_rand_hex() {
+  local n="${1:-16}"
+  openssl rand -hex "$n" 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'
+}
+
+# _proto_expiry_plus365 — fecha de expiración por defecto (+365 días).
+_proto_expiry_plus365() { date -d '+365 days' +%Y-%m-%d 2>/dev/null || date +%Y-%m-%d; }
+
+# _proto_tunnel_check <etiqueta> — aviso canónico del túnel (misma
+# lógica que update_warn_tunnel_session() en lib/update-run.sh: IP
+# remota de SSH_CONNECTION comparada con la IP pública de
+# HEXTUNNEL_UPDATE_PUBLIC_IP o https://api.ipify.org). Solo se usa
+# antes de reiniciar Xray (Reality y Shadowsocks). Devuelve 0 para
+# seguir, 1 para abortar sin cambiar nada. Si la sesión NO pasa por
+# el túnel (o no hay SSH_CONNECTION), no pregunta nada y sigue.
+# La frase "La actualización sigue en segundo plano" del actualizador
+# no aplica a una instalación: aquí se pide confirmación explícita.
+_proto_tunnel_check() {
+  local label="$1" remote="" public="" _ans=""
+  [[ -n "${SSH_CONNECTION:-}" ]] || return 0
+  remote="${SSH_CONNECTION%% *}"
+  [[ -n "$remote" ]] || return 0
+  if [[ -n "${HEXTUNNEL_UPDATE_PUBLIC_IP:-}" ]]; then
+    public="$HEXTUNNEL_UPDATE_PUBLIC_IP"
+  elif command -v curl >/dev/null 2>&1; then
+    public="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
+  fi
+  if [[ -z "$public" ]]; then
+    echo -e "${YELLOW}No se pudo determinar la IP pública; no se puede comprobar si la sesión pasa por el túnel.${NC}"
+  elif [[ "$remote" == "$public" ]]; then
+    echo -e "${YELLOW}ADVERTENCIA: instalar ${label} reiniciará Xray.${NC}"
+    echo -e "${YELLOW}Tu sesión pasa por el túnel Xray (IP remota $remote); al reiniciar Xray se cortará. Reconecta directo al puerto 22.${NC}"
+  else
+    return 0
+  fi
+  echo -e "${YELLOW}La configuración actual queda guardada en un respaldo antes del cambio.${NC}"
+  read -rp " ¿Continuar? [s/N]: " _ans
+  case "$_ans" in
+    s|S) return 0 ;;
+    *) echo -e "${YELLOW}Cancelado: no se cambió nada.${NC}"; return 1 ;;
+  esac
+}
+
+# _proto_install_sing_box — instala sing-box con el componente
+# bloqueado (bin/hextunnel-install-locked-component, caso `sing-box`:
+# descarga el .deb con URL y SHA-256 bloqueados, dpkg -i y hold).
+# No incrusta ninguna URL en menu.sh. Devuelve 1 si el helper no
+# existe o falla (entonces install_tuic() falla cerrado indicando
+# instalar Hysteria v1 primero).
+_proto_install_sing_box() {
+  local helper=""
+  if [[ -n "${HEXTUNNEL_PACKAGE_ROOT:-}" && -x "$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component" ]]; then
+    helper="$HEXTUNNEL_PACKAGE_ROOT/bin/hextunnel-install-locked-component"
+  elif [[ -x /opt/hextunnel/bin/hextunnel-install-locked-component ]]; then
+    helper="/opt/hextunnel/bin/hextunnel-install-locked-component"
+  elif command -v hextunnel-install-locked-component >/dev/null 2>&1; then
+    helper="$(command -v hextunnel-install-locked-component)"
+  else
+    return 1
+  fi
+  "$helper" sing-box
+}
+
+# proto_is_installed <clave> — 0 si el protocolo está instalado.
+# Criterio (DESIGN.md §2): binario ejecutable + unidad systemd
+# presente + config presente (y credenciales donde aplica). Para
+# Xray/Reality/Shadowsocks el tercer pilar es el inbound en
+# config.json. Las rutas con ${VAR:-...} usan los globales de menu.sh
+# cuando existen y el valor por defecto en caso contrario (los tests
+# las redirigen a un tmp con esas variables).
+proto_is_installed() {
+  local key="${1:-}"
+  case "$key" in
+    tuic)
+      _proto_bin sing-box && _proto_unit_exists tuic-server.service \
+        && [[ -f "${TUIC_CONFIG:-/etc/tuic/config.json}" && -f "${TUIC_USER_DB:-/etc/tuic/users.txt}" ]]
+      ;;
+    wireguard)
+      _proto_bin wg && { _proto_unit_exists wg-quick@wg0.service || _proto_unit_exists wg-quick@.service; } \
+        && [[ -f "${WG_CONF:-/etc/wireguard/wg0.conf}" && -s "${WG_SERVER_KEY:-/etc/wireguard/server.key}" ]]
+      ;;
+    openvpn)
+      _proto_bin openvpn && _proto_unit_exists openvpn-server@server-tcp.service \
+        && _proto_unit_exists openvpn-server@server-udp.service \
+        && [[ -f "${OVPN_TCP_CONF:-/etc/openvpn/server/server-tcp.conf}" \
+        && -f "${OVPN_UDP_CONF:-/etc/openvpn/server/server-udp.conf}" \
+        && -f "${OVPN_CA:-/etc/openvpn/easy-rsa/pki/ca.crt}" ]]
+      ;;
+    ikev2)
+      _proto_bin ipsec && { _proto_unit_exists strongswan-starter.service || _proto_unit_exists strongswan.service; } \
+        && [[ -f "${IPSEC_CONF:-/etc/ipsec.conf}" && -f "${IKEV2_CA:-/etc/ipsec.d/cacerts/ca-cert.pem}" ]]
+      ;;
+    openconnect)
+      _proto_bin ocserv && _proto_unit_exists ocserv.service \
+        && [[ -f "${OCSERV_CONF:-/etc/ocserv/ocserv.conf}" && -f "${OCSERV_PASSWD:-/etc/ocserv/ocpasswd}" ]]
+      ;;
+    mtproto)
+      _proto_bin mtg && _proto_unit_exists mtproto.service \
+        && [[ -s "${MTPROTO_SECRET_FILE:-/etc/mtproto/secret.txt}" ]]
+      ;;
+    naiveproxy)
+      _proto_bin caddy-naive && _proto_unit_exists naiveproxy.service \
+        && [[ -f "${NAIVE_CONFIG:-/etc/naiveproxy/Caddyfile}" && -f "${NAIVE_USER_DB:-/etc/naiveproxy/users.txt}" ]]
+      ;;
+    snell)
+      _proto_bin snell-server && _proto_unit_exists snell-server.service \
+        && [[ -f "${SNELL_CONFIG:-/etc/snell/snell-server.conf}" ]] \
+        && grep -q '^[[:space:]]*psk[[:space:]]*=' "${SNELL_CONFIG:-/etc/snell/snell-server.conf}" 2>/dev/null
+      ;;
+    brook)
+      _proto_bin brook && _proto_unit_exists brook-server.service \
+        && [[ -f "${BROOK_USER_DB:-/etc/brook/users.txt}" ]]
+      ;;
+    reality)
+      _proto_bin xray && _proto_unit_exists xray.service \
+        && _proto_xray_has_inbound vless-reality \
+        && [[ -s "${XRAY_REALITY_ENV:-/etc/xray/reality.env}" ]]
+      ;;
+    shadowsocks)
+      _proto_bin xray && _proto_unit_exists xray.service \
+        && _proto_xray_has_inbound shadowsocks-2022 \
+        && _proto_xray_has_inbound shadowsocks-legacy \
+        && [[ -f "${XRAY_SS_DB:-/etc/xray/shadowsocks.txt}" ]]
+      ;;
+    xray)
+      _proto_bin xray && _proto_unit_exists xray.service \
+        && [[ -f "${XRAY_CONFIG:-/etc/xray/config.json}" ]]
+      ;;
+    hysteria)
+      _proto_bin sing-box && _proto_unit_exists hysteria-server.service \
+        && [[ -f "${HYST_CONFIG:-/etc/hysteria1/config.json}" && -f "${HYST_USER_DB:-/etc/hysteria1/users.txt}" ]]
+      ;;
+    hysteria2)
+      _proto_bin hysteria2 && _proto_unit_exists hysteria2-server.service \
+        && [[ -f "${HYST2_CONFIG:-/etc/hysteria2/config.json}" && -f "${HYST2_USER_DB:-/etc/hysteria2/users.txt}" ]]
+      ;;
+    zivpn)
+      _proto_bin zivpn && _proto_unit_exists zivpn.service \
+        && [[ -f "${ZIVPN_CONFIG:-/etc/zivpn/config.json}" && -f "${ZIVPN_USER_DB:-/etc/zivpn/users.txt}" ]]
+      ;;
+    slowdns)
+      [[ -x "${SLOWDNS_BIN:-/etc/slowdns/sldns-server}" ]] && _proto_unit_exists server-sldns.service \
+        && [[ -f "${SLOWDNS_KEY:-/etc/slowdns/server.key}" && -f "${SLOWDNS_PUB:-/etc/slowdns/server.pub}" ]]
+      ;;
+    udp-custom)
+      [[ -x "${UDP_CUSTOM_BIN:-/root/udp/udp-custom}" ]] && _proto_unit_exists udp-custom.service \
+        && [[ -f "${UDP_CUSTOM_CONFIG:-/etc/udp-custom/config.json}" || -f /root/udp/config.json ]]
+      ;;
+    slipstream)
+      [[ -x "${SLIPSTREAM_BIN:-/opt/slipstream-rust/target/release/slipstream-server}" ]] \
+        && _proto_unit_exists slipstream.service \
+        && [[ -s "${SLIPSTREAM_DOMAIN_FILE:-/etc/deekayvpn/slipstream_domain.txt}" ]]
+      ;;
+    ssh)
+      _proto_bin sshd && _proto_unit_exists ssh.service \
+        && [[ -f "${SSHD_CONFIG:-/etc/ssh/sshd_config}" ]]
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# proto_status_line <clave> <etiqueta> [prefijo] — una línea de la
+# tabla de estado: etiqueta + INSTALADO (BLUE) / NO INSTALADO (RED).
+# La usan el submenú y las funciones list_*/show_* cuando el
+# protocolo no está instalado (no fallan: informan el estado).
+proto_status_line() {
+  local key="$1" label="$2" prefix="${3:-  }" status=""
+  if proto_is_installed "$key"; then
+    status="${BLUE}INSTALADO${NC}"
+  else
+    status="${RED}NO INSTALADO${NC}"
+  fi
+  printf '%s%-32s %s\n' "$prefix" "$label" "$status"
+}
+
+# proto_require_installed <clave> — guarda estándar para add_*/del_* /
+# extend_*: 0 si instalado; si no, imprime el mensaje estándar y
+# devuelve 1 (la función que llama hace `pause_return; return`).
+proto_require_installed() {
+  local key="$1"
+  if proto_is_installed "$key"; then return 0; fi
+  echo -e "${RED}Error: $(_proto_display_name "$key") no está instalado. Instálalo primero en el menú principal, opción 18 (Instalar protocolos).${NC}"
+  return 1
+}
+
+# --- Submenú INSTALAR PROTOCOLOS (opción 18) ---
+
+# _proto_install_one <clave> <función> — instala un protocolo desde
+# el submenú: si ya está instalado avisa y pide confirmación antes
+# de reinstalar; si no, instala y muestra el resultado.
+_proto_install_one() {
+  local key="$1" fn="$2" _ans=""
+  if proto_is_installed "$key"; then
+    echo -e "${YELLOW}$(_proto_display_name "$key") ya está instalado.${NC}"
+    read -rp " ¿Reinstalar? (se conservan cuentas y claves) [s/N]: " _ans
+    case "$_ans" in
+      s|S) ;;
+      *) echo -e "${YELLOW}Cancelado: no se cambió nada.${NC}"; pause_return; return 0 ;;
+    esac
+  fi
+  if "$fn"; then
+    echo -e "${BLUE}$(_proto_display_name "$key") instalado correctamente.${NC}"
+  else
+    echo -e "${RED}La instalación de $(_proto_display_name "$key") falló; revisa los mensajes de arriba.${NC}"
+  fi
+  pause_return
+}
+
+# _proto_install_all — instala en orden solo los 11 nuevos que
+# falten; los ya instalados se omiten. Al final muestra el resumen.
+_proto_install_all() {
+  local _keys=(tuic wireguard openvpn ikev2 openconnect mtproto naiveproxy snell brook reality shadowsocks)
+  local _ok=0 _fail=0 _skip=0 _k="" _fn=""
+  for _k in "${_keys[@]}"; do
+    if proto_is_installed "$_k"; then
+      echo -e "  $(_proto_display_name "$_k"): ya instalado, se omite."
+      _skip=$((_skip + 1))
+      continue
+    fi
+    case "$_k" in
+      reality) _fn="install_xray_reality" ;;
+      shadowsocks) _fn="install_xray_shadowsocks" ;;
+      *) _fn="install_${_k}" ;;
+    esac
+    echo -e "\n${YELLOW}Instalando $(_proto_display_name "$_k")...${NC}"
+    if "$_fn"; then
+      _ok=$((_ok + 1))
+    else
+      _fail=$((_fail + 1))
+      echo -e "${RED}$(_proto_display_name "$_k") falló.${NC}"
+    fi
+  done
+  echo -e "\n${BOLD}Resumen: ${_ok} instalado(s), ${_fail} fallido(s), ${_skip} omitido(s) (ya instalados).${NC}"
+  pause_return
+}
+
+# install_protocols_menu — submenú de la opción 18. Recalcula la
+# tabla de estado en cada vuelta. Los 8 protocolos existentes solo
+# muestran estado (se instalan con el instalador completo, salvo
+# SlipStream, que ya tiene install_slipstream() en el menú avanzado).
+install_protocols_menu() {
+  local opt=""
+  while true; do
+    clear
+    echo -e "  ${BOLD}INSTALAR PROTOCOLOS — Nexora Tunnel${NC}"
+    echo -e "  ${BLUE}══════════════════════════════════════════════════════════════${NC}"
+    proto_status_line tuic "TUIC (UDP 443)" "  [${YELLOW} 1${NC}] "
+    proto_status_line wireguard "WireGuard (UDP 51820)" "  [${YELLOW} 2${NC}] "
+    proto_status_line openvpn "OpenVPN (TCP+UDP 1194)" "  [${YELLOW} 3${NC}] "
+    proto_status_line ikev2 "IKEv2 (UDP 500/4500)" "  [${YELLOW} 4${NC}] "
+    proto_status_line openconnect "OpenConnect (TCP 8447)" "  [${YELLOW} 5${NC}] "
+    proto_status_line mtproto "MTProto (TCP 8444)" "  [${YELLOW} 6${NC}] "
+    proto_status_line naiveproxy "NaïveProxy (TCP 8445)" "  [${YELLOW} 7${NC}] "
+    proto_status_line snell "Snell (TCP 8446)" "  [${YELLOW} 8${NC}] "
+    proto_status_line brook "Brook (TCP 9999)" "  [${YELLOW} 9${NC}] "
+    proto_status_line reality "VLESS + Reality (TCP 8443)" "  [${YELLOW}10${NC}] "
+    proto_status_line shadowsocks "Shadowsocks (8388/8389)" "  [${YELLOW}11${NC}] "
+    echo -e "  ${BLUE}──────────────────────────────────────────────────────────────${NC}"
+    echo -e "  ${WHITE}Estado (sin instalación desde aquí):${NC}"
+    proto_status_line xray "Xray (VLESS/VMess/Trojan)" "      "
+    proto_status_line hysteria "Hysteria v1" "      "
+    proto_status_line hysteria2 "Hysteria 2" "      "
+    proto_status_line zivpn "ZiVPN" "      "
+    proto_status_line slowdns "SlowDNS" "      "
+    proto_status_line udp-custom "UDP Custom" "      "
+    proto_status_line slipstream "SlipStream" "      "
+    proto_status_line ssh "SSH" "      "
+    echo -e "  ${BLUE}──────────────────────────────────────────────────────────────${NC}"
+    echo -e "  [${YELLOW}12${NC}] Instalar todos los que falten"
+    echo -e "  [${RED} 0${NC}] Atrás"
+    echo
+    read -rp "  ► Opción: " opt
+    case "$opt" in
+      1) _proto_install_one tuic install_tuic ;;
+      2) _proto_install_one wireguard install_wireguard ;;
+      3) _proto_install_one openvpn install_openvpn ;;
+      4) _proto_install_one ikev2 install_ikev2 ;;
+      5) _proto_install_one openconnect install_openconnect ;;
+      6) _proto_install_one mtproto install_mtproto ;;
+      7) _proto_install_one naiveproxy install_naiveproxy ;;
+      8) _proto_install_one snell install_snell ;;
+      9) _proto_install_one brook install_brook ;;
+      10) _proto_install_one reality install_xray_reality ;;
+      11) _proto_install_one shadowsocks install_xray_shadowsocks ;;
+      12) _proto_install_all ;;
+      0|00) return 0 ;;
+      *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+
+# --- Instaladores por protocolo (adaptados de legacy/modules/) ---
+
+# install_tuic — TUIC por sing-box (UDP 443). Adaptado de 66-tuic.sh.
+# sing-box lo comparte con Hysteria v1: si falta, se instala con el
+# componente bloqueado (sin duplicar la descarga); si eso falla, se
+# falla cerrado indicando instalar Hysteria v1 primero. Reutiliza el
+# certificado Xray (copias, no enlaces). No reinicia xray.
+install_tuic() {
+  local _uuid="" _pass="" _port="${TUIC_PORT:-443}"
+  echo -e "\n${YELLOW}INSTALAR TUIC (UDP ${_port}) — Nexora Tunnel${NC}"
+  if ! command -v sing-box >/dev/null 2>&1; then
+    echo -e "${YELLOW}sing-box no está instalado; intentando instalarlo con el componente bloqueado...${NC}"
+    if ! _proto_install_sing_box || ! command -v sing-box >/dev/null 2>&1; then
+      echo -e "${RED}Error: TUIC necesita sing-box (Hysteria v1). Instala Hysteria v1 primero con el instalador completo.${NC}"
+      return 1
+    fi
+  fi
+  if [[ ! -f /etc/xray/xray.crt || ! -f /etc/xray/xray.key ]]; then
+    echo -e "${RED}Error: falta el certificado Xray (/etc/xray/xray.crt y /etc/xray/xray.key); TUIC lo reutiliza.${NC}"
+    return 1
+  fi
+  mkdir -p /etc/tuic
+  install -m 0644 /etc/xray/xray.crt /etc/tuic/tuic.crt || return 1
+  install -m 0600 /etc/xray/xray.key /etc/tuic/tuic.key || return 1
+  if [[ ! -s /etc/tuic/users.txt ]]; then
+    _uuid="$(cat /proc/sys/kernel/random/uuid)"
+    _pass="${PASSWORD:-}"
+    [[ -n "$_pass" ]] || _pass="$(_proto_rand_hex 16)"
+    printf 'default %s %s %s\n' "$_uuid" "$_pass" "$(_proto_expiry_plus365)" > /etc/tuic/users.txt || return 1
+  fi
+  chmod 600 /etc/tuic/users.txt
+  cat <<'EOF_TUIC_SYNC' > /usr/local/libexec/tuic-sync-config
+#!/bin/bash
+# tuic-sync-config — regenera /etc/tuic/config.json desde
+# /etc/tuic/users.txt (usuario uuid contraseña expiración, un usuario
+# por línea). Valida con `sing-box check` antes de instalar; si la
+# validación falla no toca la configuración activa.
+set -o pipefail
+umask 077
+TUIC_SYNC_USER_DB="/etc/tuic/users.txt"
+TUIC_SYNC_CONFIG="/etc/tuic/config.json"
+TUIC_SYNC_PORT="${TUIC_PORT:-443}"
+TUIC_SYNC_DOMAIN="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || true)"
+[ -f "$TUIC_SYNC_USER_DB" ] || { echo "tuic-sync-config: no existe $TUIC_SYNC_USER_DB" >&2; exit 1; }
+TUIC_SYNC_TMP="$(mktemp "${TUIC_SYNC_CONFIG}.XXXXXX.json")" || exit 1
+jq -Rn --argjson port "$TUIC_SYNC_PORT" --arg domain "$TUIC_SYNC_DOMAIN" '
+{
+  log: {level: "fatal"},
+  inbounds: [{
+    type: "tuic",
+    tag: "tuic-inbound",
+    listen: "::",
+    listen_port: $port,
+    users: [inputs | split(" ") | select(length == 4) | {name: .[0], uuid: .[1], password: .[2]}],
+    congestion_control: "bbr",
+    zero_rtt_handshake: false,
+    tls: (
+      {enabled: true, alpn: ["h3"], certificate_path: "/etc/tuic/tuic.crt", key_path: "/etc/tuic/tuic.key"}
+      + (if $domain != "" then {server_name: $domain} else {} end)
+    )
+  }],
+  outbounds: [{type: "direct", tag: "direct"}]
+}' "$TUIC_SYNC_USER_DB" > "$TUIC_SYNC_TMP" || { rm -f "$TUIC_SYNC_TMP"; exit 1; }
+sing-box check -c "$TUIC_SYNC_TMP" >/dev/null 2>&1 || { echo "tuic-sync-config: la configuración generada no pasa sing-box check" >&2; rm -f "$TUIC_SYNC_TMP"; exit 1; }
+cp -p "$TUIC_SYNC_CONFIG" "$TUIC_SYNC_CONFIG.backup" 2>/dev/null || true
+install -m 600 "$TUIC_SYNC_TMP" "$TUIC_SYNC_CONFIG" || { rm -f "$TUIC_SYNC_TMP"; exit 1; }
+rm -f "$TUIC_SYNC_TMP"
+EOF_TUIC_SYNC
+  chmod 700 /usr/local/libexec/tuic-sync-config
+  /usr/local/libexec/tuic-sync-config || { echo -e "${RED}Error: no se pudo generar la configuración inicial de TUIC.${NC}"; return 1; }
+  chmod 600 /etc/tuic/config.json /etc/tuic/tuic.key
+  chmod 644 /etc/tuic/tuic.crt
+  cat > /etc/systemd/system/tuic-server.service <<EOF
+[Unit]
+Description=Sing-Box TUIC Server
+After=network.target
+[Service]
+User=root
+ExecStart=/usr/bin/sing-box run -c /etc/tuic/config.json
+Restart=on-failure
+LimitNOFILE=1048576
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable tuic-server.service || { echo -e "${RED}Error: no se pudo habilitar TUIC.${NC}"; return 1; }
+  systemctl start tuic-server.service || { echo -e "${RED}Error: no se pudo iniciar TUIC.${NC}"; return 1; }
+  _proto_service_ok tuic-server.service || return 1
+  ss -ulnH 2>/dev/null | awk '$4 ~ /:443$/ {found=1} END {exit !found}' \
+    || echo -e "${YELLOW}ADVERTENCIA: no se ve escucha en UDP 443 tras iniciar TUIC; revisa 'systemctl status tuic-server'.${NC}"
+  cat <<'EOF_TUIC_EXP' > /usr/local/bin/tuic-exp
+#!/bin/bash
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/tuic/users.txt"
+CONFIG="/etc/tuic/config.json"
+[ -f "$USER_DB" ] || exit 0
+
+exec 9>/run/lock/tuic-config.lock
+flock -w 30 9 || { logger -t tuic-exp "Timed out waiting for the TUIC config lock"; exit 1; }
+
+work_dir=$(mktemp -d /tmp/tuic-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+
+# Expiry is the LAST field (4-field: user uuid password expiry).
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$USER_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+
+cp -p "$USER_DB" "$work_dir/users.txt.backup" || exit 1
+[ -f "$CONFIG" ] && cp -p "$CONFIG" "$work_dir/config.json.backup"
+
+awk -v d="$now" '$NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+
+if ! /usr/local/libexec/tuic-sync-config; then
+  install -m 600 "$work_dir/users.txt.backup" "$USER_DB"
+  [ -f "$work_dir/config.json.backup" ] && install -m 600 "$work_dir/config.json.backup" "$CONFIG"
+  logger -t tuic-exp "Expiry update rolled back: tuic-sync-config failed"
+  exit 1
+fi
+
+if ! systemctl restart tuic-server; then
+  install -m 600 "$work_dir/users.txt.backup" "$USER_DB"
+  [ -f "$work_dir/config.json.backup" ] && install -m 600 "$work_dir/config.json.backup" "$CONFIG"
+  /usr/local/libexec/tuic-sync-config >/dev/null 2>&1 || true
+  systemctl restart tuic-server || true
+  logger -t tuic-exp "Expiry update rolled back because TUIC failed to restart"
+  exit 1
+fi
+EOF_TUIC_EXP
+  chmod +x /usr/local/bin/tuic-exp
+  echo "10 0 * * * root /usr/local/bin/tuic-exp >/dev/null 2>&1" > /etc/cron.d/tuic-expiry
+  echo -e "${BLUE}TUIC instalado (UDP ${_port}, sing-box; cuenta inicial 'default', expira en 365 días).${NC}"
+  echo "  Enlace: tuic://<uuid>:<contraseña>@${DOMAIN}:${_port}?sni=${DOMAIN}&alpn=h3&congestion_control=bbr#default-TUIC"
+  return 0
+}
+
+# install_wireguard — WireGuard (UDP 51820, subred 10.8.0.0/24).
+# Adaptado de 67-wireguard.sh. Backend kernel si el módulo existe,
+# si no userspace (wireguard-go). Las claves del servidor solo se
+# generan si no existen. No reinicia xray.
+install_wireguard() {
+  local _port="${WG_PORT:-51820}" _backend="kernel"
+  echo -e "\n${YELLOW}INSTALAR WIREGUARD (UDP ${_port}) — Nexora Tunnel${NC}"
+  echo "Instalando WireGuard (UDP ${_port})..."
+  DEBIAN_FRONTEND=noninteractive apt-get install -y wireguard wireguard-tools || { echo -e "${RED}Error: no se pudo instalar WireGuard.${NC}"; return 1; }
+  mkdir -p /etc/wireguard /etc/wireguard/clients /etc/wireguard/keys
+  chmod 700 /etc/wireguard /etc/wireguard/clients /etc/wireguard/keys
+  if ! modprobe wireguard 2>/dev/null || [[ ! -d /sys/module/wireguard ]]; then
+    echo "Módulo wireguard del kernel no disponible; usando wireguard-go (userspace)."
+    DEBIAN_FRONTEND=noninteractive apt-get install -y wireguard-go || { echo -e "${RED}Error: no se pudo instalar wireguard-go.${NC}"; return 1; }
+    _backend="userspace"
+  fi
+  printf '%s\n' "$_backend" > /etc/wireguard/backend.txt
+  chmod 600 /etc/wireguard/backend.txt
+  if [[ "$_backend" == "userspace" ]]; then
+    mkdir -p /etc/systemd/system/wg-quick@wg0.service.d
+    cat > /etc/systemd/system/wg-quick@wg0.service.d/userspace.conf <<'EOF_WG_USERSPACE'
+[Service]
+Environment=WG_QUICK_USERSPACE_IMPLEMENTATION=wireguard-go
+EOF_WG_USERSPACE
+  fi
+  if [[ ! -s /etc/wireguard/server.key ]]; then
+    (umask 077; wg genkey | tee /etc/wireguard/server.key | wg pubkey > /etc/wireguard/server.pub)
+  fi
+  chmod 600 /etc/wireguard/server.key
+  chmod 644 /etc/wireguard/server.pub
+  touch /etc/wireguard/peers.txt
+  chmod 600 /etc/wireguard/peers.txt
+  cat <<'EOF_WG_REBUILD' > /usr/local/bin/wg-rebuild
+#!/bin/bash
+# Reconstruye wg0.conf desde /etc/wireguard/peers.txt y lo aplica.
+set -o pipefail
+umask 077
+WG_DIR="/etc/wireguard"
+WG_PEERS_DB="/etc/wireguard/peers.txt"
+WG_KEYS_DIR="/etc/wireguard/keys"
+[ -s "$WG_DIR/server.key" ] || { echo "wg-rebuild: falta la clave del servidor." >&2; exit 1; }
+tmp_cfg=$(mktemp /tmp/wg0.conf.XXXXXX) || exit 1
+trap 'rm -f "$tmp_cfg"' EXIT
+{
+  printf '[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = %s\n\n' "$(cat "$WG_DIR/server.key")"
+  while read -r _wg_user _wg_ip _wg_exp; do
+    [ -n "$_wg_user" ] || continue
+    _wg_keys="$WG_KEYS_DIR/$_wg_user.keys"
+    [ -f "$_wg_keys" ] || { echo "wg-rebuild: sin claves para $_wg_user, se omite." >&2; continue; }
+    _wg_pub=$(sed -n '1p' "$_wg_keys")
+    _wg_psk=$(sed -n '2p' "$_wg_keys")
+    [ -n "$_wg_pub" ] || continue
+    printf '[Peer]\nPublicKey = %s\n' "$_wg_pub"
+    [ -n "$_wg_psk" ] && printf 'PresharedKey = %s\n' "$_wg_psk"
+    printf 'AllowedIPs = %s/32\n\n' "$_wg_ip"
+  done < "$WG_PEERS_DB"
+} > "$tmp_cfg" || exit 1
+install -m 600 "$tmp_cfg" /etc/wireguard/wg0.conf || exit 1
+if wg show wg0 >/dev/null 2>&1; then
+  wg syncconf wg0 /etc/wireguard/wg0.conf || { echo "wg-rebuild: wg syncconf falló." >&2; exit 1; }
+else
+  systemctl restart wg-quick@wg0 || { echo "wg-rebuild: no se pudo iniciar wg-quick@wg0." >&2; exit 1; }
+fi
+EOF_WG_REBUILD
+  chmod 700 /usr/local/bin/wg-rebuild
+  mkdir -p /etc/sysctl.d
+  printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-wireguard.conf
+  sysctl -p /etc/sysctl.d/99-wireguard.conf >/dev/null 2>&1 || sysctl -w net.ipv4.ip_forward=1 || true
+  cat > /etc/systemd/system/wireguard-nat.service <<EOF
+[Unit]
+Description=Restore WireGuard NAT rules
+After=network-online.target
+Wants=network-online.target
+Before=wg-quick@wg0.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'IFACE=\$(ip -4 route ls|grep default|grep -Po "(?<=dev )(\\\\S+)"|head -1); [ -n "\$IFACE" ] && (iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "\$IFACE" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o "\$IFACE" -j MASQUERADE)'
+ExecStart=/bin/bash -c 'iptables -C FORWARD -i wg0 -j ACCEPT 2>/dev/null || iptables -I FORWARD -i wg0 -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C FORWARD -o wg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -I FORWARD -o wg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p udp --dport ${_port} -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport ${_port} -j ACCEPT'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable wireguard-nat.service || { echo -e "${RED}Error: no se pudo habilitar WireGuard NAT.${NC}"; return 1; }
+  systemctl start wireguard-nat.service || { echo -e "${RED}Error: no se pudo iniciar WireGuard NAT.${NC}"; return 1; }
+  /usr/local/bin/wg-rebuild || { echo -e "${RED}Error: no se pudo generar /etc/wireguard/wg0.conf.${NC}"; return 1; }
+  systemctl enable wg-quick@wg0.service || { echo -e "${RED}Error: no se pudo habilitar wg-quick@wg0.${NC}"; return 1; }
+  systemctl start wg-quick@wg0.service || { echo -e "${RED}Error: no se pudo iniciar WireGuard (revisa el backend en /etc/wireguard/backend.txt).${NC}"; return 1; }
+  cat <<'EOF_WG_EXP' > /usr/local/bin/wireguard-exp
+#!/bin/bash
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+PEERS_DB="/etc/wireguard/peers.txt"
+[ -f "$PEERS_DB" ] || exit 0
+exec 9>/run/lock/wireguard-config.lock
+flock -w 30 9 || { logger -t wireguard-exp "Timed out waiting for the WireGuard config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/wireguard-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$PEERS_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+awk -v d="$now" '$NF >= d' "$PEERS_DB" > "$work_dir/peers.txt" || exit 1
+install -m 600 "$work_dir/peers.txt" "$PEERS_DB" || exit 1
+for _wg_user in "${expired_users[@]}"; do
+  rm -f "/etc/wireguard/keys/${_wg_user}.keys" "/etc/wireguard/clients/${_wg_user}.conf" 2>/dev/null || true
+done
+unset _wg_user
+/usr/local/bin/wg-rebuild || { logger -t wireguard-exp "wg-rebuild failed after expiry cleanup"; exit 1; }
+EOF_WG_EXP
+  chmod +x /usr/local/bin/wireguard-exp
+  echo "5 0 * * * root /usr/local/bin/wireguard-exp >/dev/null 2>&1" > /etc/cron.d/wireguard-expiry
+  echo -e "${BLUE}WireGuard instalado (UDP ${_port}, subred 10.8.0.0/24, backend ${_backend}).${NC}"
+  return 0
+}
+
+# install_openvpn — OpenVPN, dos instancias (TCP 1194 + UDP 1194).
+# Adaptado de 68-openvpn.sh. PKI con easy-rsa solo si no existe la
+# CA; ta.key solo si falta. No reinicia xray.
+install_openvpn() {
+  local _tcp_port="${OVPN_TCP_PORT:-1194}" _udp_port="${OVPN_UDP_PORT:-1194}"
+  echo -e "\n${YELLOW}INSTALAR OPENVPN (TCP ${_tcp_port} + UDP ${_udp_port}) — Nexora Tunnel${NC}"
+  echo "Instalando OpenVPN (TCP ${_tcp_port} + UDP ${_udp_port})..."
+  DEBIAN_FRONTEND=noninteractive apt-get install -y openvpn easy-rsa || { echo -e "${RED}Error: no se pudo instalar OpenVPN.${NC}"; return 1; }
+  mkdir -p /etc/openvpn/server /etc/openvpn/clients
+  chmod 700 /etc/openvpn/server /etc/openvpn/clients
+  touch /etc/openvpn/users.txt
+  chmod 600 /etc/openvpn/users.txt
+  if [[ ! -s /etc/openvpn/easy-rsa/pki/ca.crt ]]; then
+    mkdir -p /etc/openvpn/easy-rsa
+    cp -r /usr/share/easy-rsa/* /etc/openvpn/easy-rsa/ 2>/dev/null || { echo -e "${RED}Error: no se encontró /usr/share/easy-rsa.${NC}"; return 1; }
+    cd /etc/openvpn/easy-rsa || return 1
+    export EASYRSA_BATCH=1 EASYRSA_REQ_CN="Nexora Tunnel OpenVPN CA"
+    ./easyrsa init-pki || { echo -e "${RED}Error: easyrsa init-pki falló.${NC}"; return 1; }
+    ./easyrsa build-ca nopass || { echo -e "${RED}Error: no se pudo crear la CA de OpenVPN.${NC}"; return 1; }
+    ./easyrsa gen-req server nopass || { echo -e "${RED}Error: no se pudo crear la solicitud del servidor.${NC}"; return 1; }
+    ./easyrsa sign-req server server || { echo -e "${RED}Error: no se pudo firmar el certificado del servidor.${NC}"; return 1; }
+    ./easyrsa gen-dh || { echo -e "${RED}Error: no se pudo generar los parámetros DH.${NC}"; return 1; }
+    ./easyrsa gen-crl || { echo -e "${RED}Error: no se pudo generar la CRL inicial.${NC}"; return 1; }
+    cd - >/dev/null || true
+    unset EASYRSA_BATCH EASYRSA_REQ_CN
+  fi
+  install -m 0644 /etc/openvpn/easy-rsa/pki/ca.crt /etc/openvpn/server/ca.crt
+  install -m 0644 /etc/openvpn/easy-rsa/pki/issued/server.crt /etc/openvpn/server/server.crt
+  install -m 0600 /etc/openvpn/easy-rsa/pki/private/server.key /etc/openvpn/server/server.key
+  install -m 0644 /etc/openvpn/easy-rsa/pki/dh.pem /etc/openvpn/server/dh.pem
+  install -m 0644 /etc/openvpn/easy-rsa/pki/crl.pem /etc/openvpn/server/crl.pem
+  chmod 600 /etc/openvpn/easy-rsa/pki/private/"*.key" 2>/dev/null || true
+  chmod 600 /etc/openvpn/easy-rsa/pki/private/ca.key 2>/dev/null || true
+  if [[ ! -s /etc/openvpn/server/ta.key ]]; then
+    (umask 077; openvpn --genkey secret /etc/openvpn/server/ta.key) || { echo -e "${RED}Error: no se pudo generar ta.key.${NC}"; return 1; }
+  fi
+  chmod 600 /etc/openvpn/server/ta.key
+  printf 'OVPN_TCP_PORT=%s\nOVPN_UDP_PORT=%s\n' "$_tcp_port" "$_udp_port" > /etc/openvpn/ports.env
+  chmod 644 /etc/openvpn/ports.env
+  cat > /etc/openvpn/server/server-tcp.conf <<EOF
+port ${_tcp_port}
+proto tcp
+dev tun
+ca /etc/openvpn/server/ca.crt
+cert /etc/openvpn/server/server.crt
+key /etc/openvpn/server/server.key
+dh /etc/openvpn/server/dh.pem
+tls-auth /etc/openvpn/server/ta.key 0
+crl-verify /etc/openvpn/server/crl.pem
+topology subnet
+server 10.9.0.0 255.255.255.0
+ifconfig-pool-persist /etc/openvpn/server/ipp-tcp.txt
+push "redirect-gateway def1 bypass-dhcp"
+push "dhcp-option DNS 1.1.1.1"
+push "dhcp-option DNS 8.8.8.8"
+keepalive 10 120
+cipher AES-256-GCM
+auth SHA256
+persist-key
+persist-tun
+user nobody
+group nogroup
+status /var/log/openvpn-tcp-status.log
+log-append /var/log/openvpn-tcp.log
+verb 3
+explicit-exit-notify 0
+EOF
+  cat > /etc/openvpn/server/server-udp.conf <<EOF
+port ${_udp_port}
+proto udp
+dev tun
+ca /etc/openvpn/server/ca.crt
+cert /etc/openvpn/server/server.crt
+key /etc/openvpn/server/server.key
+dh /etc/openvpn/server/dh.pem
+tls-auth /etc/openvpn/server/ta.key 0
+crl-verify /etc/openvpn/server/crl.pem
+topology subnet
+server 10.9.1.0 255.255.255.0
+ifconfig-pool-persist /etc/openvpn/server/ipp-udp.txt
+push "redirect-gateway def1 bypass-dhcp"
+push "dhcp-option DNS 1.1.1.1"
+push "dhcp-option DNS 8.8.8.8"
+keepalive 10 120
+cipher AES-256-GCM
+auth SHA256
+persist-key
+persist-tun
+user nobody
+group nogroup
+status /var/log/openvpn-udp-status.log
+log-append /var/log/openvpn-udp.log
+verb 3
+explicit-exit-notify 1
+EOF
+  chmod 644 /etc/openvpn/server/server-tcp.conf /etc/openvpn/server/server-udp.conf
+  mkdir -p /etc/sysctl.d
+  printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-openvpn.conf
+  sysctl -p /etc/sysctl.d/99-openvpn.conf >/dev/null 2>&1 || sysctl -w net.ipv4.ip_forward=1 || true
+  cat > /etc/systemd/system/openvpn-nat.service <<EOF
+[Unit]
+Description=Restore OpenVPN NAT rules
+After=network-online.target
+Wants=network-online.target
+Before=openvpn-server@server-tcp.service openvpn-server@server-udp.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'IFACE=\$(ip -4 route ls|grep default|grep -Po "(?<=dev )(\\\\S+)"|head -1); [ -n "\$IFACE" ] && (iptables -t nat -C POSTROUTING -s 10.9.0.0/24 -o "\$IFACE" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 10.9.0.0/24 -o "\$IFACE" -j MASQUERADE)'
+ExecStart=/bin/bash -c 'IFACE=\$(ip -4 route ls|grep default|grep -Po "(?<=dev )(\\\\S+)"|head -1); [ -n "\$IFACE" ] && (iptables -t nat -C POSTROUTING -s 10.9.1.0/24 -o "\$IFACE" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 10.9.1.0/24 -o "\$IFACE" -j MASQUERADE)'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p tcp --dport ${_tcp_port} -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport ${_tcp_port} -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p udp --dport ${_udp_port} -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport ${_udp_port} -j ACCEPT'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable openvpn-nat.service || { echo -e "${RED}Error: no se pudo habilitar OpenVPN NAT.${NC}"; return 1; }
+  systemctl start openvpn-nat.service || { echo -e "${RED}Error: no se pudo iniciar OpenVPN NAT.${NC}"; return 1; }
+  cat <<'EOF_OVPN_MAKE' > /usr/local/bin/ovpn-make-client
+#!/bin/bash
+# Crea el certificado de un cliente OpenVPN y sus .ovpn (TCP y UDP).
+set -o pipefail
+umask 077
+user="$1"
+[ -n "$user" ] || { echo "ovpn-make-client: falta el usuario." >&2; exit 1; }
+case "$user" in *[!A-Za-z0-9_.-]*|""|.*|..*) echo "ovpn-make-client: usuario inválido." >&2; exit 1;; esac
+EASYRSA_DIR="/etc/openvpn/easy-rsa"
+CLIENTS_DIR="/etc/openvpn/clients"
+# shellcheck disable=SC1091
+[ -r /etc/openvpn/ports.env ] && . /etc/openvpn/ports.env
+OVPN_TCP_PORT="${OVPN_TCP_PORT:-1194}"
+OVPN_UDP_PORT="${OVPN_UDP_PORT:-1194}"
+DOMAIN="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+[ -d "$EASYRSA_DIR/pki" ] || { echo "ovpn-make-client: no existe la PKI." >&2; exit 1; }
+cd "$EASYRSA_DIR" || exit 1
+export EASYRSA_BATCH=1
+./easyrsa gen-req "$user" nopass || exit 1
+./easyrsa sign-req client "$user" || exit 1
+unset EASYRSA_BATCH
+for proto in tcp udp; do
+  if [ "$proto" = "tcp" ]; then port="$OVPN_TCP_PORT"; else port="$OVPN_UDP_PORT"; fi
+  {
+    echo "client"
+    echo "dev tun"
+    echo "proto $proto"
+    echo "remote $DOMAIN $port"
+    echo "resolv-retry infinite"
+    echo "nobind"
+    echo "persist-key"
+    echo "persist-tun"
+    echo "remote-cert-tls server"
+    echo "cipher AES-256-GCM"
+    echo "auth SHA256"
+    echo "key-direction 1"
+    echo "verb 3"
+    echo "<ca>"
+    cat "$EASYRSA_DIR/pki/ca.crt"
+    echo "</ca>"
+    echo "<cert>"
+    cat "$EASYRSA_DIR/pki/issued/$user.crt"
+    echo "</cert>"
+    echo "<key>"
+    cat "$EASYRSA_DIR/pki/private/$user.key"
+    echo "</key>"
+    echo "<tls-auth>"
+    cat /etc/openvpn/server/ta.key
+    echo "</tls-auth>"
+  } > "$CLIENTS_DIR/$user-$proto.ovpn" || exit 1
+  chmod 600 "$CLIENTS_DIR/$user-$proto.ovpn"
+done
+EOF_OVPN_MAKE
+  chmod 700 /usr/local/bin/ovpn-make-client
+  cat <<'EOF_OVPN_REVOKE' > /usr/local/bin/ovpn-revoke-client
+#!/bin/bash
+# Revoca el certificado de un cliente OpenVPN y actualiza la CRL.
+set -o pipefail
+umask 077
+user="$1"
+[ -n "$user" ] || { echo "ovpn-revoke-client: falta el usuario." >&2; exit 1; }
+EASYRSA_DIR="/etc/openvpn/easy-rsa"
+[ -d "$EASYRSA_DIR/pki" ] || { echo "ovpn-revoke-client: no existe la PKI." >&2; exit 1; }
+cd "$EASYRSA_DIR" || exit 1
+export EASYRSA_BATCH=1
+./easyrsa revoke "$user" || { echo "ovpn-revoke-client: no se pudo revocar $user." >&2; exit 1; }
+./easyrsa gen-crl || exit 1
+unset EASYRSA_BATCH
+install -m 0644 "$EASYRSA_DIR/pki/crl.pem" /etc/openvpn/server/crl.pem || exit 1
+rm -f "/etc/openvpn/clients/$user-tcp.ovpn" "/etc/openvpn/clients/$user-udp.ovpn" || true
+systemctl restart openvpn-server@server-tcp.service openvpn-server@server-udp.service || {
+  echo "ovpn-revoke-client: no se pudieron reiniciar las instancias OpenVPN." >&2
+  exit 1
+}
+EOF_OVPN_REVOKE
+  chmod 700 /usr/local/bin/ovpn-revoke-client
+  systemctl daemon-reload
+  systemctl enable openvpn-server@server-tcp.service openvpn-server@server-udp.service || { echo -e "${RED}Error: no se pudo habilitar OpenVPN.${NC}"; return 1; }
+  systemctl start openvpn-server@server-tcp.service || { echo -e "${RED}Error: no se pudo iniciar OpenVPN TCP.${NC}"; return 1; }
+  systemctl start openvpn-server@server-udp.service || { echo -e "${RED}Error: no se pudo iniciar OpenVPN UDP.${NC}"; return 1; }
+  cat <<'EOF_OVPN_EXP' > /usr/local/bin/openvpn-exp
+#!/bin/bash
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/openvpn/users.txt"
+[ -f "$USER_DB" ] || exit 0
+exec 9>/run/lock/openvpn-config.lock
+flock -w 30 9 || { logger -t openvpn-exp "Timed out waiting for the OpenVPN config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/openvpn-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$USER_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+awk -v d="$now" '$NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+for _ovpn_user in "${expired_users[@]}"; do
+  /usr/local/bin/ovpn-revoke-client "$_ovpn_user" 2>/dev/null || logger -t openvpn-exp "no se pudo revocar $_ovpn_user"
+done
+unset _ovpn_user
+EOF_OVPN_EXP
+  chmod +x /usr/local/bin/openvpn-exp
+  echo "5 0 * * * root /usr/local/bin/openvpn-exp >/dev/null 2>&1" > /etc/cron.d/openvpn-expiry
+  echo -e "${BLUE}OpenVPN instalado (TCP ${_tcp_port} + UDP ${_udp_port}; subredes 10.9.0.0/24 y 10.9.1.0/24).${NC}"
+  return 0
+}
+
+# install_ikev2 — IKEv2 con strongSwan, EAP-MSCHAPv2 (UDP 500/4500).
+# Adaptado de 69-ikev2.sh. CA + cert de servidor solo si no existe
+# la CA (SAN = dominio). Contraseñas visibles (regla de Pedro).
+# Sin verificar en caja real el nombre del paquete de plugins EAP en
+# Ubuntu 26.04 (se prueban los dos nombres, como el módulo).
+# No reinicia xray.
+install_ikev2() {
+  local _domain_cert=""
+  echo -e "\n${YELLOW}INSTALAR IKEv2 (strongSwan, UDP 500 + 4500) — Nexora Tunnel${NC}"
+  echo "Instalando IKEv2 (strongSwan, UDP 500 + 4500)..."
+  DEBIAN_FRONTEND=noninteractive apt-get install -y strongswan strongswan-pki || { echo -e "${RED}Error: no se pudo instalar strongSwan.${NC}"; return 1; }
+  if ! apt-get install -y libcharon-extra-plugins 2>/dev/null; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y libstrongswan-extra-plugins || echo -e "${YELLOW}ADVERTENCIA: no se pudo instalar el paquete de plugins EAP; revisa que EAP-MSCHAPv2 cargue (ipsec statusall).${NC}"
+  fi
+  mkdir -p /etc/ipsec.d/cacerts /etc/ipsec.d/certs /etc/ipsec.d/private
+  chmod 700 /etc/ipsec.d/private
+  touch /etc/ipsec.d/users.txt
+  chmod 600 /etc/ipsec.d/users.txt
+  _domain_cert="$(cat /etc/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+  if [[ ! -s /etc/ipsec.d/cacerts/ca-cert.pem ]]; then
+    (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/ca-key.pem) || { echo -e "${RED}Error: no se pudo generar la clave de la CA IKEv2.${NC}"; return 1; }
+    chmod 600 /etc/ipsec.d/private/ca-key.pem
+    pki --self --ca --lifetime 3650 --in /etc/ipsec.d/private/ca-key.pem --type rsa \
+      --dn "CN=Nexora Tunnel IKEv2 CA" --outform pem > /etc/ipsec.d/cacerts/ca-cert.pem || { echo -e "${RED}Error: no se pudo crear la CA IKEv2.${NC}"; return 1; }
+    (umask 077; pki --gen --type rsa --size 4096 --outform pem > /etc/ipsec.d/private/server-key.pem) || { echo -e "${RED}Error: no se pudo generar la clave del servidor IKEv2.${NC}"; return 1; }
+    chmod 600 /etc/ipsec.d/private/server-key.pem
+    pki --issue --lifetime 730 --in /etc/ipsec.d/private/server-key.pem --type rsa \
+      --cacert /etc/ipsec.d/cacerts/ca-cert.pem --cakey /etc/ipsec.d/private/ca-key.pem \
+      --dn "CN=$_domain_cert" --san "$_domain_cert" \
+      --flag serverAuth --flag ikeIntermediate --outform pem > /etc/ipsec.d/certs/server-cert.pem || { echo -e "${RED}Error: no se pudo emitir el certificado del servidor IKEv2.${NC}"; return 1; }
+  fi
+  chmod 600 /etc/ipsec.d/private/ca-key.pem /etc/ipsec.d/private/server-key.pem
+  chmod 644 /etc/ipsec.d/cacerts/ca-cert.pem /etc/ipsec.d/certs/server-cert.pem
+  cat > /etc/ipsec.conf <<EOF
+# strongSwan IKEv2 (Nexora Tunnel) — EAP-MSCHAPv2, usuario + contraseña.
+config setup
+    charondebug="ike 1, knl 1, cfg 0"
+    uniqueids=no
+
+conn ikev2-vpn
+    auto=add
+    compress=no
+    type=tunnel
+    keyexchange=ikev2
+    fragmentation=yes
+    forceencaps=yes
+    dpdaction=clear
+    dpddelay=300s
+    rekey=no
+    left=%any
+    leftid=@${_domain_cert}
+    leftcert=server-cert.pem
+    leftsendcert=always
+    leftsubnet=0.0.0.0/0
+    right=%any
+    rightid=%any
+    rightauth=eap-mschapv2
+    rightsourceip=10.10.0.0/24
+    rightdns=1.1.1.1,8.8.8.8
+    rightsendcert=never
+    eap_identity=%identity
+    ike=aes256-sha256-modp2048,aes128-sha256-modp2048
+    esp=aes256-sha256,aes128-sha256
+EOF
+  chmod 644 /etc/ipsec.conf
+  cat <<'EOF_IKEV2_SYNC' > /usr/local/bin/ikev2-sync
+#!/bin/bash
+# Reconstruye las credenciales EAP de /etc/ipsec.secrets desde users.txt.
+set -o pipefail
+umask 077
+USER_DB="/etc/ipsec.d/users.txt"
+SECRETS="/etc/ipsec.secrets"
+[ -f "$USER_DB" ] || { echo "ikev2-sync: falta $USER_DB." >&2; exit 1; }
+tmp_secrets=$(mktemp /tmp/ipsec.secrets.XXXXXX) || exit 1
+trap 'rm -f "$tmp_secrets"' EXIT
+printf ': RSA /etc/ipsec.d/private/server-key.pem\n' > "$tmp_secrets"
+while read -r _ik_user _ik_pass _ik_exp; do
+  [ -n "$_ik_user" ] || continue
+  case "$_ik_user" in \#*) continue;; esac
+  printf '%s : EAP "%s"\n' "$_ik_user" "$_ik_pass" >> "$tmp_secrets"
+done < "$USER_DB"
+install -m 600 "$tmp_secrets" "$SECRETS" || exit 1
+ipsec rereadsecrets 2>/dev/null || systemctl restart strongswan-starter.service 2>/dev/null || systemctl restart strongswan.service 2>/dev/null || true
+EOF_IKEV2_SYNC
+  chmod 700 /usr/local/bin/ikev2-sync
+  mkdir -p /etc/sysctl.d
+  printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-ikev2.conf
+  sysctl -p /etc/sysctl.d/99-ikev2.conf >/dev/null 2>&1 || sysctl -w net.ipv4.ip_forward=1 || true
+  cat > /etc/systemd/system/ikev2-nat.service <<EOF
+[Unit]
+Description=Restore IKEv2 NAT rules
+After=network-online.target
+Wants=network-online.target
+Before=strongswan-starter.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'IFACE=\$(ip -4 route ls|grep default|grep -Po "(?<=dev )(\\\\S+)"|head -1); [ -n "\$IFACE" ] && (iptables -t nat -C POSTROUTING -s 10.10.0.0/24 -o "\$IFACE" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 10.10.0.0/24 -o "\$IFACE" -j MASQUERADE)'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p udp --dport 500 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 500 -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p udp --dport 4500 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 4500 -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C FORWARD -s 10.10.0.0/24 -j ACCEPT 2>/dev/null || iptables -I FORWARD -s 10.10.0.0/24 -j ACCEPT'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable ikev2-nat.service || { echo -e "${RED}Error: no se pudo habilitar IKEv2 NAT.${NC}"; return 1; }
+  systemctl start ikev2-nat.service || { echo -e "${RED}Error: no se pudo iniciar IKEv2 NAT.${NC}"; return 1; }
+  /usr/local/bin/ikev2-sync || { echo -e "${RED}Error: no se pudo generar /etc/ipsec.secrets inicial.${NC}"; return 1; }
+  systemctl enable strongswan-starter.service 2>/dev/null || systemctl enable strongswan.service || { echo -e "${RED}Error: no se pudo habilitar strongSwan.${NC}"; return 1; }
+  systemctl restart strongswan-starter.service 2>/dev/null || systemctl restart strongswan.service || { echo -e "${RED}Error: no se pudo iniciar strongSwan.${NC}"; return 1; }
+  cat <<'EOF_IKEV2_EXP' > /usr/local/bin/ikev2-exp
+#!/bin/bash
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/ipsec.d/users.txt"
+[ -f "$USER_DB" ] || exit 0
+exec 9>/run/lock/ikev2-config.lock
+flock -w 30 9 || { logger -t ikev2-exp "Timed out waiting for the IKEv2 config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/ikev2-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$USER_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+awk -v d="$now" '$NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+/usr/local/bin/ikev2-sync || { logger -t ikev2-exp "ikev2-sync failed after expiry cleanup"; exit 1; }
+EOF_IKEV2_EXP
+  chmod +x /usr/local/bin/ikev2-exp
+  echo "5 0 * * * root /usr/local/bin/ikev2-exp >/dev/null 2>&1" > /etc/cron.d/ikev2-expiry
+  echo -e "${BLUE}IKEv2 instalado (UDP 500 + 4500; pool 10.10.0.0/24; EAP-MSCHAPv2).${NC}"
+  return 0
+}
+
+# install_openconnect — OpenConnect / ocserv (TCP 8447).
+# Adaptado de 6a-openconnect.sh. Reutiliza el certificado Xray
+# (copias). Sin verificar en caja real que ocserv 1.x de Ubuntu 26.04
+# acepte esa combinación de directivas ni el comportamiento exacto
+# de `ocpasswd` por stdin. No reinicia xray.
+install_openconnect() {
+  local _port="${OCSERV_PORT:-8447}"
+  echo -e "\n${YELLOW}INSTALAR OPENCONNECT (ocserv, TCP ${_port}) — Nexora Tunnel${NC}"
+  echo "Instalando OpenConnect (ocserv, TCP ${_port})..."
+  DEBIAN_FRONTEND=noninteractive apt-get install -y ocserv || { echo -e "${RED}Error: no se pudo instalar ocserv.${NC}"; return 1; }
+  if [[ ! -f /etc/xray/xray.crt || ! -f /etc/xray/xray.key ]]; then
+    echo -e "${RED}Error: falta el certificado Xray (/etc/xray/xray.crt y /etc/xray/xray.key); OpenConnect lo reutiliza.${NC}"
+    return 1
+  fi
+  mkdir -p /etc/ocserv
+  touch /etc/ocserv/users.txt
+  chmod 600 /etc/ocserv/users.txt
+  install -m 0644 /etc/xray/xray.crt /etc/ocserv/server.crt
+  install -m 0600 /etc/xray/xray.key /etc/ocserv/server.key
+  chmod 600 /etc/ocserv/server.key
+  chmod 644 /etc/ocserv/server.crt
+  cat > /etc/ocserv/ocserv.conf <<EOF
+# OpenConnect (ocserv) — Nexora Tunnel
+auth = "plain[passwd=/etc/ocserv/ocpasswd]"
+tcp-port = ${_port}
+listen-host = 0.0.0.0
+run-as-user = nobody
+run-as-group = nogroup
+socket-file = /run/ocserv.sock
+server-cert = /etc/ocserv/server.crt
+server-key = /etc/ocserv/server.key
+ca-cert = /etc/xray/xray.crt
+ipv4-network = 10.11.0.0
+ipv4-netmask = 255.255.255.0
+dns = 1.1.1.1
+dns = 8.8.8.8
+route = default
+max-clients = 64
+max-same-clients = 1
+keepalive = 32400
+dpd = 90
+mobile-dpd = 1800
+try-mtu-discovery = true
+cert-user-oid = 0.9.2342.19200300.100.1.1
+cisco-client-compat = true
+dtls-legacy = true
+EOF
+  chmod 644 /etc/ocserv/ocserv.conf
+  cat <<'EOF_OCSERV_SYNC' > /usr/local/bin/ocserv-sync
+#!/bin/bash
+# Reconstruye /etc/ocserv/ocpasswd desde /etc/ocserv/users.txt.
+set -o pipefail
+umask 077
+USER_DB="/etc/ocserv/users.txt"
+PASSWD="/etc/ocserv/ocpasswd"
+[ -f "$USER_DB" ] || { echo "ocserv-sync: falta $USER_DB." >&2; exit 1; }
+tmp_passwd=$(mktemp /tmp/ocpasswd.XXXXXX) || exit 1
+trap 'rm -f "$tmp_passwd"' EXIT
+_first=1
+while read -r _oc_user _oc_pass _oc_exp; do
+  [ -n "$_oc_user" ] || continue
+  case "$_oc_user" in \#*) continue;; esac
+  if [ "$_first" = 1 ]; then
+    printf '%s\n%s\n' "$_oc_pass" "$_oc_pass" | ocpasswd -c "$tmp_passwd" "$_oc_user" || { echo "ocserv-sync: ocpasswd falló para $_oc_user." >&2; exit 1; }
+    _first=0
+  else
+    printf '%s\n%s\n' "$_oc_pass" "$_oc_pass" | ocpasswd "$tmp_passwd" "$_oc_user" || { echo "ocserv-sync: ocpasswd falló para $_oc_user." >&2; exit 1; }
+  fi
+done < "$USER_DB"
+install -m 600 "$tmp_passwd" "$PASSWD" || exit 1
+systemctl reload ocserv.service 2>/dev/null || systemctl restart ocserv.service 2>/dev/null || true
+EOF_OCSERV_SYNC
+  chmod 700 /usr/local/bin/ocserv-sync
+  mkdir -p /etc/sysctl.d
+  printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-openconnect.conf
+  sysctl -p /etc/sysctl.d/99-openconnect.conf >/dev/null 2>&1 || sysctl -w net.ipv4.ip_forward=1 || true
+  cat > /etc/systemd/system/openconnect-nat.service <<EOF
+[Unit]
+Description=Restore OpenConnect NAT rules
+After=network-online.target
+Wants=network-online.target
+Before=ocserv.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'IFACE=\$(ip -4 route ls|grep default|grep -Po "(?<=dev )(\\\\S+)"|head -1); [ -n "\$IFACE" ] && (iptables -t nat -C POSTROUTING -s 10.11.0.0/24 -o "\$IFACE" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 10.11.0.0/24 -o "\$IFACE" -j MASQUERADE)'
+ExecStart=/bin/bash -c 'iptables -C INPUT -p tcp --dport ${_port} -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport ${_port} -j ACCEPT'
+ExecStart=/bin/bash -c 'iptables -C FORWARD -s 10.11.0.0/24 -j ACCEPT 2>/dev/null || iptables -I FORWARD -s 10.11.0.0/24 -j ACCEPT'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable openconnect-nat.service || { echo -e "${RED}Error: no se pudo habilitar OpenConnect NAT.${NC}"; return 1; }
+  systemctl start openconnect-nat.service || { echo -e "${RED}Error: no se pudo iniciar OpenConnect NAT.${NC}"; return 1; }
+  /usr/local/bin/ocserv-sync || { echo -e "${RED}Error: no se pudo generar /etc/ocserv/ocpasswd inicial.${NC}"; return 1; }
+  systemctl enable ocserv.service || { echo -e "${RED}Error: no se pudo habilitar ocserv.${NC}"; return 1; }
+  systemctl start ocserv.service || { echo -e "${RED}Error: no se pudo iniciar ocserv.${NC}"; return 1; }
+  cat <<'EOF_OCSERV_EXP' > /usr/local/bin/openconnect-exp
+#!/bin/bash
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/ocserv/users.txt"
+[ -f "$USER_DB" ] || exit 0
+exec 9>/run/lock/openconnect-config.lock
+flock -w 30 9 || { logger -t openconnect-exp "Timed out waiting for the OpenConnect config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/openconnect-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+mapfile -t expired_users < <(awk -v d="$now" '$NF < d {print $1}' "$USER_DB")
+[ "${#expired_users[@]}" -gt 0 ] || exit 0
+awk -v d="$now" '$NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+/usr/local/bin/ocserv-sync || { logger -t openconnect-exp "ocserv-sync failed after expiry cleanup"; exit 1; }
+EOF_OCSERV_EXP
+  chmod +x /usr/local/bin/openconnect-exp
+  echo "5 0 * * * root /usr/local/bin/openconnect-exp >/dev/null 2>&1" > /etc/cron.d/openconnect-expiry
+  echo -e "${BLUE}OpenConnect instalado (TCP ${_port}; red 10.11.0.0/24).${NC}"
+  return 0
+}
+
+# install_mtproto — MTProto con mtg v2.3.0 (TCP 8444). Adaptado de
+# 6b-mtproto.sh. Descarga con verificación SHA-256 obligatoria
+# (checksums publicados por el autor). Un solo secreto compartido
+# (fake-TLS, empieza por `ee`); si existe se conserva. Sin cuentas
+# por usuario y sin cron de expiración. No reinicia xray.
+install_mtproto() {
+  local _port="${MTPROTO_PORT:-8444}" _ver="v2.3.0" _asset="" _tmp="" _expected="" _actual="" _bin="" _secret=""
+  echo -e "\n${YELLOW}INSTALAR MTPROTO (TCP ${_port}) — Nexora Tunnel${NC}"
+  case "$(uname -m)" in
+    x86_64|amd64) _asset="mtg-2.3.0-linux-amd64.tar.gz" ;;
+    aarch64|arm64) _asset="mtg-2.3.0-linux-arm64.tar.gz" ;;
+    i386|i486|i586|i686) _asset="mtg-2.3.0-linux-386.tar.gz" ;;
+    armv7l|armv7*) _asset="mtg-2.3.0-linux-armv7.tar.gz" ;;
+    armv6l|armv6*) _asset="mtg-2.3.0-linux-armv6.tar.gz" ;;
+    *) echo -e "${RED}Error: arquitectura no soportada para MTProto (mtg): $(uname -m).${NC}"; return 1 ;;
+  esac
+  _tmp=$(mktemp -d /tmp/mtproto-install.XXXXXX) || return 1
+  if ! curl -fL --retry 3 -o "$_tmp/$_asset" "https://github.com/9seconds/mtg/releases/download/${_ver}/$_asset" ||
+     ! curl -fL --retry 3 -o "$_tmp/mtg-2.3.0-checksums.txt" "https://github.com/9seconds/mtg/releases/download/${_ver}/mtg-2.3.0-checksums.txt"; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: MTProto (mtg) download failed.${NC}"
+    return 1
+  fi
+  _expected=$(awk -v asset="$_asset" '$2 == asset {print tolower($1); exit}' "$_tmp/mtg-2.3.0-checksums.txt")
+  _actual=$(sha256sum "$_tmp/$_asset" | awk '{print tolower($1)}')
+  if [[ -z "$_expected" || "$_actual" != "$_expected" ]]; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: MTProto (mtg) SHA-256 verification failed.${NC}"
+    return 1
+  fi
+  if ! tar -xzf "$_tmp/$_asset" -C "$_tmp" 2>/dev/null; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: MTProto (mtg) extraction failed.${NC}"
+    return 1
+  fi
+  _bin=$(find "$_tmp" -name mtg -type f 2>/dev/null | head -n 1)
+  if [[ -z "$_bin" ]]; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: MTProto (mtg) binary not found in the release archive.${NC}"
+    return 1
+  fi
+  install -m 755 "$_bin" /usr/local/bin/mtg
+  rm -rf "$_tmp"
+  /usr/local/bin/mtg --version >/dev/null 2>&1 || { echo -e "${RED}Error: el binario mtg no ejecuta.${NC}"; return 1; }
+  mkdir -p /etc/mtproto
+  if [[ -s /etc/mtproto/secret.txt ]]; then
+    _secret="$(cat /etc/mtproto/secret.txt)"
+  else
+    _secret="$(/usr/local/bin/mtg generate-secret --hex "$DOMAIN" 2>/dev/null)" || { echo -e "${RED}Error: no se pudo generar el secreto MTProto.${NC}"; return 1; }
+    [[ -n "$_secret" ]] || { echo -e "${RED}Error: mtg devolvió un secreto vacío.${NC}"; return 1; }
+    printf '%s\n' "$_secret" > /etc/mtproto/secret.txt
+  fi
+  chmod 600 /etc/mtproto/secret.txt
+  mkdir -p /usr/local/libexec
+  cat <<'EOF_MTPROTO_START' > /usr/local/libexec/mtproto-start
+#!/bin/bash
+secret="$(cat /etc/mtproto/secret.txt 2>/dev/null)"
+[[ -n "$secret" ]] || exit 1
+exec /usr/local/bin/mtg simple-run 0.0.0.0:8444 "$secret"
+EOF_MTPROTO_START
+  chmod 700 /usr/local/libexec/mtproto-start
+  cat > /etc/systemd/system/mtproto.service <<'EOF_MTPROTO_SERVICE'
+[Unit]
+Description=MTProto proxy (mtg) — Telegram
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/libexec/mtproto-start
+Restart=on-failure
+RestartSec=2s
+LimitNOFILE=1048576
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/mtproto
+
+[Install]
+WantedBy=multi-user.target
+EOF_MTPROTO_SERVICE
+  systemctl daemon-reload
+  systemctl enable mtproto.service || { echo -e "${RED}Error: no se pudo habilitar MTProto.${NC}"; return 1; }
+  if ! systemctl restart mtproto.service; then
+    journalctl -u mtproto -n 50 --no-pager
+    echo -e "${RED}Error: MTProto failed to start.${NC}"
+    return 1
+  fi
+  _proto_service_ok mtproto.service || return 1
+  echo -e "${BLUE}MTProto instalado en el puerto TCP ${_port}.${NC}"
+  echo "Enlace: tg://proxy?server=${DOMAIN}&port=${_port}&secret=$(cat /etc/mtproto/secret.txt)"
+  echo "Secreto MTProto (visible, es la única credencial): $(cat /etc/mtproto/secret.txt)"
+  echo "MTProto no tiene cuentas por usuario: quien tenga el enlace puede usar el proxy."
+  return 0
+}
+
+# install_naiveproxy — NaïveProxy con Caddy forwardproxy
+# v2.11.7-naive2 (TCP 8445). Adaptado de 6c-naiveproxy.sh. SOLO
+# amd64/x86_64: en cualquier otra arquitectura avisa y no instala
+# nada (el módulo lo omite igual; alternativa documentada: compilar
+# con xcaddy, no instalada aquí). TLS con el certificado Xray, sin
+# ACME. Sin checksum publicado por el autor: se verifica con
+# `caddy-naive version` + `caddy-naive validate`. El módulo 6c no
+# incluye cron de expiración; no se inventa uno. No reinicia xray.
+install_naiveproxy() {
+  local _port="${NAIVE_PORT:-8445}" _ver="v2.11.7-naive2" _asset="" _tmp="" _bin=""
+  local _user="" _pass="" _probe=""
+  echo -e "\n${YELLOW}INSTALAR NAÏVEPROXY (TCP ${_port}) — Nexora Tunnel${NC}"
+  case "$(uname -m)" in
+    x86_64|amd64) _asset="caddy-forwardproxy-naive.tar.xz" ;;
+    *)
+      echo -e "${YELLOW}ADVERTENCIA: NaïveProxy no tiene binario precompilado verificado para $(uname -m); se omite su instalación.${NC}"
+      echo -e "${YELLOW}Alternativa: compilar Caddy con xcaddy (ver docs/PROTOCOLS.md, sección NaïveProxy).${NC}"
+      return 1
+      ;;
+  esac
+  command -v xz >/dev/null 2>&1 || apt-get install -y xz-utils >/dev/null 2>&1 || { echo -e "${RED}Error: no se pudo instalar xz-utils (necesario para NaïveProxy).${NC}"; return 1; }
+  if [[ ! -f /etc/xray/xray.crt || ! -f /etc/xray/xray.key ]]; then
+    echo -e "${RED}Error: falta el certificado Xray (/etc/xray/xray.crt y /etc/xray/xray.key); NaïveProxy lo usa para TLS.${NC}"
+    return 1
+  fi
+  _tmp=$(mktemp -d /tmp/naiveproxy-install.XXXXXX) || return 1
+  if ! curl -fL --retry 3 -o "$_tmp/$_asset" "https://github.com/klzgrad/forwardproxy/releases/download/${_ver}/$_asset"; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: NaïveProxy (Caddy forwardproxy) download failed.${NC}"
+    return 1
+  fi
+  if ! tar -xJf "$_tmp/$_asset" -C "$_tmp" 2>/dev/null; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: NaïveProxy (Caddy forwardproxy) extraction failed.${NC}"
+    return 1
+  fi
+  _bin=$(find "$_tmp" -name caddy -type f 2>/dev/null | head -n 1)
+  if [[ -z "$_bin" ]]; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: NaïveProxy (Caddy forwardproxy) binary not found in the release archive.${NC}"
+    return 1
+  fi
+  install -m 755 "$_bin" /usr/local/bin/caddy-naive
+  rm -rf "$_tmp"
+  /usr/local/bin/caddy-naive version >/dev/null 2>&1 || { echo -e "${RED}Error: el binario caddy-naive no ejecuta.${NC}"; return 1; }
+  mkdir -p /etc/naiveproxy /var/lib/caddy-naive /var/www/naiveproxy
+  if [[ -s /etc/naiveproxy/users.txt ]]; then
+    _user="$(awk 'NR==1{print $1}' /etc/naiveproxy/users.txt)"
+    _pass="$(awk 'NR==1{print $2}' /etc/naiveproxy/users.txt)"
+  else
+    _user="naive"
+    _pass="$(_proto_rand_hex 16)"
+    printf '%s %s %s\n' "$_user" "$_pass" "$(_proto_expiry_plus365)" > /etc/naiveproxy/users.txt
+    printf 'probe-%s.invalid\n' "$(_proto_rand_hex 8)" > /etc/naiveproxy/probe.txt
+  fi
+  chmod 600 /etc/naiveproxy/users.txt
+  if [[ ! -s /etc/naiveproxy/probe.txt ]]; then
+    printf 'probe-%s.invalid\n' "$(_proto_rand_hex 8)" > /etc/naiveproxy/probe.txt
+  fi
+  chmod 600 /etc/naiveproxy/probe.txt
+  _probe="$(cat /etc/naiveproxy/probe.txt)"
+  cat > /etc/naiveproxy/Caddyfile <<EOF_NAIVE_CADDYFILE
+{
+	admin off
+	auto_https off
+}
+:${_port} {
+	tls /etc/xray/xray.crt /etc/xray/xray.key
+	route {
+		forward_proxy {
+			basic_auth ${_user} ${_pass}
+			hide_ip
+			hide_via
+			probe_resistance ${_probe}
+		}
+		file_server {
+			root /var/www/naiveproxy
+		}
+	}
+}
+EOF_NAIVE_CADDYFILE
+  chmod 600 /etc/naiveproxy/Caddyfile
+  cat > /var/www/naiveproxy/index.html <<'EOF_NAIVE_INDEX'
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Welcome</title></head>
+<body><h1>It works!</h1></body></html>
+EOF_NAIVE_INDEX
+  cat > /etc/systemd/system/naiveproxy.service <<'EOF_NAIVE_SERVICE'
+[Unit]
+Description=NaïveProxy server (Caddy + forwardproxy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Environment=XDG_DATA_HOME=/var/lib/caddy-naive
+Environment=XDG_CONFIG_HOME=/etc/naiveproxy
+ExecStart=/usr/local/bin/caddy-naive run --config /etc/naiveproxy/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=2s
+LimitNOFILE=1048576
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/naiveproxy /var/lib/caddy-naive /var/log/caddy
+
+[Install]
+WantedBy=multi-user.target
+EOF_NAIVE_SERVICE
+  /usr/local/bin/caddy-naive validate --config /etc/naiveproxy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || { echo -e "${RED}Error: el Caddyfile de NaïveProxy no valida.${NC}"; return 1; }
+  systemctl daemon-reload
+  systemctl enable naiveproxy.service || { echo -e "${RED}Error: no se pudo habilitar NaïveProxy.${NC}"; return 1; }
+  if ! systemctl restart naiveproxy.service; then
+    journalctl -u naiveproxy -n 50 --no-pager
+    echo -e "${RED}Error: NaïveProxy failed to start.${NC}"
+    return 1
+  fi
+  _proto_service_ok naiveproxy.service || return 1
+  echo -e "${BLUE}NaïveProxy instalado en el puerto TCP ${_port}.${NC}"
+  echo "Servidor: ${DOMAIN}:${_port}"
+  echo "Usuario NaïveProxy (visible): $(awk 'NR==1{print $1}' /etc/naiveproxy/users.txt)"
+  echo "Contraseña NaïveProxy (visible): $(awk 'NR==1{print $2}' /etc/naiveproxy/users.txt)"
+  echo "URL de proxy (cliente naive): https://$(awk 'NR==1{print $1":"$2}' /etc/naiveproxy/users.txt)@${DOMAIN}:${_port}"
+  echo "Si el certificado es autofirmado, el cliente debe permitir certificados no confiables."
+  return 0
+}
+
+# install_snell — Snell v4.1.1 (TCP 8446). Adaptado de 6d-snell.sh.
+# Una sola PSK compartida (sin cuentas por usuario); si existe en
+# la config se conserva. Sin checksum publicado por el autor: se
+# verifica descomprimiendo y levantando el servicio. No reinicia xray.
+install_snell() {
+  local _port="${SNELL_PORT:-8446}" _ver="v4.1.1" _arch="" _asset="" _tmp="" _bin="" _psk=""
+  echo -e "\n${YELLOW}INSTALAR SNELL v4 (TCP ${_port}) — Nexora Tunnel${NC}"
+  case "$(uname -m)" in
+    x86_64|amd64) _arch="amd64" ;;
+    aarch64|arm64) _arch="aarch64" ;;
+    armv7l|armv7*) _arch="armv7l" ;;
+    i386|i486|i586|i686) _arch="i386" ;;
+    *) echo -e "${RED}Error: arquitectura no soportada para Snell: $(uname -m).${NC}"; return 1 ;;
+  esac
+  _asset="snell-server-${_ver}-linux-${_arch}.zip"
+  _tmp=$(mktemp -d /tmp/snell-install.XXXXXX) || return 1
+  if ! curl -fL --retry 3 -o "$_tmp/$_asset" "https://dl.nssurge.com/snell/$_asset"; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: Snell download failed.${NC}"
+    return 1
+  fi
+  command -v unzip >/dev/null 2>&1 || apt-get install -y unzip >/dev/null 2>&1 || { echo -e "${RED}Error: no se pudo instalar unzip (necesario para Snell).${NC}"; rm -rf "$_tmp"; return 1; }
+  if ! unzip -o -q "$_tmp/$_asset" -d "$_tmp" 2>/dev/null; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: Snell extraction failed.${NC}"
+    return 1
+  fi
+  _bin=$(find "$_tmp" -name 'snell-server' -type f 2>/dev/null | head -n 1)
+  if [[ -z "$_bin" ]]; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: Snell binary not found in the release archive.${NC}"
+    return 1
+  fi
+  install -m 755 "$_bin" /usr/local/bin/snell-server
+  rm -rf "$_tmp"
+  mkdir -p /etc/snell
+  if [[ -s /etc/snell/snell-server.conf ]]; then
+    _psk="$(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf)"
+  fi
+  if [[ -z "${_psk:-}" ]]; then
+    _psk="$(_proto_rand_hex 16)"
+  fi
+  cat > /etc/snell/snell-server.conf <<EOF_SNELL_CONF
+[snell-server]
+listen = 0.0.0.0:${_port}
+psk = ${_psk}
+ipv6 = false
+EOF_SNELL_CONF
+  chmod 600 /etc/snell/snell-server.conf
+  printf '%s\n' "$_ver" > /etc/snell/version.txt
+  chmod 600 /etc/snell/version.txt
+  cat > /etc/systemd/system/snell-server.service <<'EOF_SNELL_SERVICE'
+[Unit]
+Description=Snell v4 server (Surge)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/snell-server -c /etc/snell/snell-server.conf
+Restart=on-failure
+RestartSec=2s
+LimitNOFILE=1048576
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/snell
+
+[Install]
+WantedBy=multi-user.target
+EOF_SNELL_SERVICE
+  systemctl daemon-reload
+  systemctl enable snell-server.service || { echo -e "${RED}Error: no se pudo habilitar Snell.${NC}"; return 1; }
+  if ! systemctl restart snell-server.service; then
+    journalctl -u snell-server -n 50 --no-pager
+    echo -e "${RED}Error: Snell failed to start.${NC}"
+    return 1
+  fi
+  if ! systemctl is-active --quiet snell-server.service; then
+    journalctl -u snell-server -n 50 --no-pager
+    echo -e "${RED}Error: Snell installed but the service is not active.${NC}"
+    return 1
+  fi
+  echo -e "${BLUE}Snell v4 instalado en el puerto TCP ${_port}.${NC}"
+  echo "Servidor: ${DOMAIN}:${_port}  (version=4)"
+  echo "PSK de Snell (visible, es la única credencial): $(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf)"
+  echo "Línea Surge: Nexora Tunnel = snell, ${DOMAIN}, ${_port}, psk=$(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf), version=4, tfo=true"
+  echo "Snell no tiene cuentas por usuario: quien tenga la PSK puede usar el servidor."
+  return 0
+}
+
+# install_brook — Brook v20270101 (TCP 9999). Adaptado de 6e-brook.sh.
+# Una sola contraseña compartida (sin cuentas por usuario en un
+# puerto); si users.txt existe se conserva. Sin checksum publicado
+# por el autor: se verifica con `brook --version` + servicio activo.
+# No reinicia xray.
+install_brook() {
+  local _port="${BROOK_PORT:-9999}" _ver="v20270101" _asset="" _tmp="" _pass=""
+  echo -e "\n${YELLOW}INSTALAR BROOK (TCP ${_port}) — Nexora Tunnel${NC}"
+  case "$(uname -m)" in
+    x86_64|amd64) _asset="brook_linux_amd64" ;;
+    aarch64|arm64) _asset="brook_linux_arm64" ;;
+    armv7l|armv7*) _asset="brook_linux_arm7" ;;
+    armv6l|armv6*) _asset="brook_linux_arm6" ;;
+    i386|i486|i586|i686) _asset="brook_linux_386" ;;
+    *) echo -e "${RED}Error: arquitectura no soportada para Brook: $(uname -m).${NC}"; return 1 ;;
+  esac
+  _tmp=$(mktemp -d /tmp/brook-install.XXXXXX) || return 1
+  if ! curl -fL --retry 3 -o "$_tmp/brook" "https://github.com/txthinking/brook/releases/download/${_ver}/$_asset"; then
+    rm -rf "$_tmp"
+    echo -e "${RED}Error: Brook download failed.${NC}"
+    return 1
+  fi
+  install -m 755 "$_tmp/brook" /usr/local/bin/brook
+  rm -rf "$_tmp"
+  /usr/local/bin/brook --version >/dev/null 2>&1 || { echo -e "${RED}Error: el binario brook no ejecuta.${NC}"; return 1; }
+  mkdir -p /etc/brook
+  if [[ ! -s /etc/brook/users.txt ]]; then
+    _pass="$(_proto_rand_hex 16)"
+    printf '%s %s %s\n' "default" "$_pass" "$(_proto_expiry_plus365)" > /etc/brook/users.txt
+  fi
+  chmod 600 /etc/brook/users.txt
+  mkdir -p /usr/local/libexec
+  cat <<'EOF_BROOK_START' > /usr/local/libexec/brook-start
+#!/bin/bash
+pass="$(awk 'NR==1{print $2}' /etc/brook/users.txt 2>/dev/null)"
+[[ -n "$pass" ]] || exit 1
+exec /usr/local/bin/brook server --listen :9999 --password "$pass"
+EOF_BROOK_START
+  chmod 700 /usr/local/libexec/brook-start
+  cat > /etc/systemd/system/brook-server.service <<'EOF_BROOK_SERVICE'
+[Unit]
+Description=Brook server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/libexec/brook-start
+Restart=on-failure
+RestartSec=2s
+LimitNOFILE=1048576
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/brook
+
+[Install]
+WantedBy=multi-user.target
+EOF_BROOK_SERVICE
+  systemctl daemon-reload
+  systemctl enable brook-server.service || { echo -e "${RED}Error: no se pudo habilitar Brook.${NC}"; return 1; }
+  if ! systemctl restart brook-server.service; then
+    journalctl -u brook-server -n 50 --no-pager
+    echo -e "${RED}Error: Brook failed to start.${NC}"
+    return 1
+  fi
+  _proto_service_ok brook-server.service || return 1
+  echo -e "${BLUE}Brook instalado en el puerto TCP ${_port}.${NC}"
+  echo "Servidor: ${DOMAIN}:${_port}"
+  echo "Usuario Brook (visible): $(awk 'NR==1{print $1}' /etc/brook/users.txt)"
+  echo "Contraseña Brook (visible): $(awk 'NR==1{print $2}' /etc/brook/users.txt)"
+  /usr/local/bin/brook link --server "${DOMAIN}:${_port}" --password "$(awk 'NR==1{print $2}' /etc/brook/users.txt)" --name 'NexoraTunnel-Brook' 2>/dev/null || true
+  echo "Brook usa una sola contraseña compartida: no hay cuentas por usuario en un puerto."
+  return 0
+}
+
+# install_xray_reality — inbound VLESS + Reality en Xray (TCP 8443).
+# Adaptado de 50-xray.sh (sección Reality). No es un binario propio:
+# añade el inbound con jq a la config existente, valida con
+# `xray run -test` y solo entonces instala y reinicia Xray con
+# xray_service_restart(). Las claves X25519 se reutilizan si ya
+# existen en reality.env (no romper los enlaces ya dados). El aviso
+# del túnel (_proto_tunnel_check) va ANTES de tocar nada o pedir
+# datos. Si la validación falla: no se toca la config activa.
+# SÍ reinicia xray.
+install_xray_reality() {
+  local _env="/etc/xray/reality.env" _cfg="${XRAY_CONFIG:-/etc/xray/config.json}"
+  local _dest="" _dest_host="" _in="" _keys="" _tmp="" _bak=""
+  echo -e "\n${YELLOW}INSTALAR VLESS + REALITY (TCP 8443) — Nexora Tunnel${NC}"
+  proto_is_installed xray || { echo -e "${RED}Error: Xray no está instalado. Instala Xray primero con el instalador completo.${NC}"; return 1; }
+  _proto_tunnel_check "VLESS + Reality" || return 1
+  if [[ -s "$_env" ]]; then
+    # shellcheck disable=SC1090
+    source "$_env"
+  fi
+  if [[ -z "${REALITY_PRIVATE_KEY:-}" || -z "${REALITY_PUBLIC_KEY:-}" ]]; then
+    echo "Generando par de claves Reality (X25519)..."
+    _keys="$(/usr/local/bin/xray x25519 2>/dev/null)" || { echo -e "${RED}Error: no se pudo generar el par de claves Reality.${NC}"; return 1; }
+    REALITY_PRIVATE_KEY="$(printf '%s' "$_keys" | awk '/^Private key:/{print $3; exit}')"
+    REALITY_PUBLIC_KEY="$(printf '%s' "$_keys" | awk '/^Public key:/{print $3; exit}')"
+    unset _keys
+    if [[ -z "$REALITY_PRIVATE_KEY" || -z "$REALITY_PUBLIC_KEY" ]]; then
+      echo -e "${RED}Error: no se pudo generar el par de claves Reality (salida de 'xray x25519' inesperada).${NC}"
+      return 1
+    fi
+    REALITY_SHORT_ID="$(openssl rand -hex 8 2>/dev/null || echo "0123456789abcdef")"
+  fi
+  REALITY_DEST="${XRAY_REALITY_DEST:-${REALITY_DEST:-www.microsoft.com:443}}"
+  read -rp "Destino Reality (SNI, host:puerto) [${REALITY_DEST}]: " _in
+  if [[ -n "${_in:-}" ]]; then
+    if [[ "$_in" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?:[0-9]{1,5}$ ]]; then
+      REALITY_DEST="$_in"
+    else
+      echo -e "${YELLOW}Destino Reality inválido ('${_in}'); se usa ${REALITY_DEST}.${NC}"
+    fi
+  fi
+  if ! [[ "$REALITY_DEST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?:[0-9]{1,5}$ ]]; then
+    echo -e "${YELLOW}Destino Reality inválido ('${REALITY_DEST}'); se usa www.microsoft.com:443.${NC}"
+    REALITY_DEST="www.microsoft.com:443"
+  fi
+  _dest_host="${REALITY_DEST%%:*}"
+  _dest="$REALITY_DEST"
+  {
+    printf 'REALITY_PRIVATE_KEY=%q\n' "$REALITY_PRIVATE_KEY"
+    printf 'REALITY_PUBLIC_KEY=%q\n' "$REALITY_PUBLIC_KEY"
+    printf 'REALITY_SHORT_ID=%q\n' "${REALITY_SHORT_ID:-}"
+    printf 'REALITY_DEST=%q\n' "$REALITY_DEST"
+  } > "$_env"
+  chmod 600 "$_env"
+  echo "Reality: destino ${REALITY_DEST}, clave pública ${REALITY_PUBLIC_KEY}."
+  _bak="/etc/xray/config.json.bak.$(date +%Y%m%d%H%M%S)"
+  cp -a "$_cfg" "$_bak" 2>/dev/null || { echo -e "${RED}Error: no se pudo respaldar ${_cfg}.${NC}"; return 1; }
+  _tmp=$(mktemp /tmp/xray-reality.XXXXXX.json) || return 1
+  if ! jq -n --arg dest "$_dest" --arg host "$_dest_host" --arg priv "$REALITY_PRIVATE_KEY" --arg sid "${REALITY_SHORT_ID:-}" \
+      '{tag: "vless-reality", port: 8443, protocol: "vless",
+        settings: {clients: [], decryption: "none"},
+        streamSettings: {network: "tcp", security: "reality",
+          realitySettings: {show: false, dest: $dest, xver: 0, serverNames: [$host], privateKey: $priv, shortIds: ["", $sid], fingerprint: "chrome"},
+          sockopt: {tcpFastOpen: true}}}' > "$_tmp.inbound" 2>/dev/null; then
+    rm -f "$_tmp" "$_tmp.inbound"
+    echo -e "${RED}Error: no se pudo construir el inbound Reality.${NC}"
+    return 1
+  fi
+  if ! jq --slurpfile inbound "$_tmp.inbound" \
+      'if (.inbounds | map(.tag) | index("vless-reality")) then . else .inbounds += $inbound end' \
+      "$_cfg" > "$_tmp" 2>/dev/null; then
+    rm -f "$_tmp" "$_tmp.inbound"
+    echo -e "${RED}Error: no se pudo añadir el inbound Reality a la configuración.${NC}"
+    return 1
+  fi
+  rm -f "$_tmp.inbound"
+  if ! /usr/local/bin/xray run -test -config "$_tmp" >/dev/null 2>&1; then
+    rm -f "$_tmp"
+    echo -e "${RED}Error: la configuración con Reality no pasa la validación de Xray; no se tocó la configuración activa (respaldo en $_bak).${NC}"
+    return 1
+  fi
+  install -m 600 "$_tmp" "$_cfg" || { rm -f "$_tmp"; echo -e "${RED}Error: no se pudo instalar la configuración nueva.${NC}"; return 1; }
+  rm -f "$_tmp"
+  touch /etc/xray/reality.txt
+  chmod 600 /etc/xray/reality.txt
+  xray_service_restart || { echo -e "${RED}Error: Xray no se reinició; la configuración nueva quedó guardada pero no aplicada (respaldo en $_bak).${NC}"; return 1; }
+  _proto_service_ok xray.service || return 1
+  echo -e "${BLUE}VLESS + Reality instalado (TCP 8443; destino ${_dest}; clave pública ${REALITY_PUBLIC_KEY}).${NC}"
+  echo "  Respaldo de la configuración anterior: $_bak"
+  return 0
+}
+
+# install_xray_shadowsocks — inbounds Shadowsocks 2022 (8388) y
+# legacy (8389) en Xray. Adaptado de 50-xray.sh. Mismo patrón que
+# Reality: jq + validar + instalar + reiniciar con
+# xray_service_restart(); si la validación falla no se toca la
+# config activa. El aviso del túnel va ANTES de tocar nada.
+# SÍ reinicia xray.
+install_xray_shadowsocks() {
+  local _cfg="${XRAY_CONFIG:-/etc/xray/config.json}" _tmp="" _bak=""
+  echo -e "\n${YELLOW}INSTALAR SHADOWSOCKS (8388/8389) — Nexora Tunnel${NC}"
+  proto_is_installed xray || { echo -e "${RED}Error: Xray no está instalado. Instala Xray primero con el instalador completo.${NC}"; return 1; }
+  _proto_tunnel_check "Shadowsocks" || return 1
+  _bak="/etc/xray/config.json.bak.$(date +%Y%m%d%H%M%S)"
+  cp -a "$_cfg" "$_bak" 2>/dev/null || { echo -e "${RED}Error: no se pudo respaldar ${_cfg}.${NC}"; return 1; }
+  _tmp=$(mktemp /tmp/xray-shadowsocks.XXXXXX.json) || return 1
+  if ! jq --slurpfile ss2022 <(jq -n '{tag: "shadowsocks-2022", port: 8388, protocol: "shadowsocks", settings: {method: "2022-blake3-aes-256-gcm", users: [], network: "tcp,udp"}}') \
+        --slurpfile sslegacy <(jq -n '{tag: "shadowsocks-legacy", port: 8389, protocol: "shadowsocks", settings: {method: "aes-256-gcm", users: [], network: "tcp,udp"}}') \
+      'if (.inbounds | map(.tag) | index("shadowsocks-2022")) then . else .inbounds += $ss2022 end
+       | if (.inbounds | map(.tag) | index("shadowsocks-legacy")) then . else .inbounds += $sslegacy end' \
+      "$_cfg" > "$_tmp" 2>/dev/null; then
+    rm -f "$_tmp"
+    echo -e "${RED}Error: no se pudieron añadir los inbounds Shadowsocks a la configuración.${NC}"
+    return 1
+  fi
+  if ! /usr/local/bin/xray run -test -config "$_tmp" >/dev/null 2>&1; then
+    rm -f "$_tmp"
+    echo -e "${RED}Error: la configuración con Shadowsocks no pasa la validación de Xray; no se tocó la configuración activa (respaldo en $_bak).${NC}"
+    return 1
+  fi
+  install -m 600 "$_tmp" "$_cfg" || { rm -f "$_tmp"; echo -e "${RED}Error: no se pudo instalar la configuración nueva.${NC}"; return 1; }
+  rm -f "$_tmp"
+  touch /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt
+  chmod 600 /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt
+  xray_service_restart || { echo -e "${RED}Error: Xray no se reinició; la configuración nueva quedó guardada pero no aplicada (respaldo en $_bak).${NC}"; return 1; }
+  _proto_service_ok xray.service || return 1
+  echo -e "${BLUE}Shadowsocks instalado (2022 en 8388, legacy en 8389; TCP+UDP).${NC}"
+  echo "  Respaldo de la configuración anterior: $_bak"
+  return 0
+}
+
 # Instala SlipStream + Dante SOCKS + dnsdist en un servidor donde ya corre SlowDNS.
 # Mueve SlowDNS del puerto 53 público a uno interno y pone dnsdist al frente como multiplexor.
 install_slipstream() {
@@ -3627,6 +5296,7 @@ while true; do
   echo -e "  [${BLUE}15${NC}] Gestión de Cuentas IKEv2 (VPN nativa)"
   echo -e "  [${BLUE}16${NC}] Gestión de Cuentas OpenConnect"
   echo -e "  [${BLUE}17${NC}] Protocolos Nicho (MTProto / NaïveProxy / Snell / Brook)"
+  echo -e "  [${BLUE}18${NC}] Instalar protocolos"
   echo -e "  [${RED}00${NC}] Salir\n"
   read -rp "  ► Selecciona una opción: " opt
   case "$opt" in
@@ -3700,6 +5370,7 @@ while true; do
        read -rp "  ► Opción: " sub; case "$sub" in 1) add_openconnect;; 2) extend_openconnect;; 3) del_openconnect;; 4) list_openconnect;; 5) show_openconnect;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
      done ;;
     17) niche_menu ;;
+    18) install_protocols_menu ;;
     0|00) clear; exit 0 ;;
     *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;;
   esac

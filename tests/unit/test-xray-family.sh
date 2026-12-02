@@ -260,7 +260,11 @@ stage add-functions-simulation
 # reales del menú y ejecutarlos contra una config falsa.
 ADDFUNCS="$TMPDIR_TEST/addfuncs.sh"
 : > "$ADDFUNCS"
+# add_xray_* llaman a proto_* (guardas de la opción 18): se extraen
+# también, con sus ayudantes _proto_*.
 for fn in atomic_replace_file atomic_install_json atomic_install_db atomic_append_db \
+          _proto_display_name _proto_bin _proto_unit_exists _proto_xray_has_inbound \
+          proto_is_installed proto_status_line proto_require_installed \
           xray_reality_env_load xray_reality_link xray_ss2022_key xray_ss_link \
           add_xray_reality add_xray_shadowsocks; do
   awk "/^${fn}\\(\\) \\{/,/^}/" "$MENU" >> "$ADDFUNCS"
@@ -287,6 +291,13 @@ LIMIT_SET_CALLS="$TMPDIR_TEST/limit.calls"; : > "$LIMIT_SET_CALLS"
 xray_limit_set() { printf '%s %s\n' "$1" "$2" >> "$LIMIT_SET_CALLS"; return 0; }
 RESTART_CALLS="$TMPDIR_TEST/restart.calls"; : > "$RESTART_CALLS"
 xray_service_restart() { printf 'restart\n' >> "$RESTART_CALLS"; return 0; }
+# Estado "instalado" para proto_is_installed reality/shadowsocks: el xray
+# falso en PATH y la unidad xray.service en PROTO_UNIT_DIR (la config
+# falsa ya trae los inbounds; reality.env ya tiene claves; los .txt existen).
+export PATH="$FAKE_XRAY_DIR:$PATH"
+mkdir -p "$TMPDIR_TEST/units"
+: > "$TMPDIR_TEST/units/xray.service"
+export PROTO_UNIT_DIR="$TMPDIR_TEST/units"
 # shellcheck disable=SC1090
 source "$ADDFUNCS"
 

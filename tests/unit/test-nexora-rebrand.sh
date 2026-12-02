@@ -43,8 +43,12 @@ fail() { printf 'rebrand check failed: %s\n' "$1" >&2; exit 1; }
 
 # Este test y las notas de entrega (CHANGES.md, TEST_LOG.md,
 # banner-preview.txt) mencionan el nombre viejo al documentar el cambio.
+# test-install-protocols.sh también lo menciona SOLO como cadena de
+# prueba: su fase 0 comprueba que el bloque extraído NO contiene el
+# nombre viejo. No es una cadena visible de producto.
 EXCLUDES=(--exclude-dir=.git --exclude="$TEST_BASENAME"
-  --exclude='CHANGES.md' --exclude='TEST_LOG.md' --exclude='banner-preview.txt')
+  --exclude='CHANGES.md' --exclude='TEST_LOG.md' --exclude='banner-preview.txt'
+  --exclude='test-install-protocols.sh')
 
 # --- (a) "Hex Tunnel" / "HEX TUNNEL": solo historia en docs/releases/ ---
 leftover="$(grep -rn -e 'Hex Tunnel' -e 'HEX TUNNEL' "${EXCLUDES[@]}" "$ROOT" \
