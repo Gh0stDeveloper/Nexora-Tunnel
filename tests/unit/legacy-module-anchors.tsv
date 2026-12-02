@@ -59,3 +59,8 @@ modules/68-openvpn.sh	-	-
 modules/69-ikev2.sh	-	-
 modules/6a-openconnect.sh	-	-
 menu/menu-snippet-vpn-classics.sh	-	-
+modules/6b-mtproto.sh	-	-
+modules/6c-naiveproxy.sh	-	-
+modules/6d-snell.sh	-	-
+modules/6e-brook.sh	-	-
+menu/menu-snippet.sh	-	-

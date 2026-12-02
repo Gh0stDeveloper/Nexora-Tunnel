@@ -139,7 +139,7 @@ for _fn in add_tuic del_tuic extend_tuic list_tuic show_tuic print_tuic_link tui
     fail "menú define ${_fn}()"
   fi
 done
-_label_count=$(grep -oF '[${YELLOW}12${NC}]' "$MENU" | wc -l)
+_label_count=$(grep -oF '[${YELLOW}12${NC}] Gestión de Cuentas TUIC' "$MENU" | wc -l)
 if [[ "$_label_count" == 1 ]]; then
   ok "etiqueta [12] TUIC aparece exactamente una vez en el menú"
 else

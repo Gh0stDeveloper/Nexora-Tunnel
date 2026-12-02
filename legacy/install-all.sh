@@ -523,8 +523,8 @@ _hextunnel_fw_ok=1
 _hextunnel_fw_add() { iptables -C "$@" 2>/dev/null || iptables -A "$@" || _hextunnel_fw_ok=0; }
 # 80/8080/8880: Xray NTLS (vless-plain-public) — sin ellos las cuentas
 # VMess/VLESS sin TLS agotan el tiempo tras el DROP por defecto.
-_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880 8443 8388 8389 1194 8447)
-_hextunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" "$TUIC_PORT" 53 8388 8389 51820 1194 500 4500)
+_hextunnel_fw_tcp_ports=("$SSH_Port1" "$SSH_Port2" 443 "$Stunnel_Port_Num" "$Squid_Port1" "$Squid_Port2" "${WsPorts[@]}" "$MainPort" "$HYST2_PORT" "$Nginx_Port" 53 10000 80 8080 8880 8443 8388 8389 1194 8447 8444 8445 8446 9999)
+_hextunnel_fw_udp_ports=(36712 "$HYST2_PORT" "$UDP_CUSTOM_PORT" "$ZIVPN_PORT" "$TUIC_PORT" 53 8388 8389 51820 1194 500 4500 9999)
 _hextunnel_fw_add INPUT -i lo -j ACCEPT
 _hextunnel_fw_add INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 for _fw_port in "${_hextunnel_fw_tcp_ports[@]}"; do
@@ -2973,6 +2973,466 @@ install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
 EOF_OCSERV_EXP
 chmod +x /usr/local/bin/openconnect-exp
 echo "5 0 * * * root /usr/local/bin/openconnect-exp >/dev/null 2>&1" > /etc/cron.d/openconnect-expiry
+# === MTPROTO (proxy de Telegram, mtg v2) — TCP 8444 ===
+# Un solo secreto compartido para todo el servidor: MTProto NO tiene
+# cuentas por usuario. El menú muestra el enlace tg:// + el secreto y
+# permite regenerarlo; regenerar invalida el enlace anterior.
+# Secreto fake-TLS (empieza por `ee`): mtg v2 solo acepta secretos `ee`.
+# El dominio del secreto es el dominio del servidor ($DOMAIN): el SNI
+# del handshake es ese dominio. Sin TLS real en el 8444 y sin
+# domain-fronting: el modo simple (`mtg simple-run`) no sirve una web
+# de portada; el fronting con web real ([domain-fronting] del modo
+# config) es una opción futura, no instalada aquí.
+# Puerto 443 NO se usa: es de Xray. Puerto 8444 TCP, fijo.
+MTPROTO_PORT="8444"
+MTG_VER="v2.3.0"
+case "$(uname -m)" in
+  x86_64|amd64) MTG_ASSET="mtg-2.3.0-linux-amd64.tar.gz" ;;
+  aarch64|arm64) MTG_ASSET="mtg-2.3.0-linux-arm64.tar.gz" ;;
+  i386|i486|i586|i686) MTG_ASSET="mtg-2.3.0-linux-386.tar.gz" ;;
+  armv7l|armv7*) MTG_ASSET="mtg-2.3.0-linux-armv7.tar.gz" ;;
+  armv6l|armv6*) MTG_ASSET="mtg-2.3.0-linux-armv6.tar.gz" ;;
+  *) echo "Arquitectura no soportada para MTProto (mtg): $(uname -m)"; exit 1 ;;
+esac
+
+MTG_RELEASE_URL="https://github.com/9seconds/mtg/releases/download/${MTG_VER}"
+mtg_tmp=$(mktemp -d /tmp/mtproto-install.XXXXXX) || exit 1
+if ! curl -fL --retry 3 -o "$mtg_tmp/$MTG_ASSET" "$MTG_RELEASE_URL/$MTG_ASSET" ||
+   ! curl -fL --retry 3 -o "$mtg_tmp/mtg-2.3.0-checksums.txt" "$MTG_RELEASE_URL/mtg-2.3.0-checksums.txt"; then
+  rm -rf "$mtg_tmp"
+  echo "MTProto (mtg) download failed."
+  exit 1
+fi
+mtg_expected=$(awk -v asset="$MTG_ASSET" '$2 == asset {print tolower($1); exit}' "$mtg_tmp/mtg-2.3.0-checksums.txt")
+mtg_actual=$(sha256sum "$mtg_tmp/$MTG_ASSET" | awk '{print tolower($1)}')
+if [ -z "$mtg_expected" ] || [ "$mtg_actual" != "$mtg_expected" ]; then
+  rm -rf "$mtg_tmp"
+  echo "MTProto (mtg) SHA-256 verification failed."
+  exit 1
+fi
+if ! tar -xzf "$mtg_tmp/$MTG_ASSET" -C "$mtg_tmp" 2>/dev/null; then
+  rm -rf "$mtg_tmp"
+  echo "MTProto (mtg) extraction failed."
+  exit 1
+fi
+mtg_bin=$(find "$mtg_tmp" -name mtg -type f 2>/dev/null | head -n 1)
+if [[ -z "$mtg_bin" ]]; then
+  rm -rf "$mtg_tmp"
+  echo "MTProto (mtg) binary not found in the release archive."
+  exit 1
+fi
+install -m 755 "$mtg_bin" /usr/local/bin/mtg
+rm -rf "$mtg_tmp"
+/usr/local/bin/mtg --version >/dev/null 2>&1 || { echo "ERROR: el binario mtg no ejecuta." >&2; exit 1; }
+
+mkdir -p /etc/mtproto
+# El secreto es la única credencial: 32 hex + dominio en fake-TLS.
+# Se genera con el propio mtg para que el formato sea siempre válido.
+if [[ -s /etc/mtproto/secret.txt ]]; then
+  MTPROTO_SECRET="$(cat /etc/mtproto/secret.txt)"
+else
+  MTPROTO_SECRET="$(/usr/local/bin/mtg generate-secret --hex "$DOMAIN" 2>/dev/null)" || { echo "ERROR: no se pudo generar el secreto MTProto." >&2; exit 1; }
+  [[ -n "$MTPROTO_SECRET" ]] || { echo "ERROR: mtg devolvió un secreto vacío." >&2; exit 1; }
+  printf '%s\n' "$MTPROTO_SECRET" > /etc/mtproto/secret.txt
+fi
+chmod 600 /etc/mtproto/secret.txt
+unset MTPROTO_SECRET
+
+mkdir -p /usr/local/libexec
+cat <<'EOF_MTPROTO_START' > /usr/local/libexec/mtproto-start
+#!/bin/bash
+secret="$(cat /etc/mtproto/secret.txt 2>/dev/null)"
+[[ -n "$secret" ]] || exit 1
+exec /usr/local/bin/mtg simple-run 0.0.0.0:8444 "$secret"
+EOF_MTPROTO_START
+chmod 700 /usr/local/libexec/mtproto-start
+
+cat > /etc/systemd/system/mtproto.service <<'EOF_MTPROTO_SERVICE'
+[Unit]
+Description=MTProto proxy (mtg) — Telegram
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/libexec/mtproto-start
+Restart=on-failure
+RestartSec=2s
+LimitNOFILE=1048576
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/mtproto
+
+[Install]
+WantedBy=multi-user.target
+EOF_MTPROTO_SERVICE
+
+iptables -C INPUT -p tcp --dport "$MTPROTO_PORT" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "$MTPROTO_PORT" -j ACCEPT
+netfilter-persistent save >/dev/null 2>&1 || true
+systemctl daemon-reload
+systemctl enable mtproto.service
+if ! systemctl restart mtproto.service; then
+  journalctl -u mtproto -n 50 --no-pager
+  echo "MTProto failed to start."
+  exit 1
+fi
+echo "MTProto instalado en el puerto TCP $MTPROTO_PORT."
+echo "Enlace: tg://proxy?server=${DOMAIN}&port=${MTPROTO_PORT}&secret=$(cat /etc/mtproto/secret.txt)"
+echo "Secreto MTProto (visible, es la única credencial): $(cat /etc/mtproto/secret.txt)"
+echo "MTProto no tiene cuentas por usuario: quien tenga el enlace puede usar el proxy."
+# === NAÏVEPROXY (Caddy + forwardproxy con padding Naïve) — TCP 8445 ===
+# El servidor NO es el binario cliente `naive`: es Caddy compilado con
+# el fork de forwardproxy de klzgrad (con la capa de padding de Naïve),
+# distribuido precompilado en github.com/klzgrad/forwardproxy
+# (release v2.11.7-naive2, un solo artefacto
+# caddy-forwardproxy-naive.tar.xz). NO necesita compilarse en amd64.
+# En ARM64 no hay artefacto precompilado verificado: se omite con
+# advertencia y se deja la alternativa documentada (compilar con xcaddy:
+# xcaddy build --with github.com/caddyserver/forwardproxy@caddy2=github.com/klzgrad/forwardproxy@naive).
+# Sin checksum publicado por el autor: se verifica ejecutando
+# `caddy version` y `caddy validate` tras la instalación.
+# TLS con el certificado del servidor (/etc/xray/xray.crt|key, el mismo
+# que Hysteria): sin ACME y sin tocar el 443 (Xray) ni el 8443.
+# Autenticación usuario/contraseña (basic_auth); quien no se autentica
+# ve la web señuelo de /var/www/naiveproxy (probe_resistance).
+# Clientes: apps clase NekoBox/v2rayNG y el cliente `naive`.
+NAIVE_PORT="8445"
+CADDY_NAIVE_VER="v2.11.7-naive2"
+case "$(uname -m)" in
+  x86_64|amd64) NAIVE_ASSET="caddy-forwardproxy-naive.tar.xz" ;;
+  *) NAIVE_ASSET="" ;;
+esac
+
+if [[ -z "$NAIVE_ASSET" ]]; then
+  echo "ADVERTENCIA: NaïveProxy no tiene binario precompilado verificado para $(uname -m); se omite su instalación."
+  echo "             Alternativa: compilar Caddy con xcaddy (ver docs/PROTOCOLS.md, sección NaïveProxy)."
+else
+  command -v xz >/dev/null 2>&1 || apt-get install -y xz-utils >> "$LOG_FILE" 2>&1 || { echo "ERROR: no se pudo instalar xz-utils (necesario para NaïveProxy)."; exit 1; }
+  NAIVE_RELEASE_URL="https://github.com/klzgrad/forwardproxy/releases/download/${CADDY_NAIVE_VER}"
+  naive_tmp=$(mktemp -d /tmp/naiveproxy-install.XXXXXX) || exit 1
+  if ! curl -fL --retry 3 -o "$naive_tmp/$NAIVE_ASSET" "$NAIVE_RELEASE_URL/$NAIVE_ASSET"; then
+    rm -rf "$naive_tmp"
+    echo "NaïveProxy (Caddy forwardproxy) download failed."
+    exit 1
+  fi
+  if ! tar -xJf "$naive_tmp/$NAIVE_ASSET" -C "$naive_tmp" 2>/dev/null; then
+    rm -rf "$naive_tmp"
+    echo "NaïveProxy (Caddy forwardproxy) extraction failed."
+    exit 1
+  fi
+  naive_bin=$(find "$naive_tmp" -name caddy -type f 2>/dev/null | head -n 1)
+  if [[ -z "$naive_bin" ]]; then
+    rm -rf "$naive_tmp"
+    echo "NaïveProxy (Caddy forwardproxy) binary not found in the release archive."
+    exit 1
+  fi
+  install -m 755 "$naive_bin" /usr/local/bin/caddy-naive
+  rm -rf "$naive_tmp"
+  /usr/local/bin/caddy-naive version >/dev/null 2>&1 || { echo "ERROR: el binario caddy-naive no ejecuta." >&2; exit 1; }
+
+  mkdir -p /etc/naiveproxy /var/lib/caddy-naive /var/www/naiveproxy
+  # Credenciales iniciales: usuario `naive`, contraseña aleatoria.
+  # Formato canónico de 3 campos como el resto de protocolos:
+  # usuario contraseña expiración.
+  if [[ -s /etc/naiveproxy/users.txt ]]; then
+    NAIVE_USER="$(awk 'NR==1{print $1}' /etc/naiveproxy/users.txt)"
+    NAIVE_PASS="$(awk 'NR==1{print $2}' /etc/naiveproxy/users.txt)"
+  else
+    NAIVE_USER="naive"
+    if command -v openssl >/dev/null 2>&1; then
+      NAIVE_PASS="$(openssl rand -hex 16)"
+    else
+      NAIVE_PASS="nv-$RANDOM$RANDOM$RANDOM"
+    fi
+    printf '%s %s %s\n' "$NAIVE_USER" "$NAIVE_PASS" "$(date -d '+365 days' +%Y-%m-%d)" > /etc/naiveproxy/users.txt
+    # Dominio señuelo de probe_resistance: quien pida el proxy sin la
+    # contraseña correcta ve la web señuelo; el valor es aleatorio.
+    printf 'probe-%s.invalid\n' "$(openssl rand -hex 8 2>/dev/null || echo "$RANDOM$RANDOM")" > /etc/naiveproxy/probe.txt
+  fi
+  chmod 600 /etc/naiveproxy/users.txt
+  if [[ ! -s /etc/naiveproxy/probe.txt ]]; then
+    printf 'probe-%s.invalid\n' "$(openssl rand -hex 8 2>/dev/null || echo "$RANDOM$RANDOM")" > /etc/naiveproxy/probe.txt
+  fi
+  chmod 600 /etc/naiveproxy/probe.txt
+  NAIVE_PROBE="$(cat /etc/naiveproxy/probe.txt)"
+  cat > /etc/naiveproxy/Caddyfile <<EOF_NAIVE_CADDYFILE
+{
+	admin off
+	auto_https off
+}
+:${NAIVE_PORT} {
+	tls /etc/xray/xray.crt /etc/xray/xray.key
+	route {
+		forward_proxy {
+			basic_auth ${NAIVE_USER} ${NAIVE_PASS}
+			hide_ip
+			hide_via
+			probe_resistance ${NAIVE_PROBE}
+		}
+		file_server {
+			root /var/www/naiveproxy
+		}
+	}
+}
+EOF_NAIVE_CADDYFILE
+  chmod 600 /etc/naiveproxy/Caddyfile
+  unset NAIVE_USER NAIVE_PASS NAIVE_PROBE
+  cat > /var/www/naiveproxy/index.html <<'EOF_NAIVE_INDEX'
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Welcome</title></head>
+<body><h1>It works!</h1></body></html>
+EOF_NAIVE_INDEX
+
+  cat > /etc/systemd/system/naiveproxy.service <<'EOF_NAIVE_SERVICE'
+[Unit]
+Description=NaïveProxy server (Caddy + forwardproxy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Environment=XDG_DATA_HOME=/var/lib/caddy-naive
+Environment=XDG_CONFIG_HOME=/etc/naiveproxy
+ExecStart=/usr/local/bin/caddy-naive run --config /etc/naiveproxy/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=2s
+LimitNOFILE=1048576
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/naiveproxy /var/lib/caddy-naive /var/log/caddy
+
+[Install]
+WantedBy=multi-user.target
+EOF_NAIVE_SERVICE
+
+  /usr/local/bin/caddy-naive validate --config /etc/naiveproxy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || { echo "ERROR: el Caddyfile de NaïveProxy no valida." >&2; exit 1; }
+  iptables -C INPUT -p tcp --dport "$NAIVE_PORT" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "$NAIVE_PORT" -j ACCEPT
+  netfilter-persistent save >/dev/null 2>&1 || true
+  systemctl daemon-reload
+  systemctl enable naiveproxy.service
+  if ! systemctl restart naiveproxy.service; then
+    journalctl -u naiveproxy -n 50 --no-pager
+    echo "NaïveProxy failed to start."
+    exit 1
+  fi
+  echo "NaïveProxy instalado en el puerto TCP $NAIVE_PORT."
+  echo "Servidor: ${DOMAIN}:${NAIVE_PORT}"
+  echo "Usuario NaïveProxy (visible): $(awk 'NR==1{print $1}' /etc/naiveproxy/users.txt)"
+  echo "Contraseña NaïveProxy (visible): $(awk 'NR==1{print $2}' /etc/naiveproxy/users.txt)"
+  echo "URL de proxy (cliente naive): https://$(awk 'NR==1{print $1":"$2}' /etc/naiveproxy/users.txt)@${DOMAIN}:${NAIVE_PORT}"
+  echo "Si el certificado es autofirmado, el cliente debe permitir certificados no confiables."
+fi
+# === SNELL v4 (servidor oficial Surge) — TCP 8446 ===
+# Binario único precompilado desde el CDN oficial de Surge
+# (dl.nssurge.com): snell-server-v4.1.1-linux-<arch>.zip.
+# Sin checksum publicado por el autor: se verifica descomprimiendo y
+# levantando el servicio (systemctl is-active tras el arranque).
+# Una sola PSK compartida para todo el servidor: Snell NO tiene cuentas
+# por usuario. El menú muestra la PSK y permite regenerarla; regenerar
+# invalida a todos los clientes con la PSK anterior.
+# Se fija la v4.1.1 (última v4): la v5 y la v6 existen, pero la v6 NO es
+# compatible con clientes v4/v5 y la v4 es la que soportan más clientes
+# (Surge, Streisand, NekoBox y apps de su clase).
+# Línea de cliente (Surge): nombre = snell, host, 8446,
+# psk=<PSK>, version=4, tfo=true
+SNELL_PORT="8446"
+SNELL_VER="v4.1.1"
+case "$(uname -m)" in
+  x86_64|amd64) SNELL_ARCH="amd64" ;;
+  aarch64|arm64) SNELL_ARCH="aarch64" ;;
+  armv7l|armv7*) SNELL_ARCH="armv7l" ;;
+  i386|i486|i586|i686) SNELL_ARCH="i386" ;;
+  *) echo "Arquitectura no soportada para Snell: $(uname -m)"; exit 1 ;;
+esac
+
+SNELL_ASSET="snell-server-${SNELL_VER}-linux-${SNELL_ARCH}.zip"
+SNELL_URL="https://dl.nssurge.com/snell/${SNELL_ASSET}"
+snell_tmp=$(mktemp -d /tmp/snell-install.XXXXXX) || exit 1
+if ! curl -fL --retry 3 -o "$snell_tmp/$SNELL_ASSET" "$SNELL_URL"; then
+  rm -rf "$snell_tmp"
+  echo "Snell download failed."
+  exit 1
+fi
+command -v unzip >/dev/null 2>&1 || apt-get install -y unzip >> "$LOG_FILE" 2>&1 || { echo "ERROR: no se pudo instalar unzip (necesario para Snell)."; rm -rf "$snell_tmp"; exit 1; }
+if ! unzip -o -q "$snell_tmp/$SNELL_ASSET" -d "$snell_tmp" 2>/dev/null; then
+  rm -rf "$snell_tmp"
+  echo "Snell extraction failed."
+  exit 1
+fi
+snell_bin=$(find "$snell_tmp" -name 'snell-server' -type f 2>/dev/null | head -n 1)
+if [[ -z "$snell_bin" ]]; then
+  rm -rf "$snell_tmp"
+  echo "Snell binary not found in the release archive."
+  exit 1
+fi
+install -m 755 "$snell_bin" /usr/local/bin/snell-server
+rm -rf "$snell_tmp"
+
+mkdir -p /etc/snell
+if [[ -s /etc/snell/snell-server.conf ]]; then
+  SNELL_PSK="$(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf)"
+fi
+if [[ -z "${SNELL_PSK:-}" ]]; then
+  if command -v openssl >/dev/null 2>&1; then
+    SNELL_PSK="$(openssl rand -hex 16)"
+  else
+    SNELL_PSK="sn-$RANDOM$RANDOM$RANDOM$RANDOM"
+  fi
+fi
+cat > /etc/snell/snell-server.conf <<EOF_SNELL_CONF
+[snell-server]
+listen = 0.0.0.0:${SNELL_PORT}
+psk = ${SNELL_PSK}
+ipv6 = false
+EOF_SNELL_CONF
+chmod 600 /etc/snell/snell-server.conf
+printf '%s\n' "$SNELL_VER" > /etc/snell/version.txt
+chmod 600 /etc/snell/version.txt
+unset SNELL_PSK
+
+cat > /etc/systemd/system/snell-server.service <<'EOF_SNELL_SERVICE'
+[Unit]
+Description=Snell v4 server (Surge)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/snell-server -c /etc/snell/snell-server.conf
+Restart=on-failure
+RestartSec=2s
+LimitNOFILE=1048576
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/snell
+
+[Install]
+WantedBy=multi-user.target
+EOF_SNELL_SERVICE
+
+iptables -C INPUT -p tcp --dport "$SNELL_PORT" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "$SNELL_PORT" -j ACCEPT
+netfilter-persistent save >/dev/null 2>&1 || true
+systemctl daemon-reload
+systemctl enable snell-server.service
+if ! systemctl restart snell-server.service; then
+  journalctl -u snell-server -n 50 --no-pager
+  echo "Snell failed to start."
+  exit 1
+fi
+if ! systemctl is-active --quiet snell-server.service; then
+  journalctl -u snell-server -n 50 --no-pager
+  echo "Snell installed but the service is not active."
+  exit 1
+fi
+echo "Snell v4 instalado en el puerto TCP $SNELL_PORT."
+echo "Servidor: ${DOMAIN}:${SNELL_PORT}  (version=4)"
+echo "PSK de Snell (visible, es la única credencial): $(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf)"
+echo "Línea Surge: HexTunnel = snell, ${DOMAIN}, ${SNELL_PORT}, psk=$(awk -F'=' '/^[[:space:]]*psk[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' /etc/snell/snell-server.conf), version=4, tfo=true"
+echo "Snell no tiene cuentas por usuario: quien tenga la PSK puede usar el servidor."
+# === BROOK (servidor TCP+UDP) — TCP 9999 ===
+# Binario directo precompilado desde github.com/txthinking/brook
+# (release v20270101: brook_linux_amd64 / brook_linux_arm64 / ...).
+# Sin checksum publicado por el autor: se verifica con
+# `brook --version` tras la instalación.
+# El servidor Brook tiene UNA sola contraseña compartida: NO admite
+# varias cuentas en un puerto. El menú aplica ese modelo con honestidad:
+# una sola cuenta en /etc/brook/users.txt (formato canónico usuario
+# contraseña expiración); crear con una cuenta ya existente se rechaza
+# y hay que regenerar o eliminar primero. Varias cuentas requerirían un
+# servidor por puerto; es una opción futura, no instalada aquí.
+# El servidor escucha TCP y UDP en el mismo puerto; el firewall abre
+# TCP 9999 (el UDP 9999 es opcional, solo para el relay UDP completo).
+# Enlace canónico generado por el propio binario (`brook link`).
+BROOK_PORT="9999"
+BROOK_VER="v20270101"
+case "$(uname -m)" in
+  x86_64|amd64) BROOK_ASSET="brook_linux_amd64" ;;
+  aarch64|arm64) BROOK_ASSET="brook_linux_arm64" ;;
+  armv7l|armv7*) BROOK_ASSET="brook_linux_arm7" ;;
+  armv6l|armv6*) BROOK_ASSET="brook_linux_arm6" ;;
+  i386|i486|i586|i686) BROOK_ASSET="brook_linux_386" ;;
+  *) echo "Arquitectura no soportada para Brook: $(uname -m)"; exit 1 ;;
+esac
+
+BROOK_RELEASE_URL="https://github.com/txthinking/brook/releases/download/${BROOK_VER}"
+brook_tmp=$(mktemp -d /tmp/brook-install.XXXXXX) || exit 1
+if ! curl -fL --retry 3 -o "$brook_tmp/brook" "$BROOK_RELEASE_URL/$BROOK_ASSET"; then
+  rm -rf "$brook_tmp"
+  echo "Brook download failed."
+  exit 1
+fi
+install -m 755 "$brook_tmp/brook" /usr/local/bin/brook
+rm -rf "$brook_tmp"
+/usr/local/bin/brook --version >/dev/null 2>&1 || { echo "ERROR: el binario brook no ejecuta." >&2; exit 1; }
+
+mkdir -p /etc/brook
+if [[ ! -s /etc/brook/users.txt ]]; then
+  if command -v openssl >/dev/null 2>&1; then
+    BROOK_PASS="$(openssl rand -hex 16)"
+  else
+    BROOK_PASS="bk-$RANDOM$RANDOM$RANDOM"
+  fi
+  printf '%s %s %s\n' "default" "$BROOK_PASS" "$(date -d '+365 days' +%Y-%m-%d)" > /etc/brook/users.txt
+  unset BROOK_PASS
+fi
+chmod 600 /etc/brook/users.txt
+
+mkdir -p /usr/local/libexec
+cat <<'EOF_BROOK_START' > /usr/local/libexec/brook-start
+#!/bin/bash
+pass="$(awk 'NR==1{print $2}' /etc/brook/users.txt 2>/dev/null)"
+[[ -n "$pass" ]] || exit 1
+exec /usr/local/bin/brook server --listen :9999 --password "$pass"
+EOF_BROOK_START
+chmod 700 /usr/local/libexec/brook-start
+
+cat > /etc/systemd/system/brook-server.service <<'EOF_BROOK_SERVICE'
+[Unit]
+Description=Brook server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/libexec/brook-start
+Restart=on-failure
+RestartSec=2s
+LimitNOFILE=1048576
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/brook
+
+[Install]
+WantedBy=multi-user.target
+EOF_BROOK_SERVICE
+
+iptables -C INPUT -p tcp --dport "$BROOK_PORT" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "$BROOK_PORT" -j ACCEPT
+netfilter-persistent save >/dev/null 2>&1 || true
+systemctl daemon-reload
+systemctl enable brook-server.service
+if ! systemctl restart brook-server.service; then
+  journalctl -u brook-server -n 50 --no-pager
+  echo "Brook failed to start."
+  exit 1
+fi
+echo "Brook instalado en el puerto TCP $BROOK_PORT."
+echo "Servidor: ${DOMAIN}:${BROOK_PORT}"
+echo "Usuario Brook (visible): $(awk 'NR==1{print $1}' /etc/brook/users.txt)"
+echo "Contraseña Brook (visible): $(awk 'NR==1{print $2}' /etc/brook/users.txt)"
+/usr/local/bin/brook link --server "${DOMAIN}:${BROOK_PORT}" --password "$(awk 'NR==1{print $2}' /etc/brook/users.txt)" --name 'HexTunnel-Brook' 2>/dev/null || true
+echo "Brook usa una sola contraseña compartida: no hay cuentas por usuario en un puerto."
 # MENU CREATION - FULL AND UNCOMPRESSED
 # El menú generado lleva el marcador de versión "# hextunnel-version:
 # X.Y.Z" (leído por lib/versions.sh para detectar la versión del menú
