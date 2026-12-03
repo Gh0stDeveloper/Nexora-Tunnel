@@ -6,6 +6,10 @@
 - Nuevo `/usr/local/libexec/nexora-tunnel-cert-sync`: propaga el certificado a stunnel, Hysteria v1, TUIC y OpenConnect y reinicia los servicios activos que lo usan (incluidos Hysteria 2 y NaïveProxy). Lo usan el hook de renovación de Let's Encrypt y el cambio de dominio del menú; antes solo Xray y stunnel recibían el certificado renovado.
 - Expiración automática de NaïveProxy (`naiveproxy-exp`, 00:15) y Brook (`brook-exp`, 00:20). Sin cuentas vigentes, el servicio se detiene y deshabilita (NaïveProxy sin `basic_auth` sería un proxy abierto); crear una cuenta lo vuelve a habilitar. Eliminar la cuenta Brook desde el menú también deshabilita el servicio.
 - `LEGACY_RUNTIME_SHA256` recalculado con el saneador en modo `licensed`. Pruebas nuevas: `tests/unit/test-cert-sync-niche-expiry.sh`.
+- El nameserver de SlowDNS es obligatorio y ya no propone `ns-miami.hexapps.app` (dominio ajeno); se valida que sea un dominio completo distinto del de Xray. Sin terminal se toma de `NEXORA_TUNNEL_SLOWDNS_NS`. SlipStream propone `ss.<nameserver>`.
+- Let's Encrypt se registra sin correo (`--register-unsafely-without-email`); `NEXORA_TUNNEL_ACME_EMAIL` permite fijar uno.
+- Ubuntu 26.04 aceptado por la validación del framework (antes solo el instalador legacy lo listaba y el preflight lo rechazaba).
+- La instalación completa (`legacy-all`) admite ARM64: sing-box y ZiVPN usan sus artefactos ARM64 fijados, SlowDNS se compila desde el commit fijado de dnstt (`DNSTT_COMMIT`) y UDP Custom se omite con aviso (su autor no publica binario ARM64). Prueba nueva: `tests/unit/test-arm64-legacy.sh`.
 
 ## 1.2.0 — 2026-12-02
 

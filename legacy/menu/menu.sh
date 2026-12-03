@@ -3141,7 +3141,12 @@ change_domain() {
             command -v certbot >/dev/null 2>&1 || apt-get install -y certbot >/dev/null 2>&1
             systemctl stop xray 2>/dev/null || true
             systemctl stop nginx 2>/dev/null || true
-            if ! certbot certonly --standalone --non-interactive --agree-tos --email "admin@${new_dom}" -d "${new_dom}"; then
+            if [ -n "${NEXORA_TUNNEL_ACME_EMAIL:-}" ]; then
+                _acme_args=(--email "$NEXORA_TUNNEL_ACME_EMAIL")
+            else
+                _acme_args=(--register-unsafely-without-email)
+            fi
+            if ! certbot certonly --standalone --non-interactive --agree-tos "${_acme_args[@]}" -d "${new_dom}"; then
                 echo -e "\n${RED}✘ Falló la emisión del certificado Let's Encrypt. No se cambió el dominio.${NC}"
                 systemctl start xray 2>/dev/null || true
                 pause_return; return
@@ -3221,7 +3226,7 @@ change_slowdns() {
     current_ns=$(grep 'ExecStart=' "$svc_file" | sed 's/.*server\.key \([^ ]*\) .*/\1/')
     echo -e " Nameserver Actual: ${YELLOW}$current_ns${NC}\n"
     read -rp " Ingresa Nuevo Nameserver (ej. ns1.dominio.com): " new_ns
-  if ! valid_domain "$new_ns"; then echo -e "${RED}Error: nameserver inválido.${NC}"; pause_return; return; fi
+  if ! valid_domain "$new_ns" || [[ "$new_ns" != *.* ]]; then echo -e "${RED}Error: el nameserver debe ser un dominio completo (ej. ns.midominio.com).${NC}"; pause_return; return; fi
     ss_dom=$(cat /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "")
     if [ -n "$new_ns" ] && [ "$new_ns" = "$ss_dom" ]; then
         echo -e "\n${RED}✘ Ese dominio ya lo usa Slipstream. dnsdist enruta por dominio, no pueden ser iguales.${NC}"

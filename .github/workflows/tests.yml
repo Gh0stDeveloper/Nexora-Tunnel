@@ -36,6 +36,8 @@ jobs:
         run: bash tests/unit/test-versions-pins.sh
       - name: Test certificate sync and niche expiry
         run: bash tests/unit/test-cert-sync-niche-expiry.sh
+      - name: Test ARM64 and Ubuntu 26.04 full install support
+        run: bash tests/unit/test-arm64-legacy.sh
       - name: Upload test diagnostics
         if: always()
         uses: actions/upload-artifact@v4

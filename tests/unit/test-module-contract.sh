@@ -56,13 +56,15 @@ done
 
 NEXORA_TUNNEL_ARCH=arm64
 export NEXORA_TUNNEL_ARCH
-for module in ssh xray hysteria hysteria2 zivpn webmin; do
+# legacy-all admite ARM64 (SlowDNS se compila desde dnstt y UDP Custom se
+# omite dentro de la instalación completa; ver test-arm64-legacy.sh).
+for module in ssh xray hysteria hysteria2 zivpn webmin legacy-all; do
   module_supports_architecture "$module" arm64 || {
     printf 'expected ARM64 support for %s\n' "$module" >&2
     exit 1
   }
 done
-for module in udp-custom slowdns slipstream legacy-all; do
+for module in udp-custom slowdns slipstream; do
   if module_supports_architecture "$module" arm64; then
     printf 'unexpected ARM64 support for %s\n' "$module" >&2
     exit 1

@@ -15,12 +15,12 @@ validate_operating_system() {
   # shellcheck disable=SC1091
   source /etc/os-release
   case "${ID:-}:${VERSION_ID:-}" in
-    debian:12|ubuntu:22.04|ubuntu:24.04) ;;
+    debian:12|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ;;
     *)
       if [[ "${NEXORA_TUNNEL_ALLOW_UNTESTED_PLATFORM:-0}" == 1 ]]; then
         log_warn "Plataforma no validada habilitada explícitamente: ${ID:-desconocido} ${VERSION_ID:-}."
       else
-        die "Plataforma de producción no soportada: ${ID:-desconocido} ${VERSION_ID:-}. Usa Debian 12, Ubuntu 22.04 o Ubuntu 24.04."
+        die "Plataforma de producción no soportada: ${ID:-desconocido} ${VERSION_ID:-}. Usa Debian 12, Ubuntu 22.04, Ubuntu 24.04 o Ubuntu 26.04."
       fi
       ;;
   esac

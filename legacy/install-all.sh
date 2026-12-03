@@ -285,7 +285,15 @@ else
         echo "Dominio verificado. Solicitando certificado Let's Encrypt..."
         systemctl stop xray 2>/dev/null || true
         systemctl stop nginx 2>/dev/null || true
-        if certbot certonly --standalone --non-interactive --agree-tos --email "admin@$DOMAIN" -d "$DOMAIN" >> "$LOG_FILE" 2>&1; then
+        # Let's Encrypt ya no envía avisos de caducidad por correo y la
+        # renovación es automática: no hace falta un correo real. Si se
+        # quiere uno (recuperación de cuenta ACME), NEXORA_TUNNEL_ACME_EMAIL.
+        if [ -n "${NEXORA_TUNNEL_ACME_EMAIL:-}" ]; then
+            _nexora_tunnel_acme_args=(--email "$NEXORA_TUNNEL_ACME_EMAIL")
+        else
+            _nexora_tunnel_acme_args=(--register-unsafely-without-email)
+        fi
+        if certbot certonly --standalone --non-interactive --agree-tos "${_nexora_tunnel_acme_args[@]}" -d "$DOMAIN" >> "$LOG_FILE" 2>&1; then
             CERT_PATH="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
             KEY_PATH="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
         else
@@ -373,15 +381,53 @@ WsPort='10080'
 
 MainPort='666' 
 
-read -p "Ingresa el Nameserver de SlowDNS (o presiona enter para el predeterminado): " -e -i "ns-miami.hexapps.app" Nameserver
+# Nameserver de SlowDNS: OBLIGATORIO y sin valor por defecto. Debe ser un
+# subdominio del operador delegado (registro NS) a la IP de ESTE VPS; un
+# valor fijo compartido no puede funcionar para varios servidores. Sin
+# terminal se toma de NEXORA_TUNNEL_SLOWDNS_NS.
+_nexora_tunnel_valid_fqdn() {
+  [[ "$1" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$ ]]
+}
+_nexora_tunnel_ns_error() { # imprime el motivo si $1 no sirve como nameserver
+  if ! _nexora_tunnel_valid_fqdn "$1"; then
+    echo "  ✘ Debe ser un dominio completo, por ejemplo ns.midominio.com."
+  elif [ "${1,,}" = "${DOMAIN,,}" ]; then
+    echo "  ✘ No puede ser el mismo dominio de Xray ($DOMAIN): ese nombre ya tiene un registro A."
+  else
+    return 1
+  fi
+}
+Nameserver="${NEXORA_TUNNEL_SLOWDNS_NS:-}"
+if [ -n "$Nameserver" ]; then
+  if _nexora_tunnel_ns_error "$Nameserver"; then
+    echo "ERROR: NEXORA_TUNNEL_SLOWDNS_NS no es un nameserver válido: $Nameserver" >&2
+    exit 1
+  fi
+elif [ -t 0 ]; then
+  echo
+  echo "Nameserver de SlowDNS (obligatorio)."
+  echo "  En el DNS de tu dominio crea:"
+  echo "    A   ns-ip.midominio.com  ->  IP de este VPS"
+  echo "    NS  ns.midominio.com     ->  ns-ip.midominio.com"
+  echo "  y escribe aquí el nombre del registro NS (ej. ns.midominio.com)."
+  while true; do
+    read -r -p "Nameserver de SlowDNS: " Nameserver
+    Nameserver="${Nameserver,,}"
+    _nexora_tunnel_ns_error "$Nameserver" || break
+  done
+else
+  echo "ERROR: falta el nameserver de SlowDNS. Define NEXORA_TUNNEL_SLOWDNS_NS o ejecuta el instalador en una terminal." >&2
+  exit 1
+fi
+export Nameserver
 
 SlowDNS_Internal_Port='5301'
 read -p "¿Deseas instalar SlipStream (túnel DNS adicional)? [y/N]: " -e -i "N" _install_slipstream
 if [[ "$_install_slipstream" =~ ^[Yy]$ ]]; then
     InstallSlipstream="y"
-    read -p "Ingresa el dominio/nameserver para SlipStream (o presiona enter para el predeterminado): " -e -i "ns2-miami.hexapps.app" SlipstreamDomain
-    while [ "$SlipstreamDomain" = "$Nameserver" ]; do
-        echo -e "\n\e[1;31m✘ El dominio de Slipstream no puede ser igual al Nameserver de SlowDNS.\e[0m"
+    read -p "Ingresa el dominio/nameserver para SlipStream (otro registro NS hacia este VPS): " -e -i "ss.$Nameserver" SlipstreamDomain
+    while [ "$SlipstreamDomain" = "$Nameserver" ] || ! _nexora_tunnel_valid_fqdn "$SlipstreamDomain"; do
+        echo -e "\n\e[1;31m✘ El dominio de Slipstream debe ser un dominio completo distinto del Nameserver de SlowDNS.\e[0m"
         echo -e "  dnsdist enruta por dominio; si son iguales, uno de los dos túneles queda sin tráfico."
         echo -e "  Usa un subdominio distinto (ej. ss.${Nameserver} en vez de ${Nameserver}).\n"
         read -p "Ingresa un dominio distinto para SlipStream: " -e -i "ss.$Nameserver" SlipstreamDomain
@@ -1596,7 +1642,11 @@ LIMITS
 install -d -m 700 /etc/slowdns
 wget -q -O /etc/slowdns/sldns-server "https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/sldns-server"
 chmod 755 /etc/slowdns/sldns-server
-if [[ -n "${NEXORA_TUNNEL_SLOWDNS_SHA256:-}" ]]; then
+# El SHA fijado corresponde al sldns-server amd64; en ARM64 el binario se
+# compila desde el commit fijado de dnstt y no tiene ese SHA.
+if [[ "$(uname -m)" != x86_64 ]]; then
+  [[ -x /etc/slowdns/sldns-server ]] || { echo "ERROR: falta el servidor SlowDNS para $(uname -m)." >&2; exit 1; }
+elif [[ -n "${NEXORA_TUNNEL_SLOWDNS_SHA256:-}" ]]; then
   printf "%s  %s\n" "$NEXORA_TUNNEL_SLOWDNS_SHA256" /etc/slowdns/sldns-server | sha256sum -c - || exit 1
 else
   echo "ADVERTENCIA: SlowDNS heredado se descargó sin checksum configurado."
@@ -2021,6 +2071,8 @@ clear
 echo "Instalando UDP Custom..."
 mkdir -p /root/udp
 wget -q -O /root/udp/udp-custom "https://raw.githubusercontent.com/mahpud896/UDP-Custom/main/bin/udp-custom-linux-amd64" || true
+# En ARM64 no hay binario de UDP Custom: no se configura ni se crea el servicio.
+if [[ -s /root/udp/udp-custom ]]; then
 chmod +x /root/udp/udp-custom 2>/dev/null || true
 wget -q -O /root/udp/config.json "https://raw.githubusercontent.com/mahpud896/UDP-Custom/main/config/config.json" || true
 sed -i "s/\":36712\"/\":36717\"/g" /root/udp/config.json 2>/dev/null || true
@@ -2042,6 +2094,9 @@ LimitNOFILE=1048576
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload; systemctl enable udp-custom; systemctl start udp-custom 2>/dev/null || true
+else
+  echo "UDP Custom omitido: no hay binario para $(uname -m)."
+fi
 clear
 # === ZIVPN (Port 5667) ===
 echo "Instalando ZiVPN..."

@@ -58,6 +58,8 @@ clear
 echo "Instalando UDP Custom..."
 mkdir -p /root/udp
 wget -q -O /root/udp/udp-custom "https://raw.githubusercontent.com/mahpud896/UDP-Custom/main/bin/udp-custom-linux-amd64" || true
+# En ARM64 no hay binario de UDP Custom: no se configura ni se crea el servicio.
+if [[ -s /root/udp/udp-custom ]]; then
 chmod +x /root/udp/udp-custom 2>/dev/null || true
 wget -q -O /root/udp/config.json "https://raw.githubusercontent.com/mahpud896/UDP-Custom/main/config/config.json" || true
 sed -i "s/\":36712\"/\":36717\"/g" /root/udp/config.json 2>/dev/null || true
@@ -79,6 +81,9 @@ LimitNOFILE=1048576
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload; systemctl enable udp-custom; systemctl start udp-custom 2>/dev/null || true
+else
+  echo "UDP Custom omitido: no hay binario para $(uname -m)."
+fi
 clear
 # === ZIVPN (Port 5667) ===
 echo "Instalando ZiVPN..."

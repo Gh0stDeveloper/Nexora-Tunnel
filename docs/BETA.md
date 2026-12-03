@@ -7,10 +7,11 @@ Esta prueba valida instalación comercial, activación permanente, reseller, ren
 - Debian 12.
 - Ubuntu 22.04 LTS.
 - Ubuntu 24.04 LTS.
+- Ubuntu 26.04 LTS.
 - `amd64`/`x86_64`.
 - `arm64`/`aarch64`.
 
-El perfil ARM64 instala SSH/TLS, Xray, Hysteria v1, Hysteria 2, ZiVPN, Webmin, menú nativo y runtime de autorización. UDP Custom, SlowDNS heredado, SlipStream y `legacy-all` continúan limitados a AMD64 hasta disponer de artefactos ARM64 verificables.
+El perfil ARM64 modular instala SSH/TLS, Xray, Hysteria v1, Hysteria 2, ZiVPN, Webmin, menú nativo y runtime de autorización. La instalación completa (`legacy-all`, la que usa la rama sin licencia) también funciona en ARM64: sing-box y ZiVPN usan sus artefactos ARM64 fijados, SlowDNS se compila desde el commit fijado de dnstt (Go >= 1.21; `DNSTT_COMMIT` en `config/versions.env`) y UDP Custom se omite con aviso porque su autor solo publica binario AMD64. NaïveProxy tampoco tiene artefacto ARM64 y se omite igual. Los módulos modulares `udp-custom`, `slowdns` y `slipstream` siguen limitados a AMD64.
 
 ## Cambios acumulados relevantes
 

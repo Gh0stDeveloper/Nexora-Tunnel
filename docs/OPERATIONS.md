@@ -7,7 +7,8 @@ Este documento cubre únicamente el instalador, los módulos VPN, el menú y las
 - Debian 12.
 - Ubuntu 22.04 LTS.
 - Ubuntu 24.04 LTS.
-- Arquitectura amd64/x86_64.
+- Ubuntu 26.04 LTS.
+- Arquitectura amd64/x86_64 y arm64/aarch64 (en ARM64, UDP Custom y NaïveProxy se omiten: no hay binario publicado; SlowDNS se compila desde dnstt).
 - systemd obligatorio.
 
 ## Requisitos mínimos

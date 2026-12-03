@@ -70,8 +70,55 @@ locked_download() {
   [[ "$actual" == "${expected,,}" ]] || locked_error "El SHA-256 del componente no coincide."
 }
 
+locked_architecture() {
+  case "$(uname -m)" in
+    x86_64|amd64) printf amd64 ;;
+    aarch64|arm64) printf arm64 ;;
+    *) locked_error "Arquitectura no soportada: $(uname -m)." ;;
+  esac
+}
+
+# SlowDNS en ARM64: sldns-server solo existe para amd64. Se compila
+# dnstt-server (mismo servidor y mismas opciones: -udp, -privkey-file,
+# -gen-key) desde el commit fijado en config/versions.env. La integridad
+# la dan el hash del commit (git) y go.sum (dependencias, -mod=readonly).
+install_slowdns_from_source() {
+  local work repo commit go_version
+  # shellcheck disable=SC1091
+  [[ -r "$ROOT/config/versions.env" ]] && source "$ROOT/config/versions.env"
+  repo="${NEXORA_TUNNEL_DNSTT_REPO:-${DNSTT_REPO:-}}"
+  commit="${NEXORA_TUNNEL_DNSTT_COMMIT:-${DNSTT_COMMIT:-}}"
+  [[ "$repo" == https://* && "$commit" =~ ^[0-9a-f]{40}$ ]] \
+    || locked_error "Falta el repositorio o el commit fijado de dnstt (config/versions.env)."
+  run_package_manager apt-get update -y
+  run_package_manager apt-get install -y --no-install-recommends git golang-go ca-certificates
+  go_version="$(go env GOVERSION 2>/dev/null || true)"
+  go_version="${go_version#go}"
+  printf '%s\n1.21\n' "$go_version" | sort -V -C -r 2>/dev/null \
+    || locked_error "SlowDNS en ARM64 necesita Go >= 1.21 y el sistema tiene ${go_version:-ninguno}."
+  prepare_shared_tmp
+  work="$(mktemp -d "$TMP_DIR/nexora-tunnel-dnstt.XXXXXX")"
+  trap 'rm -rf "${work:-}"' RETURN
+  git -c advice.detachedHead=false clone --quiet "$repo" "$work/src" \
+    || locked_error "No se pudo clonar dnstt."
+  git -C "$work/src" checkout --quiet "$commit" || locked_error "No se pudo fijar dnstt en $commit."
+  [[ "$(git -C "$work/src" rev-parse HEAD)" == "$commit" ]] || locked_error "dnstt no quedó en el commit fijado."
+  (
+    cd "$work/src/dnstt-server"
+    export GOFLAGS=-mod=readonly GOTOOLCHAIN=local CGO_ENABLED=0
+    export GOPATH="$work/gopath" GOCACHE="$work/gocache"
+    go build -trimpath -ldflags='-s -w' -o "$work/sldns-server" .
+  ) || locked_error "Falló la compilación de dnstt-server."
+  install -d -m 700 /etc/slowdns
+  install -m 755 "$work/sldns-server" /etc/slowdns/sldns-server
+}
+
 install_slowdns() {
   local tmp
+  if [[ "$(locked_architecture)" == arm64 ]]; then
+    install_slowdns_from_source
+    return
+  fi
   prepare_shared_tmp
   tmp="$(mktemp "$TMP_DIR/nexora-tunnel-slowdns.XXXXXX")"
   trap 'rm -f "${tmp:-}"' RETURN
@@ -85,7 +132,11 @@ install_sing_box() {
   prepare_shared_tmp
   tmp="$(mktemp "$TMP_DIR/nexora-tunnel-sing-box.XXXXXX.deb")"
   trap 'rm -f "${tmp:-}"' RETURN
-  locked_download "${NEXORA_TUNNEL_SINGBOX_BINARY_URL:-}" "${NEXORA_TUNNEL_SINGBOX_SHA256:-}" "$tmp"
+  if [[ "$(locked_architecture)" == arm64 ]]; then
+    locked_download "${NEXORA_TUNNEL_SINGBOX_ARM64_BINARY_URL:-}" "${NEXORA_TUNNEL_SINGBOX_ARM64_SHA256:-}" "$tmp"
+  else
+    locked_download "${NEXORA_TUNNEL_SINGBOX_BINARY_URL:-}" "${NEXORA_TUNNEL_SINGBOX_SHA256:-}" "$tmp"
+  fi
   run_package_manager dpkg -i "$tmp" || run_package_manager apt-get install -f -y
   command -v sing-box >/dev/null 2>&1 || locked_error "sing-box no quedó instalado."
   run_package_manager apt-mark hold sing-box >/dev/null 2>&1 || true
@@ -115,6 +166,13 @@ install_badvpn() {
 
 install_udp_custom() {
   local tmp
+  if [[ "$(locked_architecture)" != amd64 ]]; then
+    # El autor de UDP Custom solo publica binario amd64. No se aborta la
+    # instalación completa: el instalador legacy no crea el servicio si
+    # /root/udp/udp-custom no existe.
+    log_warn "UDP Custom no tiene binario para $(uname -m); se omite (Hysteria, Hysteria 2, ZiVPN y TUIC sí se instalan)."
+    return 0
+  fi
   prepare_shared_tmp
   tmp="$(mktemp "$TMP_DIR/nexora-tunnel-udp-custom.XXXXXX")"
   trap 'rm -f "${tmp:-}"' RETURN
@@ -131,7 +189,12 @@ install_zivpn() {
   prepare_shared_tmp
   tmp="$(mktemp "$TMP_DIR/nexora-tunnel-zivpn.XXXXXX")"
   trap 'rm -f "${tmp:-}"' RETURN
-  locked_download "${NEXORA_TUNNEL_ZIVPN_BINARY_URL:-}" "${NEXORA_TUNNEL_ZIVPN_SHA256:-}" "$tmp"
+  if [[ "$(locked_architecture)" == arm64 ]]; then
+    locked_download "${NEXORA_TUNNEL_ZIVPN_ARM64_BINARY_URL:-}" "${NEXORA_TUNNEL_ZIVPN_ARM64_SHA256:-}" "$tmp"
+  else
+    locked_download "${NEXORA_TUNNEL_ZIVPN_AMD64_BINARY_URL:-${NEXORA_TUNNEL_ZIVPN_BINARY_URL:-}}" \
+      "${NEXORA_TUNNEL_ZIVPN_AMD64_SHA256:-${NEXORA_TUNNEL_ZIVPN_SHA256:-}}" "$tmp"
+  fi
   install -m 755 "$tmp" /usr/local/bin/zivpn
 }
 

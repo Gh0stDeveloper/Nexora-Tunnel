@@ -4,7 +4,11 @@
 install -d -m 700 /etc/slowdns
 wget -q -O /etc/slowdns/sldns-server "https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/sldns-server"
 chmod 755 /etc/slowdns/sldns-server
-if [[ -n "${NEXORA_TUNNEL_SLOWDNS_SHA256:-}" ]]; then
+# El SHA fijado corresponde al sldns-server amd64; en ARM64 el binario se
+# compila desde el commit fijado de dnstt y no tiene ese SHA.
+if [[ "$(uname -m)" != x86_64 ]]; then
+  [[ -x /etc/slowdns/sldns-server ]] || { echo "ERROR: falta el servidor SlowDNS para $(uname -m)." >&2; exit 1; }
+elif [[ -n "${NEXORA_TUNNEL_SLOWDNS_SHA256:-}" ]]; then
   printf "%s  %s\n" "$NEXORA_TUNNEL_SLOWDNS_SHA256" /etc/slowdns/sldns-server | sha256sum -c - || exit 1
 else
   echo "ADVERTENCIA: SlowDNS heredado se descargó sin checksum configurado."

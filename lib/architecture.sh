@@ -17,7 +17,11 @@ nexora_tunnel_current_architecture() {
 udp_custom_supported_architectures() { printf '%s\n' amd64; }
 slowdns_supported_architectures() { printf '%s\n' amd64; }
 slipstream_supported_architectures() { printf '%s\n' amd64; }
-legacy_all_supported_architectures() { printf '%s\n' amd64; }
+# legacy-all (instalación completa) funciona en amd64 y arm64: los
+# componentes sin binario ARM64 se resuelven en
+# bin/nexora-tunnel-install-locked-component (SlowDNS se compila desde
+# dnstt; UDP Custom se omite porque su autor solo publica amd64).
+legacy_all_supported_architectures() { printf '%s\n' amd64 arm64; }
 
 # A server migrating from the legacy/rc.2 layout can already have the managed
 # listeners active without module marker files. Accept only the expected owner
