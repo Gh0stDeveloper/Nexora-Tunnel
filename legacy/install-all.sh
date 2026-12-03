@@ -285,28 +285,72 @@ else
         echo "Dominio verificado. Solicitando certificado Let's Encrypt..."
         systemctl stop xray 2>/dev/null || true
         systemctl stop nginx 2>/dev/null || true
-        if ! certbot certonly --standalone --non-interactive --agree-tos --email "admin@$DOMAIN" -d "$DOMAIN" >> "$LOG_FILE" 2>&1; then
-            echo "ERROR: No se pudo emitir el certificado Let's Encrypt para $DOMAIN."
-            exit 1
+        if certbot certonly --standalone --non-interactive --agree-tos --email "admin@$DOMAIN" -d "$DOMAIN" >> "$LOG_FILE" 2>&1; then
+            CERT_PATH="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
+            KEY_PATH="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
+        else
+            # Igual que con un dominio detrás de CDN: no se aborta la
+            # instalación; se sigue con un certificado autofirmado y el
+            # operador puede reintentar Let's Encrypt desde el menú
+            # (Configuración Avanzada > Cambiar dominio).
+            echo "ADVERTENCIA: no se pudo emitir el certificado Let's Encrypt para $DOMAIN (detalle en $LOG_FILE)."
+            echo "             Se usará un certificado autofirmado; los clientes deberán activar 'allowInsecure'."
+            USE_LETSENCRYPT=false
         fi
-        CERT_PATH="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
-        KEY_PATH="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
-        echo "letsencrypt" > /etc/xray/cert_type
     fi
 fi
 
-if [ "$USE_LETSENCRYPT" = false ]; then
-    echo "Generando certificado autofirmado para $DOMAIN..."
-if [[ ! -s /etc/xray/xray.key || ! -s /etc/xray/xray.crt ]]; then
-    openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
-      -keyout /etc/xray/xray.key \
-      -out /etc/xray/xray.crt \
-      -subj "/CN=${DOMAIN}/O=Nexora Tunnel/C=US" >> "$LOG_FILE" 2>&1
-    echo "selfsigned" > /etc/xray/cert_type
+# Instala el certificado en /etc/xray/xray.crt|key, la ÚNICA fuente que
+# leen Xray, stunnel, Hysteria, TUIC, OpenConnect y NaïveProxy.
+# Antes, con Let's Encrypt, este paso no copiaba nada (la copia estaba
+# dentro de la rama del autofirmado) y todos esos servicios arrancaban
+# sin certificado; y al reinstalar con autofirmado se copiaba desde un
+# $CERT_PATH vacío.
+if [ "$USE_LETSENCRYPT" = true ]; then
+    if [[ ! -s "$CERT_PATH" || ! -s "$KEY_PATH" ]]; then
+        echo "ERROR: certbot terminó sin dejar el certificado en $CERT_PATH." >&2
+        exit 1
+    fi
+    install -m 644 "$CERT_PATH" /etc/xray/xray.crt || { echo "ERROR: no se pudo instalar el certificado Let's Encrypt." >&2; exit 1; }
+    install -m 600 "$KEY_PATH" /etc/xray/xray.key || { echo "ERROR: no se pudo instalar la clave Let's Encrypt." >&2; exit 1; }
+    echo "letsencrypt" > /etc/xray/cert_type
 else
-    cp "$CERT_PATH" /etc/xray/xray.crt
-    cp "$KEY_PATH" /etc/xray/xray.key
-fi
+    if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        _nexora_tunnel_san="IP:${DOMAIN}"
+        _nexora_tunnel_check=(-checkip "$DOMAIN")
+    else
+        _nexora_tunnel_san="DNS:${DOMAIN}"
+        _nexora_tunnel_check=(-checkhost "$DOMAIN")
+    fi
+    # Un autofirmado previo se reutiliza solo si es autofirmado (no una
+    # copia vieja de Let's Encrypt) y cubre el dominio/IP actual; así una
+    # reinstalación no cambia el certificado sin necesidad.
+    _nexora_tunnel_cert_reuse=false
+    if [[ -s /etc/xray/xray.key && -s /etc/xray/xray.crt ]] \
+       && grep -qx 'selfsigned' /etc/xray/cert_type 2>/dev/null \
+       && openssl x509 -in /etc/xray/xray.crt -noout "${_nexora_tunnel_check[@]}" 2>/dev/null | grep -q ' does match '; then
+        _nexora_tunnel_cert_reuse=true
+    fi
+    if [ "$_nexora_tunnel_cert_reuse" = true ]; then
+        echo "Se reutiliza el certificado autofirmado existente para $DOMAIN."
+    else
+        echo "Generando certificado autofirmado para $DOMAIN..."
+        _nexora_tunnel_cert_tmp="$(mktemp -d /tmp/nexora-tunnel-cert.XXXXXX)" || exit 1
+        if ! openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+          -keyout "$_nexora_tunnel_cert_tmp/xray.key" \
+          -out "$_nexora_tunnel_cert_tmp/xray.crt" \
+          -subj "/CN=${DOMAIN}/O=Nexora Tunnel/C=US" \
+          -addext "subjectAltName=${_nexora_tunnel_san}" >> "$LOG_FILE" 2>&1; then
+            rm -rf "$_nexora_tunnel_cert_tmp"
+            echo "ERROR: no se pudo generar el certificado autofirmado." >&2
+            exit 1
+        fi
+        install -m 600 "$_nexora_tunnel_cert_tmp/xray.key" /etc/xray/xray.key || exit 1
+        install -m 644 "$_nexora_tunnel_cert_tmp/xray.crt" /etc/xray/xray.crt || exit 1
+        rm -rf "$_nexora_tunnel_cert_tmp"
+    fi
+    echo "selfsigned" > /etc/xray/cert_type
+    unset _nexora_tunnel_san _nexora_tunnel_check _nexora_tunnel_cert_reuse _nexora_tunnel_cert_tmp
 fi
 chmod 644 /etc/xray/xray.crt
 chmod 600 /etc/xray/xray.key
@@ -3221,6 +3265,54 @@ EOF_NAIVE_SERVICE
     echo "NaïveProxy failed to start."
     exit 1
   fi
+  # Expiración automática (misma definición que install_naiveproxy del menú;
+  # tests/unit/test-niche-expiry.sh exige que sean idénticas).
+cat <<'EOF_NAIVE_EXP' > /usr/local/bin/naiveproxy-exp
+#!/bin/bash
+# naiveproxy-exp — poda diaria de cuentas NaïveProxy expiradas.
+# La expiración es el ÚLTIMO campo de users.txt (usuario contraseña
+# expiración). Quita del Caddyfile las líneas basic_auth de los usuarios
+# expirados, valida con `caddy validate` y reinicia, con rollback.
+# Si no queda ninguna cuenta vigente, DETIENE y deshabilita el servicio:
+# un forward_proxy sin basic_auth sería un proxy abierto.
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/naiveproxy/users.txt"
+CONFIG="/etc/naiveproxy/Caddyfile"
+[ -s "$USER_DB" ] || exit 0
+exec 9>/run/lock/naiveproxy-config.lock
+flock -w 30 9 || { logger -t naiveproxy-exp "Timed out waiting for the NaiveProxy config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/naiveproxy-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+awk -v d="$now" 'NF && $NF < d {print $1}' "$USER_DB" > "$work_dir/expired" || exit 1
+[ -s "$work_dir/expired" ] || exit 0
+awk -v d="$now" 'NF && $NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+cp -p "$USER_DB" "$work_dir/users.backup" || exit 1
+if [ ! -s "$work_dir/users.txt" ]; then
+  systemctl disable --now naiveproxy.service >/dev/null 2>&1 || systemctl stop naiveproxy.service >/dev/null 2>&1 || true
+  install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+  logger -t naiveproxy-exp "All NaiveProxy accounts expired; service stopped and disabled until a new account is added"
+  exit 0
+fi
+[ -s "$CONFIG" ] || { logger -t naiveproxy-exp "Missing $CONFIG"; exit 1; }
+awk 'NR == FNR {expired[$1] = 1; next} $1 == "basic_auth" && ($2 in expired) {next} {print}' \
+  "$work_dir/expired" "$CONFIG" > "$work_dir/Caddyfile" || exit 1
+grep -q '^[[:space:]]*basic_auth[[:space:]]' "$work_dir/Caddyfile" || { logger -t naiveproxy-exp "Refusing to write a Caddyfile without basic_auth"; exit 1; }
+/usr/local/bin/caddy-naive validate --config "$work_dir/Caddyfile" --adapter caddyfile >/dev/null 2>&1 || { logger -t naiveproxy-exp "Pruned Caddyfile does not validate; nothing changed"; exit 1; }
+cp -p "$CONFIG" "$work_dir/config.backup" || exit 1
+install -m 600 "$work_dir/Caddyfile" "$CONFIG" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+systemctl restart naiveproxy.service || {
+  install -m 600 "$work_dir/config.backup" "$CONFIG"
+  install -m 600 "$work_dir/users.backup" "$USER_DB"
+  systemctl restart naiveproxy.service || true
+  logger -t naiveproxy-exp "Expiry update rolled back because NaiveProxy failed to restart"
+  exit 1
+}
+EOF_NAIVE_EXP
+chmod 755 /usr/local/bin/naiveproxy-exp
+echo "15 0 * * * root /usr/local/bin/naiveproxy-exp >/dev/null 2>&1" > /etc/cron.d/naiveproxy-expiry
   echo "NaïveProxy instalado en el puerto TCP $NAIVE_PORT."
   echo "Servidor: ${DOMAIN}:${NAIVE_PORT}"
   echo "Usuario NaïveProxy (visible): $(awk 'NR==1{print $1}' /etc/naiveproxy/users.txt)"
@@ -3427,6 +3519,34 @@ if ! systemctl restart brook-server.service; then
   echo "Brook failed to start."
   exit 1
 fi
+# Expiración automática (misma definición que install_brook del menú;
+# tests/unit/test-niche-expiry.sh exige que sean idénticas).
+cat <<'EOF_BROOK_EXP' > /usr/local/bin/brook-exp
+#!/bin/bash
+# brook-exp — poda diaria de la cuenta Brook expirada.
+# Brook tiene una sola contraseña compartida; si la cuenta expira, se
+# elimina y el servicio se detiene y deshabilita hasta crear otra.
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/brook/users.txt"
+[ -s "$USER_DB" ] || exit 0
+exec 9>/run/lock/brook-config.lock
+flock -w 30 9 || { logger -t brook-exp "Timed out waiting for the Brook config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/brook-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+awk -v d="$now" 'NF && $NF < d {found = 1} END {exit !found}' "$USER_DB" || exit 0
+awk -v d="$now" 'NF && $NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+if [ -s "$USER_DB" ]; then
+  systemctl restart brook-server.service || { logger -t brook-exp "Brook failed to restart after expiry cleanup"; exit 1; }
+else
+  systemctl disable --now brook-server.service >/dev/null 2>&1 || systemctl stop brook-server.service >/dev/null 2>&1 || true
+  logger -t brook-exp "The Brook account expired; service stopped and disabled until a new account is added"
+fi
+EOF_BROOK_EXP
+chmod 755 /usr/local/bin/brook-exp
+echo "20 0 * * * root /usr/local/bin/brook-exp >/dev/null 2>&1" > /etc/cron.d/brook-expiry
 echo "Brook instalado en el puerto TCP $BROOK_PORT."
 echo "Servidor: ${DOMAIN}:${BROOK_PORT}"
 echo "Usuario Brook (visible): $(awk 'NR==1{print $1}' /etc/brook/users.txt)"
@@ -3447,21 +3567,98 @@ chmod +x /usr/local/bin/menu
 cp /usr/local/bin/menu /usr/bin/menu
 cp /usr/local/bin/menu /usr/bin/Menu
 
+# CERT SYNC: definición única de la propagación del certificado.
+# /etc/xray/xray.crt|key es la fuente; stunnel, Hysteria v1, TUIC y
+# OpenConnect usan COPIAS, y Hysteria 2 / NaïveProxy leen el original
+# pero solo al arrancar. Antes el hook de renovación copiaba el
+# certificado nuevo solo para Xray/stunnel: el resto seguía con el
+# certificado viejo hasta caducar (90 días con Let's Encrypt).
+# Uso: nexora-tunnel-cert-sync [DIR_LIVE_LETSENCRYPT]
+#   Con DIR, instala antes fullchain.pem/privkey.pem de ese directorio
+#   como /etc/xray/xray.crt|key. Sin DIR, solo propaga y reinicia.
+mkdir -p /usr/local/libexec
+cat <<'EOF_CERT_SYNC' > /usr/local/libexec/nexora-tunnel-cert-sync
+#!/bin/bash
+set -o pipefail
+umask 077
+SRC_CRT=/etc/xray/xray.crt
+SRC_KEY=/etc/xray/xray.key
+log() { logger -t nexora-tunnel-cert-sync "$*" 2>/dev/null || true; printf '%s\n' "$*" >&2; }
+
+live_dir="${1:-}"
+if [[ -n "$live_dir" ]]; then
+  if [[ ! -s "$live_dir/fullchain.pem" || ! -s "$live_dir/privkey.pem" ]]; then
+    log "No se encontró fullchain.pem/privkey.pem en $live_dir; no se cambia nada."
+    exit 1
+  fi
+  tmp_dir="$(mktemp -d /tmp/nexora-tunnel-cert-sync.XXXXXX)" || exit 1
+  trap 'rm -rf "$tmp_dir"' EXIT
+  install -m 644 "$live_dir/fullchain.pem" "$tmp_dir/xray.crt" || exit 1
+  install -m 600 "$live_dir/privkey.pem" "$tmp_dir/xray.key" || exit 1
+  # El par debe corresponder antes de reemplazar el que está en uso.
+  crt_pub="$(openssl x509 -in "$tmp_dir/xray.crt" -noout -pubkey 2>/dev/null | sha256sum)"
+  key_pub="$(openssl pkey -in "$tmp_dir/xray.key" -pubout 2>/dev/null | sha256sum)"
+  if [[ -z "$crt_pub" || "$crt_pub" != "$key_pub" ]]; then
+    log "El certificado y la clave de $live_dir no corresponden; no se cambia nada."
+    exit 1
+  fi
+  install -m 644 "$tmp_dir/xray.crt" "$SRC_CRT" || exit 1
+  install -m 600 "$tmp_dir/xray.key" "$SRC_KEY" || exit 1
+fi
+
+[[ -s "$SRC_CRT" && -s "$SRC_KEY" ]] || { log "Falta $SRC_CRT o $SRC_KEY."; exit 1; }
+chmod 644 "$SRC_CRT"; chmod 600 "$SRC_KEY"
+
+rc=0
+if [[ -d /etc/stunnel ]]; then
+  cat "$SRC_KEY" "$SRC_CRT" > /etc/stunnel/stunnel.pem.tmp \
+    && chmod 600 /etc/stunnel/stunnel.pem.tmp \
+    && mv -f /etc/stunnel/stunnel.pem.tmp /etc/stunnel/stunnel.pem \
+    || { log "No se pudo actualizar /etc/stunnel/stunnel.pem."; rc=1; }
+fi
+# Copias por servicio: solo si el servicio está instalado (su directorio existe).
+copy_pair() { # copy_pair <dir> <crt> <key>
+  [[ -d "$1" ]] || return 0
+  install -m 644 "$SRC_CRT" "$1/$2" && install -m 600 "$SRC_KEY" "$1/$3" \
+    || { log "No se pudo copiar el certificado a $1."; return 1; }
+}
+copy_pair /etc/hysteria1 hysteria.crt hysteria.key || rc=1
+copy_pair /etc/tuic tuic.crt tuic.key || rc=1
+copy_pair /etc/ocserv server.crt server.key || rc=1
+
+# Reinicia solo los servicios activos que usan el certificado.
+for svc in xray stunnel4 hysteria-server hysteria2-server tuic-server ocserv naiveproxy; do
+  systemctl is-active --quiet "$svc" 2>/dev/null || continue
+  systemctl restart "$svc" 2>/dev/null || { log "No se pudo reiniciar $svc tras actualizar el certificado."; rc=1; }
+done
+exit "$rc"
+EOF_CERT_SYNC
+chmod 700 /usr/local/libexec/nexora-tunnel-cert-sync
+
 # LET'S ENCRYPT RENEWAL HOOK (solo si se usó Let's Encrypt)
 if [ "$USE_LETSENCRYPT" = true ]; then
     mkdir -p /etc/letsencrypt/renewal-hooks/deploy
     cat <<'EOF_RENEW' > /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh
 #!/bin/bash
+# certbot define RENEWED_LINEAGE (directorio live/ del certificado renovado).
+lineage="${RENEWED_LINEAGE:-}"
+if [[ -z "$lineage" ]]; then
+  for domain in $RENEWED_DOMAINS; do lineage="/etc/letsencrypt/live/$domain"; break; done
+fi
+[[ -n "$lineage" ]] || exit 0
+# nexora-tunnel-cert-sync propaga el certificado a TODOS los servicios que
+# lo usan (stunnel, Hysteria, TUIC, OpenConnect, NaïveProxy), no solo Xray.
+if [[ -x /usr/local/libexec/nexora-tunnel-cert-sync ]]; then
+  exec /usr/local/libexec/nexora-tunnel-cert-sync "$lineage"
+fi
+# Respaldo para cajas instaladas antes de existir el ayudante.
 set -e
-for domain in $RENEWED_DOMAINS; do
-    cp /etc/letsencrypt/live/$domain/fullchain.pem /etc/xray/xray.crt
-    cp /etc/letsencrypt/live/$domain/privkey.pem /etc/xray/xray.key
-    cat /etc/letsencrypt/live/$domain/privkey.pem /etc/letsencrypt/live/$domain/fullchain.pem > /etc/stunnel/stunnel.pem
-    chmod 600 /etc/stunnel/stunnel.pem /etc/xray/xray.key
-    chmod 644 /etc/xray/xray.crt
-    systemctl restart xray stunnel4
-    break
-done
+cp "$lineage/fullchain.pem" /etc/xray/xray.crt
+cp "$lineage/privkey.pem" /etc/xray/xray.key
+cat "$lineage/privkey.pem" "$lineage/fullchain.pem" > /etc/stunnel/stunnel.pem
+chmod 600 /etc/stunnel/stunnel.pem /etc/xray/xray.key
+chmod 644 /etc/xray/xray.crt
+systemctl restart xray stunnel4
 EOF_RENEW
     chmod +x /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh
     echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh" > /etc/cron.d/certbot-renew

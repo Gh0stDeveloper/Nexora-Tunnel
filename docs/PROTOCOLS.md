@@ -76,12 +76,8 @@ ahora los enlaces Reality y Shadowsocks del usuario.
   `.settings.clients` como de `.settings.users` en `config.json`.
 - El monitor (`online_users`) cuenta también a los usuarios Reality y
   Shadowsocks en el total de Xray.
-- PENDIENTE para el coordinador (módulo 55, fuera del alcance de este
-  trabajo): `/usr/local/bin/exp-check` purga solo `vless vmess trojan`;
-  hay que añadir `reality shadowsocks shadowsocks-legacy` a sus dos
-  bucles `for proto in ...` o las cuentas Reality/SS expiradas
-  quedarán en `config.json`. Su filtro jq ya maneja `.settings.users`,
-  así que solo falta la lista de protocolos.
+- `/usr/local/bin/exp-check` purga los seis registros (`vless vmess
+  trojan reality shadowsocks shadowsocks-legacy`).
 - Tests: `tests/unit/test-xray-family.sh` (61 comprobaciones:
   plantilla JSON, enlaces exactos, creación simulada con stubs,
   filtro de borrado y parches del menú).
@@ -127,9 +123,11 @@ Se reutiliza el de Xray (`/etc/xray/xray.crt` + `xray.key`, copiados a
 `/etc/tuic/tuic.crt` y `/etc/tuic/tuic.key`, como hace Hysteria v1). Si
 es autofirmado, el cliente debe usar `allow_insecure=1`; el menú lo
 añade al enlace solo en ese caso (detecta `/etc/xray/cert_type`).
-OJO: si el certificado de Xray se renueva, hay que volver a copiarlo a
-`/etc/tuic/` y reiniciar `tuic-server` (misma limitación que Hysteria
-v1; no hay recarga en vivo).
+La renovación es automática: el hook de Let's Encrypt y el cambio de
+dominio del menú llaman a `/usr/local/libexec/nexora-tunnel-cert-sync`,
+que copia el certificado a `/etc/tuic/` (y a Hysteria v1, OpenConnect
+y stunnel) y reinicia los servicios activos que lo usan. Ver
+"Certificado del servidor" al final de este documento.
 
 ### Cuentas
 
@@ -354,9 +352,14 @@ forwardproxy de klzgrad, release `v2.11.7-naive2`
   `xcaddy build --with github.com/caddyserver/forwardproxy@caddy2=github.com/klzgrad/forwardproxy@naive`
   (necesita Go en la caja).
 - **Límite honesto:** el autor no publica checksum del artefacto; se
-  verifica ejecutando `caddy version` y `caddy validate`. La
-  expiración de las cuentas se registra y se muestra, pero ningún cron
-  elimina cuentas NaïveProxy expiradas todavía (ver "Pendiente").
+  verifica ejecutando `caddy version` y `caddy validate`.
+- **Expiración:** `/usr/local/bin/naiveproxy-exp` +
+  `/etc/cron.d/naiveproxy-expiry` (diario, 00:15). Quita del Caddyfile
+  el `basic_auth` de las cuentas expiradas, valida con `caddy validate`
+  y reinicia, con rollback. Si expiran TODAS las cuentas, detiene y
+  deshabilita `naiveproxy.service` (un `forward_proxy` sin `basic_auth`
+  sería un proxy abierto); crear una cuenta en el menú lo vuelve a
+  habilitar.
 
 ## Snell v4 — TCP 8446
 
@@ -408,9 +411,11 @@ binario directo precompilado (`brook_linux_amd64` / `brook_linux_arm64`
   falta para el relay UDP completo.
 - **Límite honesto:** el autor no publica checksum del binario; se
   verifica con `brook --version`. Varias cuentas requerirían un
-  servidor por puerto (opción futura, no instalada). La expiración se
-  registra y se muestra, pero ningún cron elimina cuentas Brook
-  expiradas todavía (ver "Pendiente").
+  servidor por puerto (opción futura, no instalada).
+- **Expiración:** `/usr/local/bin/brook-exp` +
+  `/etc/cron.d/brook-expiry` (diario, 00:20). Si la cuenta expira, se
+  elimina y `brook-server.service` se detiene y deshabilita hasta crear
+  otra (eliminarla desde el menú hace lo mismo).
 
 ## Puertos nicho (resumen)
 
@@ -427,13 +432,34 @@ puerto con regla idempotente, como hace Hysteria 2).
 
 ## Pendiente (fuera del alcance nicho)
 
-- **Expiración automática:** `legacy/modules/55-expiry-crons.sh`
-  tiene un cron por protocolo (hysteria-exp, hysteria2-exp,
-  zivpn-exp). NaïveProxy y Brook no tienen su cron todavía: sus
-  expiraciones se registran y se muestran, pero nadie las aplica.
 - **Límites de conexión:** los TSV de límites por protocolo
   (`/etc/nexora-tunnel/*-limits.tsv`) no tienen entradas nicho; el monitor
   muestra los cuatro servicios como una línea de estado
   (activo/inactivo), como SlowDNS/UDP Custom/SlipStream.
 - **NaïveProxy en ARM64:** sin artefacto precompilado verificado
   (ver sección NaïveProxy).
+
+## Certificado del servidor
+
+`/etc/xray/xray.crt` + `/etc/xray/xray.key` es la única fuente del
+certificado TLS. La instalación (`legacy/modules/30-prompts.sh`) lo
+deja ahí en los dos casos:
+
+- **Let's Encrypt** (dominio que resuelve a la IP del VPS): copia
+  `fullchain.pem`/`privkey.pem` y registra `letsencrypt` en
+  `/etc/xray/cert_type`. Si certbot falla, la instalación ya no se
+  aborta: sigue con un autofirmado, como con un dominio detrás de CDN.
+- **Autofirmado** (IP, dominio detrás de CDN o fallo de certbot):
+  genera un certificado con `subjectAltName` (DNS o IP) y registra
+  `selfsigned`. Al reinstalar se reutiliza el autofirmado existente
+  solo si cubre el mismo dominio/IP.
+
+Stunnel, Hysteria v1, TUIC y OpenConnect usan COPIAS del certificado;
+Hysteria 2 y NaïveProxy leen el original pero solo al arrancar.
+`/usr/local/libexec/nexora-tunnel-cert-sync [DIR_LIVE]` (definido en
+`legacy/modules/80-finishing.sh`) instala opcionalmente un certificado
+nuevo desde un directorio `live/` de Let's Encrypt (verificando que
+certificado y clave correspondan), regenera las copias y reinicia solo
+los servicios activos que lo usan. Lo llaman el hook de renovación
+(`/etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh`) y el cambio
+de dominio del menú. Pruebas: `tests/unit/test-cert-sync-niche-expiry.sh`.

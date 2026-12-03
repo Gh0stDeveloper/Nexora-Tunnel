@@ -1657,6 +1657,8 @@ add_naiveproxy() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$NAIVE_USER_DB" "$new_user $new_pass $exp_date" && rebuild_naiveproxy_caddyfile; then
+    # naiveproxy-exp deshabilita el servicio si expiran todas las cuentas.
+    systemctl enable naiveproxy.service >/dev/null 2>&1 || true
     systemctl restart naiveproxy.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar naiveproxy; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
     echo -e "\n${BLUE}✔ Cuenta NaïveProxy agregada. Expira: $exp_date${NC}"
     echo -e " Usuario: ${YELLOW}${new_user}${NC}\n Contraseña (visible): ${YELLOW}${new_pass}${NC}"
@@ -1860,6 +1862,8 @@ add_brook() {
   _snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return; }
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   if atomic_append_db "$BROOK_USER_DB" "$new_user $new_pass $exp_date"; then
+    # brook-exp y del_brook deshabilitan el servicio al quedar sin cuenta.
+    systemctl enable brook-server.service >/dev/null 2>&1 || true
     systemctl restart brook-server.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar brook-server; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
     echo -e "\n${BLUE}✔ Cuenta Brook agregada. Expira: $exp_date${NC}"
     echo -e " Usuario: ${YELLOW}${new_user}${NC}\n Contraseña (visible): ${YELLOW}${new_pass}${NC}"
@@ -1888,7 +1892,10 @@ del_brook() {
     if [[ -s "$BROOK_USER_DB" ]]; then
       systemctl restart brook-server.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar brook-server.${NC}"
     else
+      # Sin cuenta, brook-start falla: se deshabilita para que no
+      # entre en bucle de reinicios al arrancar el servidor.
       systemctl stop brook-server.service 2>/dev/null || true
+      systemctl disable brook-server.service 2>/dev/null || true
       echo -e "${YELLOW}Sin cuentas Brook: el servicio brook-server quedó detenido.${NC}"
     fi
     echo -e "${BLUE}✔ Cuenta Brook '$del_user' eliminada.${NC}"
@@ -3100,7 +3107,8 @@ change_domain() {
         openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
           -keyout /etc/xray/xray.key \
           -out /etc/xray/xray.crt \
-          -subj "/CN=${new_dom}/O=Nexora Tunnel/C=US"
+          -subj "/CN=${new_dom}/O=Nexora Tunnel/C=US" \
+          -addext "subjectAltName=IP:${new_dom}"
         echo "selfsigned" > /etc/xray/cert_type
         rm -f /etc/cron.d/certbot-renew
         NEW_CERT_TYPE="selfsigned"
@@ -3123,7 +3131,8 @@ change_domain() {
             openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
               -keyout /etc/xray/xray.key \
               -out /etc/xray/xray.crt \
-              -subj "/CN=${new_dom}/O=Nexora Tunnel/C=US"
+              -subj "/CN=${new_dom}/O=Nexora Tunnel/C=US" \
+              -addext "subjectAltName=DNS:${new_dom}"
             echo "selfsigned" > /etc/xray/cert_type
             rm -f /etc/cron.d/certbot-renew
             NEW_CERT_TYPE="selfsigned"
@@ -3137,24 +3146,33 @@ change_domain() {
                 systemctl start xray 2>/dev/null || true
                 pause_return; return
             fi
-            cp "/etc/letsencrypt/live/${new_dom}/fullchain.pem" /etc/xray/xray.crt
-            cp "/etc/letsencrypt/live/${new_dom}/privkey.pem" /etc/xray/xray.key
+            install -m 644 "/etc/letsencrypt/live/${new_dom}/fullchain.pem" /etc/xray/xray.crt
+            install -m 600 "/etc/letsencrypt/live/${new_dom}/privkey.pem" /etc/xray/xray.key
             echo "letsencrypt" > /etc/xray/cert_type
             NEW_CERT_TYPE="letsencrypt"
 
             mkdir -p /etc/letsencrypt/renewal-hooks/deploy
             cat <<'EOF_RENEW' > /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh
 #!/bin/bash
+# certbot define RENEWED_LINEAGE (directorio live/ del certificado renovado).
+lineage="${RENEWED_LINEAGE:-}"
+if [[ -z "$lineage" ]]; then
+  for domain in $RENEWED_DOMAINS; do lineage="/etc/letsencrypt/live/$domain"; break; done
+fi
+[[ -n "$lineage" ]] || exit 0
+# nexora-tunnel-cert-sync propaga el certificado a TODOS los servicios que
+# lo usan (stunnel, Hysteria, TUIC, OpenConnect, NaïveProxy), no solo Xray.
+if [[ -x /usr/local/libexec/nexora-tunnel-cert-sync ]]; then
+  exec /usr/local/libexec/nexora-tunnel-cert-sync "$lineage"
+fi
+# Respaldo para cajas instaladas antes de existir el ayudante.
 set -e
-for domain in $RENEWED_DOMAINS; do
-    cp /etc/letsencrypt/live/$domain/fullchain.pem /etc/xray/xray.crt
-    cp /etc/letsencrypt/live/$domain/privkey.pem /etc/xray/xray.key
-    cat /etc/letsencrypt/live/$domain/privkey.pem /etc/letsencrypt/live/$domain/fullchain.pem > /etc/stunnel/stunnel.pem
-    chmod 600 /etc/stunnel/stunnel.pem /etc/xray/xray.key
-    chmod 644 /etc/xray/xray.crt
-    systemctl restart xray stunnel4
-    break
-done
+cp "$lineage/fullchain.pem" /etc/xray/xray.crt
+cp "$lineage/privkey.pem" /etc/xray/xray.key
+cat "$lineage/privkey.pem" "$lineage/fullchain.pem" > /etc/stunnel/stunnel.pem
+chmod 600 /etc/stunnel/stunnel.pem /etc/xray/xray.key
+chmod 644 /etc/xray/xray.crt
+systemctl restart xray stunnel4
 EOF_RENEW
             chmod +x /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh
             echo "0 3 * * * root certbot renew --quiet --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/nexora-tunnel.sh" > /etc/cron.d/certbot-renew
@@ -3169,6 +3187,15 @@ EOF_RENEW
 
     echo "$new_dom" > /etc/nexora-tunnel/deekayvpn/domain.txt
     DOMAIN="$new_dom"
+
+    # Propaga el certificado nuevo a Hysteria, TUIC, OpenConnect y
+    # NaïveProxy (antes solo Xray y stunnel lo recibían).
+    if [[ -x /usr/local/libexec/nexora-tunnel-cert-sync ]]; then
+        /usr/local/libexec/nexora-tunnel-cert-sync \
+          || echo -e "${YELLOW}Advertencia: algún servicio no recibió el certificado nuevo (ver journalctl -t nexora-tunnel-cert-sync).${NC}"
+    else
+        echo -e "${YELLOW}Advertencia: falta /usr/local/libexec/nexora-tunnel-cert-sync; Hysteria/TUIC/OpenConnect/NaïveProxy conservan el certificado anterior.${NC}"
+    fi
 
     systemctl start xray 2>/dev/null || true
     if ! /usr/local/bin/xray run -test -config /etc/xray/config.json >/dev/null 2>&1; then
@@ -4566,6 +4593,53 @@ EOF_NAIVE_SERVICE
     echo -e "${RED}Error: NaïveProxy failed to start.${NC}"
     return 1
   fi
+  # Expiración automática (idéntica a la de legacy/modules/6c-naiveproxy.sh).
+cat <<'EOF_NAIVE_EXP' > /usr/local/bin/naiveproxy-exp
+#!/bin/bash
+# naiveproxy-exp — poda diaria de cuentas NaïveProxy expiradas.
+# La expiración es el ÚLTIMO campo de users.txt (usuario contraseña
+# expiración). Quita del Caddyfile las líneas basic_auth de los usuarios
+# expirados, valida con `caddy validate` y reinicia, con rollback.
+# Si no queda ninguna cuenta vigente, DETIENE y deshabilita el servicio:
+# un forward_proxy sin basic_auth sería un proxy abierto.
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/naiveproxy/users.txt"
+CONFIG="/etc/naiveproxy/Caddyfile"
+[ -s "$USER_DB" ] || exit 0
+exec 9>/run/lock/naiveproxy-config.lock
+flock -w 30 9 || { logger -t naiveproxy-exp "Timed out waiting for the NaiveProxy config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/naiveproxy-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+awk -v d="$now" 'NF && $NF < d {print $1}' "$USER_DB" > "$work_dir/expired" || exit 1
+[ -s "$work_dir/expired" ] || exit 0
+awk -v d="$now" 'NF && $NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+cp -p "$USER_DB" "$work_dir/users.backup" || exit 1
+if [ ! -s "$work_dir/users.txt" ]; then
+  systemctl disable --now naiveproxy.service >/dev/null 2>&1 || systemctl stop naiveproxy.service >/dev/null 2>&1 || true
+  install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+  logger -t naiveproxy-exp "All NaiveProxy accounts expired; service stopped and disabled until a new account is added"
+  exit 0
+fi
+[ -s "$CONFIG" ] || { logger -t naiveproxy-exp "Missing $CONFIG"; exit 1; }
+awk 'NR == FNR {expired[$1] = 1; next} $1 == "basic_auth" && ($2 in expired) {next} {print}' \
+  "$work_dir/expired" "$CONFIG" > "$work_dir/Caddyfile" || exit 1
+grep -q '^[[:space:]]*basic_auth[[:space:]]' "$work_dir/Caddyfile" || { logger -t naiveproxy-exp "Refusing to write a Caddyfile without basic_auth"; exit 1; }
+/usr/local/bin/caddy-naive validate --config "$work_dir/Caddyfile" --adapter caddyfile >/dev/null 2>&1 || { logger -t naiveproxy-exp "Pruned Caddyfile does not validate; nothing changed"; exit 1; }
+cp -p "$CONFIG" "$work_dir/config.backup" || exit 1
+install -m 600 "$work_dir/Caddyfile" "$CONFIG" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+systemctl restart naiveproxy.service || {
+  install -m 600 "$work_dir/config.backup" "$CONFIG"
+  install -m 600 "$work_dir/users.backup" "$USER_DB"
+  systemctl restart naiveproxy.service || true
+  logger -t naiveproxy-exp "Expiry update rolled back because NaiveProxy failed to restart"
+  exit 1
+}
+EOF_NAIVE_EXP
+chmod 755 /usr/local/bin/naiveproxy-exp
+echo "15 0 * * * root /usr/local/bin/naiveproxy-exp >/dev/null 2>&1" > /etc/cron.d/naiveproxy-expiry
   _proto_service_ok naiveproxy.service || return 1
   echo -e "${BLUE}NaïveProxy instalado en el puerto TCP ${_port}.${NC}"
   echo "Servidor: ${DOMAIN}:${_port}"
@@ -4737,6 +4811,33 @@ EOF_BROOK_SERVICE
     echo -e "${RED}Error: Brook failed to start.${NC}"
     return 1
   fi
+  # Expiración automática (idéntica a la de legacy/modules/6e-brook.sh).
+cat <<'EOF_BROOK_EXP' > /usr/local/bin/brook-exp
+#!/bin/bash
+# brook-exp — poda diaria de la cuenta Brook expirada.
+# Brook tiene una sola contraseña compartida; si la cuenta expira, se
+# elimina y el servicio se detiene y deshabilita hasta crear otra.
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/brook/users.txt"
+[ -s "$USER_DB" ] || exit 0
+exec 9>/run/lock/brook-config.lock
+flock -w 30 9 || { logger -t brook-exp "Timed out waiting for the Brook config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/brook-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+awk -v d="$now" 'NF && $NF < d {found = 1} END {exit !found}' "$USER_DB" || exit 0
+awk -v d="$now" 'NF && $NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+if [ -s "$USER_DB" ]; then
+  systemctl restart brook-server.service || { logger -t brook-exp "Brook failed to restart after expiry cleanup"; exit 1; }
+else
+  systemctl disable --now brook-server.service >/dev/null 2>&1 || systemctl stop brook-server.service >/dev/null 2>&1 || true
+  logger -t brook-exp "The Brook account expired; service stopped and disabled until a new account is added"
+fi
+EOF_BROOK_EXP
+chmod 755 /usr/local/bin/brook-exp
+echo "20 0 * * * root /usr/local/bin/brook-exp >/dev/null 2>&1" > /etc/cron.d/brook-expiry
   _proto_service_ok brook-server.service || return 1
   echo -e "${BLUE}Brook instalado en el puerto TCP ${_port}.${NC}"
   echo "Servidor: ${DOMAIN}:${_port}"

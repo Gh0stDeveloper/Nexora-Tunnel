@@ -87,6 +87,34 @@ if ! systemctl restart brook-server.service; then
   echo "Brook failed to start."
   exit 1
 fi
+# Expiración automática (misma definición que install_brook del menú;
+# tests/unit/test-niche-expiry.sh exige que sean idénticas).
+cat <<'EOF_BROOK_EXP' > /usr/local/bin/brook-exp
+#!/bin/bash
+# brook-exp — poda diaria de la cuenta Brook expirada.
+# Brook tiene una sola contraseña compartida; si la cuenta expira, se
+# elimina y el servicio se detiene y deshabilita hasta crear otra.
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/brook/users.txt"
+[ -s "$USER_DB" ] || exit 0
+exec 9>/run/lock/brook-config.lock
+flock -w 30 9 || { logger -t brook-exp "Timed out waiting for the Brook config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/brook-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+awk -v d="$now" 'NF && $NF < d {found = 1} END {exit !found}' "$USER_DB" || exit 0
+awk -v d="$now" 'NF && $NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+if [ -s "$USER_DB" ]; then
+  systemctl restart brook-server.service || { logger -t brook-exp "Brook failed to restart after expiry cleanup"; exit 1; }
+else
+  systemctl disable --now brook-server.service >/dev/null 2>&1 || systemctl stop brook-server.service >/dev/null 2>&1 || true
+  logger -t brook-exp "The Brook account expired; service stopped and disabled until a new account is added"
+fi
+EOF_BROOK_EXP
+chmod 755 /usr/local/bin/brook-exp
+echo "20 0 * * * root /usr/local/bin/brook-exp >/dev/null 2>&1" > /etc/cron.d/brook-expiry
 echo "Brook instalado en el puerto TCP $BROOK_PORT."
 echo "Servidor: ${DOMAIN}:${BROOK_PORT}"
 echo "Usuario Brook (visible): $(awk 'NR==1{print $1}' /etc/brook/users.txt)"

@@ -136,6 +136,54 @@ EOF_NAIVE_SERVICE
     echo "NaïveProxy failed to start."
     exit 1
   fi
+  # Expiración automática (misma definición que install_naiveproxy del menú;
+  # tests/unit/test-niche-expiry.sh exige que sean idénticas).
+cat <<'EOF_NAIVE_EXP' > /usr/local/bin/naiveproxy-exp
+#!/bin/bash
+# naiveproxy-exp — poda diaria de cuentas NaïveProxy expiradas.
+# La expiración es el ÚLTIMO campo de users.txt (usuario contraseña
+# expiración). Quita del Caddyfile las líneas basic_auth de los usuarios
+# expirados, valida con `caddy validate` y reinicia, con rollback.
+# Si no queda ninguna cuenta vigente, DETIENE y deshabilita el servicio:
+# un forward_proxy sin basic_auth sería un proxy abierto.
+set -o pipefail
+umask 077
+now=$(date +%Y-%m-%d)
+USER_DB="/etc/naiveproxy/users.txt"
+CONFIG="/etc/naiveproxy/Caddyfile"
+[ -s "$USER_DB" ] || exit 0
+exec 9>/run/lock/naiveproxy-config.lock
+flock -w 30 9 || { logger -t naiveproxy-exp "Timed out waiting for the NaiveProxy config lock"; exit 1; }
+work_dir=$(mktemp -d /tmp/naiveproxy-exp.XXXXXX) || exit 1
+trap 'rm -rf "$work_dir"' EXIT
+awk -v d="$now" 'NF && $NF < d {print $1}' "$USER_DB" > "$work_dir/expired" || exit 1
+[ -s "$work_dir/expired" ] || exit 0
+awk -v d="$now" 'NF && $NF >= d' "$USER_DB" > "$work_dir/users.txt" || exit 1
+cp -p "$USER_DB" "$work_dir/users.backup" || exit 1
+if [ ! -s "$work_dir/users.txt" ]; then
+  systemctl disable --now naiveproxy.service >/dev/null 2>&1 || systemctl stop naiveproxy.service >/dev/null 2>&1 || true
+  install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+  logger -t naiveproxy-exp "All NaiveProxy accounts expired; service stopped and disabled until a new account is added"
+  exit 0
+fi
+[ -s "$CONFIG" ] || { logger -t naiveproxy-exp "Missing $CONFIG"; exit 1; }
+awk 'NR == FNR {expired[$1] = 1; next} $1 == "basic_auth" && ($2 in expired) {next} {print}' \
+  "$work_dir/expired" "$CONFIG" > "$work_dir/Caddyfile" || exit 1
+grep -q '^[[:space:]]*basic_auth[[:space:]]' "$work_dir/Caddyfile" || { logger -t naiveproxy-exp "Refusing to write a Caddyfile without basic_auth"; exit 1; }
+/usr/local/bin/caddy-naive validate --config "$work_dir/Caddyfile" --adapter caddyfile >/dev/null 2>&1 || { logger -t naiveproxy-exp "Pruned Caddyfile does not validate; nothing changed"; exit 1; }
+cp -p "$CONFIG" "$work_dir/config.backup" || exit 1
+install -m 600 "$work_dir/Caddyfile" "$CONFIG" || exit 1
+install -m 600 "$work_dir/users.txt" "$USER_DB" || exit 1
+systemctl restart naiveproxy.service || {
+  install -m 600 "$work_dir/config.backup" "$CONFIG"
+  install -m 600 "$work_dir/users.backup" "$USER_DB"
+  systemctl restart naiveproxy.service || true
+  logger -t naiveproxy-exp "Expiry update rolled back because NaiveProxy failed to restart"
+  exit 1
+}
+EOF_NAIVE_EXP
+chmod 755 /usr/local/bin/naiveproxy-exp
+echo "15 0 * * * root /usr/local/bin/naiveproxy-exp >/dev/null 2>&1" > /etc/cron.d/naiveproxy-expiry
   echo "NaïveProxy instalado en el puerto TCP $NAIVE_PORT."
   echo "Servidor: ${DOMAIN}:${NAIVE_PORT}"
   echo "Usuario NaïveProxy (visible): $(awk 'NR==1{print $1}' /etc/naiveproxy/users.txt)"

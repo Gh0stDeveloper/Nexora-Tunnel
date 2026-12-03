@@ -31,28 +31,72 @@ else
         echo "Dominio verificado. Solicitando certificado Let's Encrypt..."
         systemctl stop xray 2>/dev/null || true
         systemctl stop nginx 2>/dev/null || true
-        if ! certbot certonly --standalone --non-interactive --agree-tos --email "admin@$DOMAIN" -d "$DOMAIN" >> "$LOG_FILE" 2>&1; then
-            echo "ERROR: No se pudo emitir el certificado Let's Encrypt para $DOMAIN."
-            exit 1
+        if certbot certonly --standalone --non-interactive --agree-tos --email "admin@$DOMAIN" -d "$DOMAIN" >> "$LOG_FILE" 2>&1; then
+            CERT_PATH="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
+            KEY_PATH="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
+        else
+            # Igual que con un dominio detrás de CDN: no se aborta la
+            # instalación; se sigue con un certificado autofirmado y el
+            # operador puede reintentar Let's Encrypt desde el menú
+            # (Configuración Avanzada > Cambiar dominio).
+            echo "ADVERTENCIA: no se pudo emitir el certificado Let's Encrypt para $DOMAIN (detalle en $LOG_FILE)."
+            echo "             Se usará un certificado autofirmado; los clientes deberán activar 'allowInsecure'."
+            USE_LETSENCRYPT=false
         fi
-        CERT_PATH="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
-        KEY_PATH="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
-        echo "letsencrypt" > /etc/xray/cert_type
     fi
 fi
 
-if [ "$USE_LETSENCRYPT" = false ]; then
-    echo "Generando certificado autofirmado para $DOMAIN..."
-if [[ ! -s /etc/xray/xray.key || ! -s /etc/xray/xray.crt ]]; then
-    openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
-      -keyout /etc/xray/xray.key \
-      -out /etc/xray/xray.crt \
-      -subj "/CN=${DOMAIN}/O=Nexora Tunnel/C=US" >> "$LOG_FILE" 2>&1
-    echo "selfsigned" > /etc/xray/cert_type
+# Instala el certificado en /etc/xray/xray.crt|key, la ÚNICA fuente que
+# leen Xray, stunnel, Hysteria, TUIC, OpenConnect y NaïveProxy.
+# Antes, con Let's Encrypt, este paso no copiaba nada (la copia estaba
+# dentro de la rama del autofirmado) y todos esos servicios arrancaban
+# sin certificado; y al reinstalar con autofirmado se copiaba desde un
+# $CERT_PATH vacío.
+if [ "$USE_LETSENCRYPT" = true ]; then
+    if [[ ! -s "$CERT_PATH" || ! -s "$KEY_PATH" ]]; then
+        echo "ERROR: certbot terminó sin dejar el certificado en $CERT_PATH." >&2
+        exit 1
+    fi
+    install -m 644 "$CERT_PATH" /etc/xray/xray.crt || { echo "ERROR: no se pudo instalar el certificado Let's Encrypt." >&2; exit 1; }
+    install -m 600 "$KEY_PATH" /etc/xray/xray.key || { echo "ERROR: no se pudo instalar la clave Let's Encrypt." >&2; exit 1; }
+    echo "letsencrypt" > /etc/xray/cert_type
 else
-    cp "$CERT_PATH" /etc/xray/xray.crt
-    cp "$KEY_PATH" /etc/xray/xray.key
-fi
+    if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        _nexora_tunnel_san="IP:${DOMAIN}"
+        _nexora_tunnel_check=(-checkip "$DOMAIN")
+    else
+        _nexora_tunnel_san="DNS:${DOMAIN}"
+        _nexora_tunnel_check=(-checkhost "$DOMAIN")
+    fi
+    # Un autofirmado previo se reutiliza solo si es autofirmado (no una
+    # copia vieja de Let's Encrypt) y cubre el dominio/IP actual; así una
+    # reinstalación no cambia el certificado sin necesidad.
+    _nexora_tunnel_cert_reuse=false
+    if [[ -s /etc/xray/xray.key && -s /etc/xray/xray.crt ]] \
+       && grep -qx 'selfsigned' /etc/xray/cert_type 2>/dev/null \
+       && openssl x509 -in /etc/xray/xray.crt -noout "${_nexora_tunnel_check[@]}" 2>/dev/null | grep -q ' does match '; then
+        _nexora_tunnel_cert_reuse=true
+    fi
+    if [ "$_nexora_tunnel_cert_reuse" = true ]; then
+        echo "Se reutiliza el certificado autofirmado existente para $DOMAIN."
+    else
+        echo "Generando certificado autofirmado para $DOMAIN..."
+        _nexora_tunnel_cert_tmp="$(mktemp -d /tmp/nexora-tunnel-cert.XXXXXX)" || exit 1
+        if ! openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+          -keyout "$_nexora_tunnel_cert_tmp/xray.key" \
+          -out "$_nexora_tunnel_cert_tmp/xray.crt" \
+          -subj "/CN=${DOMAIN}/O=Nexora Tunnel/C=US" \
+          -addext "subjectAltName=${_nexora_tunnel_san}" >> "$LOG_FILE" 2>&1; then
+            rm -rf "$_nexora_tunnel_cert_tmp"
+            echo "ERROR: no se pudo generar el certificado autofirmado." >&2
+            exit 1
+        fi
+        install -m 600 "$_nexora_tunnel_cert_tmp/xray.key" /etc/xray/xray.key || exit 1
+        install -m 644 "$_nexora_tunnel_cert_tmp/xray.crt" /etc/xray/xray.crt || exit 1
+        rm -rf "$_nexora_tunnel_cert_tmp"
+    fi
+    echo "selfsigned" > /etc/xray/cert_type
+    unset _nexora_tunnel_san _nexora_tunnel_check _nexora_tunnel_cert_reuse _nexora_tunnel_cert_tmp
 fi
 chmod 644 /etc/xray/xray.crt
 chmod 600 /etc/xray/xray.key

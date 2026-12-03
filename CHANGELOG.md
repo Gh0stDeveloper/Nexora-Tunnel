@@ -1,5 +1,12 @@
 # Changelog
 
+## Sin publicar
+
+- Certificado: con Let's Encrypt la instalación no copiaba `fullchain.pem`/`privkey.pem` a `/etc/xray/xray.crt|key` (la copia estaba dentro de la rama del autofirmado) y Xray, stunnel, Hysteria, TUIC, OpenConnect y NaïveProxy arrancaban sin certificado; al reinstalar con autofirmado se copiaba desde un `$CERT_PATH` vacío. Ambos casos instalan ahora el certificado correcto; el autofirmado lleva `subjectAltName` y solo se reutiliza si cubre el mismo dominio/IP. Un fallo de certbot ya no aborta la instalación: sigue con autofirmado.
+- Nuevo `/usr/local/libexec/nexora-tunnel-cert-sync`: propaga el certificado a stunnel, Hysteria v1, TUIC y OpenConnect y reinicia los servicios activos que lo usan (incluidos Hysteria 2 y NaïveProxy). Lo usan el hook de renovación de Let's Encrypt y el cambio de dominio del menú; antes solo Xray y stunnel recibían el certificado renovado.
+- Expiración automática de NaïveProxy (`naiveproxy-exp`, 00:15) y Brook (`brook-exp`, 00:20). Sin cuentas vigentes, el servicio se detiene y deshabilita (NaïveProxy sin `basic_auth` sería un proxy abierto); crear una cuenta lo vuelve a habilitar. Eliminar la cuenta Brook desde el menú también deshabilita el servicio.
+- `LEGACY_RUNTIME_SHA256` recalculado con el saneador en modo `licensed`. Pruebas nuevas: `tests/unit/test-cert-sync-niche-expiry.sh`.
+
 ## 1.2.0 — 2026-12-02
 
 - Migración de identificadores internos `hextunnel` → `nexora-tunnel` en todo el árbol: variables y claves `HEXTUNNEL_*` → `NEXORA_TUNNEL_*`, binarios `bin/hextunnel*` → `bin/nexora-tunnel*`, rutas `/etc/hextunnel`, `/var/lib/hextunnel`, `/var/log/hextunnel` y `/var/backups/hextunnel` → `/etc/nexora-tunnel`, `/var/lib/nexora-tunnel`, `/var/log/nexora-tunnel` y `/var/backups/nexora-tunnel`, unidades `hextunnel-*` → `nexora-tunnel-*`, usuarios de sistema `hextunnel-*` → `nexora-tunnel-*`, hook y cron `hex-tunnel.sh` → `nexora-tunnel.sh`, y tablas nft `inet hextunnel` / `inet hextunnel_nat` → `inet nexora_tunnel` / `inet nexora_tunnel_nat`.
