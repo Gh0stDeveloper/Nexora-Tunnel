@@ -491,7 +491,12 @@ migrate_legacy_dbs() {
   return 0
 }
 migrate_legacy_dbs
-server_ip() { curl -4 -s --max-time 2 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}'; }
+# server_ip — IP pública. El menú principal la consulta una vez y la deja
+# en NEXORA_PUBLIC_IP; a partir de ahí no se vuelve a pedir a la red.
+server_ip() {
+  if [[ -n "${NEXORA_PUBLIC_IP:-}" ]]; then printf '%s\n' "$NEXORA_PUBLIC_IP"; return 0; fi
+  curl -4 -s --max-time 2 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}'
+}
 cpu_count() { nproc 2>/dev/null || echo "1"; }
 ram_percent() { free 2>/dev/null | awk '/Mem:/ { if ($2>0) printf "%.1f%%", ($3/$2)*100; else print "0.0%" }'; }
 cpu_percent() { top -bn1 2>/dev/null | awk -F',' '/Cpu\(s\)/ { gsub("%us","",$1); gsub(" ","",$1); split($1,a,":"); if (a[2] == "") print "0.0%"; else printf "%.1f%%", a[2]+0 }'; }
@@ -2778,7 +2783,8 @@ create_user() {
   ssh_registry_add "$user"
   ssh_limit_set "$user" "$conn_limit"
   IP=$(server_ip 2>/dev/null || true)
-  CURRENT_NS=$(grep -m1 -o 'nameserver [0-9.]*' /etc/resolv.conf 2>/dev/null | awk '{print $2}' || true)
+  # Nameserver de SlowDNS (no el resolvedor de /etc/resolv.conf).
+  CURRENT_NS=$(cat /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt 2>/dev/null || true)
   echo -e "\n${BLUE}✔ Cuenta SSH creada.${NC}"
   echo -e "  Usuario: ${YELLOW}$user${NC} | Expira: $exp | Límite: $conn_limit"
   [[ -n "$IP" ]] && echo -e "  Servidor: $IP"
@@ -3212,7 +3218,7 @@ EOF_RENEW
     echo -e "\n${BLUE}✔ Dominio actualizado a: $new_dom${NC}"
     echo -e "${BLUE}✔ Certificado regenerado (${NEW_CERT_TYPE}) y Xray/Stunnel reiniciados.${NC}"
     echo -e "${YELLOW}Nota: los enlaces vless/vmess/trojan que ya diste a usuarios usaban el dominio/cert${NC}"
-    echo -e "${YELLOW}anterior. Genera enlaces nuevos desde el menú de Xray (opción 4, Mostrar Enlaces).${NC}"
+    echo -e "${YELLOW}anterior. Genera enlaces nuevos desde Clientes o desde Cuentas por protocolo > Xray > Mostrar enlaces.${NC}"
     pause_return
 }
 
@@ -3280,7 +3286,7 @@ change_slipstream() {
     pause_return
 }
 
-# --- INSTALAR PROTOCOLOS (opción 18) — Nexora Tunnel ---
+# --- INSTALAR PROTOCOLOS (opción 06) — Nexora Tunnel ---
 # Bloque autocontenido para legacy/menu/menu.sh (ancla: justo antes de
 # install_slipstream()). Adapta los pasos de legacy/modules/66-tuic.sh
 # … 6e-brook.sh y 50-xray.sh (mismos puertos, rutas, versiones fijadas,
@@ -3539,11 +3545,11 @@ proto_status_line() {
 proto_require_installed() {
   local key="$1"
   if proto_is_installed "$key"; then return 0; fi
-  echo -e "${RED}Error: $(_proto_display_name "$key") no está instalado. Instálalo primero en el menú principal, opción 18 (Instalar protocolos).${NC}"
+  echo -e "${RED}Error: $(_proto_display_name "$key") no está instalado. Instálalo primero en el menú principal, opción 06 (Instalar protocolos).${NC}"
   return 1
 }
 
-# --- Submenú INSTALAR PROTOCOLOS (opción 18) ---
+# --- Submenú INSTALAR PROTOCOLOS (opción 06) ---
 
 # _proto_install_one <clave> <función> — instala un protocolo desde
 # el submenú: si ya está instalado avisa y pide confirmación antes
@@ -3594,7 +3600,7 @@ _proto_install_all() {
   pause_return
 }
 
-# install_protocols_menu — submenú de la opción 18. Recalcula la
+# install_protocols_menu — submenú de la opción 06. Recalcula la
 # tabla de estado en cada vuelta. Los 8 protocolos existentes solo
 # muestran estado (se instalan con el instalador completo, salvo
 # SlipStream, que ya tiene install_slipstream() en el menú avanzado).
@@ -5259,6 +5265,698 @@ remove_script() {
   pause_return
 }
 
+# --- CLIENTES (modelo único) — Nexora Tunnel ---
+# Un cliente es un mismo nombre de usuario presente en uno o más
+# protocolos. Las bases de cada protocolo siguen siendo la fuente de
+# verdad (secretos y expiración), así que las cuentas creadas desde
+# "Cuentas por protocolo" aparecen también aquí. El registro de clientes
+# guarda solo lo que esas bases no tienen:
+#   <nombre> <contraseña SSH o -> <token de suscripción o ->
+# (modo 600). Las operaciones conjuntas (crear, renovar, eliminar,
+# exportar) cubren SSH, Xray (VLESS + VMess + Trojan), Hysteria 2 y TUIC:
+# los protocolos que importa la app Nexora Tunnel VPN. Los demás se
+# gestionan en "Cuentas por protocolo".
+CLIENTS_DB="${CLIENTS_DB:-/etc/nexora-tunnel/clients.db}"
+CLIENT_SUB_DIR="${CLIENT_SUB_DIR:-/home/vps/public_html/sub}"
+CLIENT_SUB_PORT="${CLIENT_SUB_PORT:-85}"
+CLIENT_NGINX_CONF="${CLIENT_NGINX_CONF:-/etc/nginx/conf.d/vps.conf}"
+CLIENT_XRAY_DBS=(vless vmess trojan reality shadowsocks shadowsocks-legacy)
+CLIENT_PROTOS=(ssh xray hysteria2 tuic)
+CLIENT_XRAY_VLESS_TAGS='["vless-tls-dispatcher","vless-tcp-http","vless-plain-public","vless-ws","vless-xhttp","vless-httpupgrade","vless-grpc"]'
+CLIENT_XRAY_VMESS_TAGS='["vmess-tcp-http","vmess-ws","vmess-xhttp","vmess-httpupgrade","vmess-grpc"]'
+CLIENT_XRAY_TROJAN_TAGS='["trojan-ws"]'
+CLIENT_ERR=""
+
+client_label() {
+  case "$1" in
+    ssh) echo "SSH" ;; xray) echo "Xray" ;; hysteria2) echo "Hysteria 2" ;; tuic) echo "TUIC" ;; *) echo "$1" ;;
+  esac
+}
+client_desc() {
+  case "$1" in
+    ssh) echo "WS, SSL, SlowDNS, BadVPN" ;;
+    xray) echo "VLESS, VMess y Trojan" ;;
+    hysteria2) echo "UDP 36713" ;;
+    tuic) echo "UDP 443" ;;
+  esac
+}
+
+# --- Registro de clientes ---
+client_db_field() { # client_db_field <nombre> <2|3> — vacío si no hay valor
+  [[ -f "$CLIENTS_DB" ]] || return 0
+  awk -v u="$1" -v f="$2" '$1 == u { if ($f != "-") print $f; exit }' "$CLIENTS_DB" 2>/dev/null
+}
+_client_db_write() { # _client_db_write <nombre> [<pass> <token>] — sin args extra: elimina
+  local name="$1" tmp=""
+  mkdir -p "$(dirname "$CLIENTS_DB")" 2>/dev/null || return 1
+  tmp=$(mktemp "${CLIENTS_DB}.XXXXXX") || return 1
+  {
+    [[ -f "$CLIENTS_DB" ]] && awk -v u="$name" '$1 != u' "$CLIENTS_DB"
+    (( $# == 3 )) && printf '%s %s %s\n' "$name" "${2:--}" "${3:--}"
+  } > "$tmp" 2>/dev/null
+  awk 'NF && NF != 3 { exit 1 }' "$tmp" || { rm -f "$tmp"; return 1; }
+  atomic_replace_file "$tmp" "$CLIENTS_DB"
+}
+client_db_put() { _client_db_write "$1" "${2:--}" "${3:--}"; }
+client_db_remove() { [[ -f "$CLIENTS_DB" ]] || return 0; _client_db_write "$1"; }
+
+# --- Presencia y expiración por protocolo ---
+client_proto_available() {
+  case "$1" in
+    ssh) return 0 ;;
+    xray) [[ -x /usr/local/bin/xray && -f /etc/xray/config.json ]] && command -v jq >/dev/null 2>&1 ;;
+    hysteria2|tuic) proto_is_installed "$1" ;;
+    *) return 1 ;;
+  esac
+}
+_client_db_exp() { # _client_db_exp <db> <usuario> <columna>
+  [[ -f "$1" ]] || return 0
+  awk -v u="$2" -v c="$3" '$1 == u { print $c; exit }' "$1" 2>/dev/null
+}
+client_proto_exp() { # client_proto_exp <protocolo> <usuario> — YYYY-MM-DD, "nunca" o vacío
+  local p="" e="" raw=""
+  case "$1" in
+    ssh)
+      grep -qxF -- "$2" "$SSH_REGISTRY" 2>/dev/null || return 0
+      id "$2" >/dev/null 2>&1 || return 0
+      raw=$(LC_ALL=C chage -l "$2" 2>/dev/null | awk -F': ' '/Account expires/ { print $2 }')
+      if [[ -z "$raw" || "$raw" == never ]]; then echo nunca; else date -d "$raw" +%Y-%m-%d 2>/dev/null; fi
+      ;;
+    xray)
+      for p in "${CLIENT_XRAY_DBS[@]}"; do
+        e=$(_client_db_exp "/etc/xray/$p.txt" "$2" 3)
+        [[ -n "$e" ]] && { echo "$e"; return 0; }
+      done
+      ;;
+    hysteria2) _client_db_exp "$HYST2_USER_DB" "$2" 3 ;;
+    tuic) _client_db_exp "$TUIC_USER_DB" "$2" 4 ;;
+  esac
+}
+client_all_names() {
+  local p
+  {
+    [[ -f "$SSH_REGISTRY" ]] && cat "$SSH_REGISTRY"
+    for p in "${CLIENT_XRAY_DBS[@]}"; do [[ -f "/etc/xray/$p.txt" ]] && awk '{ print $1 }' "/etc/xray/$p.txt"; done
+    [[ -f "$HYST2_USER_DB" ]] && awk '{ print $1 }' "$HYST2_USER_DB"
+    [[ -f "$TUIC_USER_DB" ]] && awk '{ print $1 }' "$TUIC_USER_DB"
+  } 2>/dev/null | awk 'NF' | sort -u
+}
+# client_state <nombre> — fija CLIENT_PROTOS_OF (protocolos presentes),
+# CLIENT_EXP_MIN y CLIENT_EXP_MAX (fechas; "nunca" no cuenta) y
+# CLIENT_EXP_MIXED=1 si las fechas difieren entre protocolos.
+client_state() {
+  local p e
+  CLIENT_PROTOS_OF=(); CLIENT_EXP_MIN=""; CLIENT_EXP_MAX=""; CLIENT_EXP_MIXED=0
+  for p in "${CLIENT_PROTOS[@]}"; do
+    e=$(client_proto_exp "$p" "$1")
+    [[ -z "$e" ]] && continue
+    CLIENT_PROTOS_OF+=("$p")
+    [[ "$e" == nunca ]] && continue
+    [[ -z "$CLIENT_EXP_MIN" || "$e" < "$CLIENT_EXP_MIN" ]] && CLIENT_EXP_MIN="$e"
+    [[ -z "$CLIENT_EXP_MAX" || "$e" > "$CLIENT_EXP_MAX" ]] && CLIENT_EXP_MAX="$e"
+  done
+  [[ -n "$CLIENT_EXP_MIN" && "$CLIENT_EXP_MIN" != "$CLIENT_EXP_MAX" ]] && CLIENT_EXP_MIXED=1
+  return 0
+}
+# client_limit_text <nombre> — límite de conexiones (el primero
+# registrado: SSH, Xray, Hysteria 2, TUIC; el alta conjunta los iguala).
+client_limit_text() {
+  local v=""
+  v=$(ssh_limit_get "$1")
+  [[ -z "$v" ]] && v=$(proto_limit_get "$XRAY_LIMIT_TSV" "$1")
+  [[ -z "$v" ]] && v=$(proto_limit_get "$HYST2_LIMIT_TSV" "$1")
+  [[ -z "$v" ]] && v=$(proto_limit_get "$TUIC_LIMIT_TSV" "$1")
+  if [[ -z "$v" || "$v" == 0 ]]; then echo "sin límite"; else echo "$v conexiones"; fi
+}
+client_exists() { client_state "$1"; (( ${#CLIENT_PROTOS_OF[@]} > 0 )); }
+client_has() { [[ -n "$(client_proto_exp "$1" "$2")" ]]; }
+client_exp_status() { # client_exp_status <fecha> — texto con color
+  local e="$1" today soon
+  today=$(date +%Y-%m-%d); soon=$(date -d '+7 days' +%Y-%m-%d)
+  if [[ -z "$e" ]]; then echo -e "${BLUE}sin vencimiento${NC}"
+  elif [[ "$e" < "$today" ]]; then echo -e "${RED}vencido${NC}"
+  elif [[ "$e" < "$soon" || "$e" == "$soon" ]]; then echo -e "${YELLOW}vence pronto${NC}"
+  else echo -e "${BLUE}activo${NC}"; fi
+}
+
+# --- Operaciones por protocolo (sin interacción) ---
+# Devuelven 0/1 y dejan el motivo del fallo en CLIENT_ERR. Cada una toma
+# y libera su propio bloqueo; nunca se anidan.
+_client_add_ssh() { # nombre contraseña exp límite
+  local err=""
+  err=$(useradd -s /bin/false -M -e "$3" "$1" 2>&1 1>/dev/null) || { CLIENT_ERR="useradd: $err"; return 1; }
+  err=$(printf '%s:%s\n' "$1" "$2" | chpasswd 2>&1 1>/dev/null) || {
+    userdel "$1" 2>/dev/null || true
+    CLIENT_ERR="chpasswd: $err"; return 1
+  }
+  ssh_registry_add "$1"
+  ssh_limit_set "$1" "$4"
+}
+_client_add_xray() { # nombre uuid contraseña-trojan exp límite
+  local u="$1" uuid="$2" pass="$3" exp="$4" tmp="" rc=1
+  nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { CLIENT_ERR="la configuración de Xray está bloqueada por otro proceso"; return 1; }
+  if tmp=$(mktemp /etc/xray/.xray-add.XXXXXX.json); then
+    if jq --arg uuid "$uuid" --arg pass "$pass" --arg user "$u" \
+        --argjson vtags "$CLIENT_XRAY_VLESS_TAGS" --argjson mtags "$CLIENT_XRAY_VMESS_TAGS" --argjson ttags "$CLIENT_XRAY_TROJAN_TAGS" \
+        '(.inbounds[] | select(.tag as $t | $vtags | index($t)) | .settings.clients) += [{"id": $uuid, "email": $user}]
+         | (.inbounds[] | select(.tag as $t | $mtags | index($t)) | .settings.clients) += [{"id": $uuid, "alterId": 0, "email": $user}]
+         | (.inbounds[] | select(.tag as $t | $ttags | index($t)) | .settings.clients) += [{"password": $pass, "email": $user}]' \
+        /etc/xray/config.json > "$tmp" 2>/dev/null && atomic_install_json "$tmp" /etc/xray/config.json 1; then
+      if atomic_append_db /etc/xray/vless.txt "$u $uuid $exp" && atomic_append_db /etc/xray/vmess.txt "$u $uuid $exp" \
+          && atomic_append_db /etc/xray/trojan.txt "$u $pass $exp"; then
+        xray_limit_set "$u" "$5"
+        rc=0
+      else
+        atomic_remove_db_user /etc/xray/vless.txt "$u" 2>/dev/null || true
+        atomic_remove_db_user /etc/xray/vmess.txt "$u" 2>/dev/null || true
+        atomic_remove_db_user /etc/xray/trojan.txt "$u" 2>/dev/null || true
+        cp -p /etc/xray/config.json.backup /etc/xray/config.json 2>/dev/null || true
+        CLIENT_ERR="no se pudieron escribir los registros de Xray; se restauró la configuración"
+      fi
+    else
+      rm -f "$tmp"
+      CLIENT_ERR="Xray rechazó la configuración nueva; se conserva la anterior"
+    fi
+  else
+    CLIENT_ERR="no se pudo crear el archivo temporal de Xray"
+  fi
+  nexora_tunnel_lock_release
+  (( rc == 0 )) && { xray_service_restart || true; }
+  return "$rc"
+}
+_client_add_hysteria2() { # nombre token exp límite
+  local rc=1
+  nexora_tunnel_lock_acquire /run/lock/hysteria2-config.lock || { CLIENT_ERR="la base de Hysteria 2 está bloqueada por otro proceso"; return 1; }
+  if atomic_append_db "$HYST2_USER_DB" "$1 $2 $3"; then
+    hysteria2_limit_set "$1" "$4"; rc=0
+  else
+    CLIENT_ERR="no se pudo escribir la base de Hysteria 2"
+  fi
+  nexora_tunnel_lock_release
+  return "$rc"
+}
+_client_tuic_drop() { # _client_tuic_drop <usuario> — quita sus líneas de la base TUIC
+  local tmp=""
+  tmp=$(mktemp "${TUIC_USER_DB}.XXXXXX.txt") || return 1
+  awk -v u="$1" '$1 != u' "$TUIC_USER_DB" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  tuic_atomic_install_db "$tmp" "$TUIC_USER_DB"
+}
+_client_add_tuic() { # nombre uuid contraseña exp límite
+  local rc=1
+  nexora_tunnel_lock_acquire /run/lock/tuic-config.lock || { CLIENT_ERR="la base de TUIC está bloqueada por otro proceso"; return 1; }
+  if tuic_atomic_append_db "$TUIC_USER_DB" "$1 $2 $3 $4"; then
+    tuic_limit_set "$1" "$5"
+    if tuic_sync_or_rollback; then
+      rc=0
+    else
+      _client_tuic_drop "$1" 2>/dev/null || true
+      tuic_limit_del "$1"
+      tuic_sync_or_rollback 2>/dev/null || true
+      CLIENT_ERR="no se pudo regenerar la configuración de TUIC; la cuenta no se guardó"
+    fi
+  else
+    CLIENT_ERR="no se pudo escribir la base de TUIC"
+  fi
+  nexora_tunnel_lock_release
+  (( rc == 0 )) && { systemctl restart tuic-server 2>/dev/null || echo -e "${YELLOW}Advertencia: tuic-server no se reinició; la cuenta quedó guardada.${NC}"; }
+  return "$rc"
+}
+
+_client_del_ssh() {
+  is_protected_user "$1" && { CLIENT_ERR="'$1' es una cuenta del sistema"; return 1; }
+  pkill -u "$1" 2>/dev/null || true
+  if userdel -r -f "$1" 2>/dev/null || userdel -f "$1" 2>/dev/null; then
+    ssh_registry_del "$1"; ssh_limit_del "$1"; return 0
+  fi
+  CLIENT_ERR="userdel falló"; return 1
+}
+_client_del_xray() {
+  local u="$1" tmp="" p changed=0 rc=0
+  nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { CLIENT_ERR="la configuración de Xray está bloqueada por otro proceso"; return 1; }
+  if [[ -f /etc/xray/config.json ]] && grep -qF "\"email\": \"$u\"" /etc/xray/config.json 2>/dev/null; then
+    if tmp=$(mktemp /etc/xray/.xray-del.XXXXXX.json) \
+        && jq --arg u "$u" '.inbounds |= map(if .settings.clients then .settings.clients |= map(select(.email != $u)) else . end | if .settings.users then .settings.users |= map(select(.email != $u)) else . end)' /etc/xray/config.json > "$tmp" 2>/dev/null \
+        && atomic_install_json "$tmp" /etc/xray/config.json 1; then
+      changed=1
+    else
+      [[ -n "$tmp" ]] && rm -f "$tmp"
+      CLIENT_ERR="no se pudo actualizar /etc/xray/config.json; se conserva la anterior"
+      rc=1
+    fi
+  fi
+  if (( rc == 0 )); then
+    for p in "${CLIENT_XRAY_DBS[@]}"; do
+      [[ -f "/etc/xray/$p.txt" ]] && { atomic_remove_db_user "/etc/xray/$p.txt" "$u" || { CLIENT_ERR="no se pudo actualizar /etc/xray/$p.txt"; rc=1; }; }
+    done
+    xray_limit_del "$u"
+  fi
+  nexora_tunnel_lock_release
+  (( changed == 1 )) && { xray_service_restart || true; }
+  return "$rc"
+}
+_client_del_hysteria2() {
+  local rc=1
+  nexora_tunnel_lock_acquire /run/lock/hysteria2-config.lock || { CLIENT_ERR="la base de Hysteria 2 está bloqueada por otro proceso"; return 1; }
+  if atomic_remove_db_user "$HYST2_USER_DB" "$1"; then hysteria2_limit_del "$1"; rc=0; else CLIENT_ERR="no se pudo actualizar la base de Hysteria 2"; fi
+  nexora_tunnel_lock_release
+  return "$rc"
+}
+_client_del_tuic() {
+  local rc=1 saved=""
+  nexora_tunnel_lock_acquire /run/lock/tuic-config.lock || { CLIENT_ERR="la base de TUIC está bloqueada por otro proceso"; return 1; }
+  saved=$(awk -v u="$1" '$1 == u' "$TUIC_USER_DB" 2>/dev/null)
+  if _client_tuic_drop "$1"; then
+    if tuic_sync_or_rollback; then
+      tuic_limit_del "$1"; rc=0
+    else
+      [[ -n "$saved" ]] && tuic_atomic_append_db "$TUIC_USER_DB" "$saved" 2>/dev/null
+      CLIENT_ERR="no se pudo regenerar la configuración de TUIC; la cuenta quedó restaurada"
+    fi
+  else
+    CLIENT_ERR="no se pudo actualizar la base de TUIC"
+  fi
+  nexora_tunnel_lock_release
+  (( rc == 0 )) && { systemctl restart tuic-server 2>/dev/null || true; }
+  return "$rc"
+}
+
+_client_renew_ssh() { # nombre nueva-exp
+  is_protected_user "$1" && { CLIENT_ERR="'$1' es una cuenta del sistema"; return 1; }
+  chage -E "$2" "$1" 2>/dev/null || { CLIENT_ERR="chage falló"; return 1; }
+}
+_client_renew_xray() {
+  local p rc=0
+  nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { CLIENT_ERR="la configuración de Xray está bloqueada por otro proceso"; return 1; }
+  for p in "${CLIENT_XRAY_DBS[@]}"; do
+    [[ -n "$(_client_db_exp "/etc/xray/$p.txt" "$1" 3)" ]] || continue
+    atomic_update_db_user_expiry "/etc/xray/$p.txt" "$1" "$2" || { CLIENT_ERR="no se pudo actualizar /etc/xray/$p.txt"; rc=1; }
+  done
+  nexora_tunnel_lock_release
+  return "$rc"
+}
+_client_renew_hysteria2() {
+  local rc=1
+  nexora_tunnel_lock_acquire /run/lock/hysteria2-config.lock || { CLIENT_ERR="la base de Hysteria 2 está bloqueada por otro proceso"; return 1; }
+  atomic_update_db_user_expiry "$HYST2_USER_DB" "$1" "$2" && rc=0 || CLIENT_ERR="no se pudo actualizar la base de Hysteria 2"
+  nexora_tunnel_lock_release
+  return "$rc"
+}
+_client_renew_tuic() {
+  local rc=1 tmp=""
+  nexora_tunnel_lock_acquire /run/lock/tuic-config.lock || { CLIENT_ERR="la base de TUIC está bloqueada por otro proceso"; return 1; }
+  if tmp=$(mktemp "${TUIC_USER_DB}.XXXXXX.txt") \
+      && awk -v u="$1" -v e="$2" '$1 == u { $4 = e } 1' "$TUIC_USER_DB" > "$tmp" 2>/dev/null \
+      && tuic_atomic_install_db "$tmp" "$TUIC_USER_DB"; then
+    # Una cuenta vencida pudo quedar fuera de la configuración: se
+    # regenera para que la renovación surta efecto sin esperar al cron.
+    tuic_sync_or_rollback 2>/dev/null && systemctl restart tuic-server 2>/dev/null
+    rc=0
+  else
+    [[ -n "$tmp" ]] && rm -f "$tmp"
+    CLIENT_ERR="no se pudo actualizar la base de TUIC"
+  fi
+  nexora_tunnel_lock_release
+  return "$rc"
+}
+
+# --- Enlaces y exportación ---
+# client_links <nombre> — "Etiqueta<TAB>URL" por cada enlace importable.
+# SSH no tiene un formato de enlace estándar: va en la ficha, no aquí.
+client_links() {
+  local u="$1" uuid="" tok="" pass=""
+  if [[ -n "$(_client_db_exp /etc/xray/vless.txt "$u" 3)" ]]; then
+    uuid=$(awk -v u="$u" '$1 == u { print $2; exit }' /etc/xray/vless.txt)
+    printf 'VLESS WS TLS (443)\t%s\n' "$(xray_link_combo "$u" vless-ws-tls 2>/dev/null)"
+    printf 'VLESS XHTTP TLS (443)\t%s\n' "$(xray_link_combo "$u" vless-xhttp 2>/dev/null)"
+    printf 'VLESS gRPC TLS (443)\t%s\n' "$(xray_link_combo "$u" vless-grpc 2>/dev/null)"
+    printf 'VLESS WS sin TLS (80)\tvless://%s@%s:80?type=ws&security=none&encryption=none&path=%%2Fvless&host=%s#%s-VLESS-WS-80\n' "$uuid" "$DOMAIN" "$DOMAIN" "$u"
+  fi
+  [[ -n "$(_client_db_exp /etc/xray/vmess.txt "$u" 3)" ]] \
+    && printf 'VMess WS TLS (443)\t%s\n' "$(xray_link_combo "$u" vmess-ws-tls 2>/dev/null)"
+  [[ -n "$(_client_db_exp /etc/xray/trojan.txt "$u" 3)" ]] \
+    && printf 'Trojan WS TLS (443)\t%s\n' "$(xray_link_combo "$u" trojan-ws-tls 2>/dev/null)"
+  if [[ -n "$(_client_db_exp /etc/xray/reality.txt "$u" 3)" ]]; then
+    uuid=$(awk -v u="$u" '$1 == u { print $2; exit }' /etc/xray/reality.txt)
+    pass=$(xray_reality_link "$uuid" "$u" 2>/dev/null) && printf 'VLESS Reality (8443)\t%s\n' "$pass"
+  fi
+  if [[ -n "$(_client_db_exp "$HYST2_USER_DB" "$u" 3)" && -f "$HYST2_CONFIG" ]]; then
+    tok=$(awk -v u="$u" '$1 == u { print $2; exit }' "$HYST2_USER_DB")
+    printf 'Hysteria 2 (UDP %s)\t%s\n' "$HYST2_PORT" "$(print_hysteria2_link "$u" "$tok" 2>/dev/null)"
+  fi
+  if [[ -n "$(_client_db_exp "$TUIC_USER_DB" "$u" 4)" ]]; then
+    read -r _ uuid pass _ < <(awk -v u="$u" '$1 == u { print; exit }' "$TUIC_USER_DB")
+    printf 'TUIC (UDP %s)\t%s\n' "$TUIC_PORT" "$(print_tuic_link "$u" "$uuid" "$pass")"
+  fi
+}
+
+client_show_qr() { # client_show_qr <texto>
+  local ans=""
+  if ! command -v qrencode >/dev/null 2>&1; then
+    read -rp "  qrencode no está instalado. ¿Instalarlo ahora? [S/n]: " ans
+    [[ "$ans" =~ ^[Nn]$ ]] && return 1
+    apt-get install -y qrencode >/dev/null 2>&1 || { echo -e "${RED}Error: no se pudo instalar qrencode.${NC}"; return 1; }
+  fi
+  echo
+  qrencode -t ANSIUTF8 -m 1 -- "$1" 2>/dev/null || { echo -e "${RED}Error: el texto es demasiado largo para un QR.${NC}"; return 1; }
+}
+
+client_sub_url() { printf 'http://%s:%s/sub/%s' "$DOMAIN" "$CLIENT_SUB_PORT" "$1"; }
+
+# client_sub_ensure_nginx — agrega a vps.conf (nginx del puerto 85) la
+# ubicación /sub/ sin listado de directorio. Valida con nginx -t y
+# restaura la copia si falla. Las instalaciones nuevas ya la traen.
+client_sub_ensure_nginx() {
+  local conf="$CLIENT_NGINX_CONF" tmp=""
+  [[ -f "$conf" ]] || { CLIENT_ERR="no existe $conf (nginx del panel)"; return 1; }
+  grep -qF 'location ^~ /sub/' "$conf" && return 0
+  tmp=$(mktemp "${conf}.XXXXXX") || { CLIENT_ERR="no se pudo crear el archivo temporal de nginx"; return 1; }
+  awk '{ a[NR] = $0 }
+    END {
+      for (i = NR; i > 0; i--) if (a[i] ~ /}[[:space:]]*$/) { last = i; break }
+      for (i = 1; i <= NR; i++) {
+        if (i == last) {
+          l = a[i]; sub(/}[[:space:]]*$/, "", l)
+          print l " location ^~ /sub/ { autoindex off; default_type text/plain; add_header Cache-Control \"no-store\"; } }"
+        } else print a[i]
+      }
+    }' "$conf" > "$tmp" 2>/dev/null || { rm -f "$tmp"; CLIENT_ERR="no se pudo preparar vps.conf"; return 1; }
+  cp -p "$conf" "${conf}.bak-sub" 2>/dev/null || { rm -f "$tmp"; CLIENT_ERR="no se pudo respaldar $conf"; return 1; }
+  mv -f "$tmp" "$conf" && chmod 644 "$conf"
+  if ! nginx -t >/dev/null 2>&1; then
+    cp -p "${conf}.bak-sub" "$conf" 2>/dev/null || true
+    CLIENT_ERR="nginx rechazó la ubicación /sub/; se restauró la configuración"
+    return 1
+  fi
+  systemctl reload nginx 2>/dev/null || systemctl restart nginx 2>/dev/null || true
+}
+# client_sub_write <nombre> <token> — escribe la suscripción (formato
+# estándar: enlaces separados por salto de línea, en base64). El
+# directorio es 711: nginx sirve un archivo por su nombre exacto, pero
+# nadie puede listar los tokens.
+client_sub_write() {
+  local links="" tmp=""
+  links=$(client_links "$1" | awk -F'\t' '$2 != "" { print $2 }')
+  [[ -n "$links" ]] || { CLIENT_ERR="no tiene enlaces importables (SSH no se incluye en suscripciones)"; return 1; }
+  install -d -m 711 "$CLIENT_SUB_DIR" 2>/dev/null || { CLIENT_ERR="no se pudo crear $CLIENT_SUB_DIR"; return 1; }
+  [[ -e "$CLIENT_SUB_DIR/index.html" ]] || : > "$CLIENT_SUB_DIR/index.html"
+  tmp=$(mktemp "$CLIENT_SUB_DIR/.sub.XXXXXX") || { CLIENT_ERR="no se pudo crear el archivo temporal"; return 1; }
+  printf '%s\n' "$links" | base64 -w 0 > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$CLIENT_SUB_DIR/$2" \
+    || { rm -f "$tmp"; CLIENT_ERR="no se pudo escribir la suscripción"; return 1; }
+}
+client_sub_revoke() { # client_sub_revoke <nombre>
+  local tok=""
+  tok=$(client_db_field "$1" 3)
+  [[ -n "$tok" ]] && rm -f "${CLIENT_SUB_DIR:?}/$tok"
+  if [[ -f "$CLIENTS_DB" ]] && awk -v u="$1" '$1 == u { f = 1 } END { exit !f }' "$CLIENTS_DB" 2>/dev/null; then
+    client_db_put "$1" "$(client_db_field "$1" 2)" "-"
+  fi
+  return 0
+}
+client_sub_publish() { # client_sub_publish <nombre>
+  local tok="" ans=""
+  tok=$(client_db_field "$1" 3)
+  [[ -n "$tok" ]] || tok=$(openssl rand -hex 16 2>/dev/null || head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  CLIENT_ERR=""
+  client_sub_ensure_nginx && client_sub_write "$1" "$tok" && client_db_put "$1" "$(client_db_field "$1" 2)" "$tok" || {
+    echo -e "${RED}Error: ${CLIENT_ERR:-no se pudo publicar la suscripción}.${NC}"; return 1
+  }
+  echo -e "\n${BLUE}✔ Suscripción publicada.${NC}"
+  echo -e "  URL: ${YELLOW}$(client_sub_url "$tok")${NC}"
+  echo -e "  ${YELLOW}La URL viaja por HTTP sin cifrar y da acceso a todos los enlaces del cliente.${NC}"
+  echo -e "  ${YELLOW}Compártela solo con el cliente; si se filtra, revócala y publica una nueva.${NC}"
+  read -rp "  ¿Mostrar el QR de la URL? [s/N]: " ans
+  [[ "$ans" =~ ^[SsYy]$ ]] && client_show_qr "$(client_sub_url "$tok")"
+  return 0
+}
+
+# --- Pantallas ---
+client_card() { # client_card <nombre> — ficha del cliente con acciones
+  local u="$1" p e line i sel pw ns pub tok
+  local -a labels=() urls=()
+  while true; do
+    client_state "$u"
+    if (( ${#CLIENT_PROTOS_OF[@]} == 0 )); then
+      echo -e "${YELLOW}El cliente '$u' ya no tiene cuentas.${NC}"; pause_return; return
+    fi
+    labels=(); urls=()
+    while IFS=$'\t' read -r p line; do
+      [[ -n "$line" ]] || continue
+      labels+=("$p"); urls+=("$line")
+    done < <(client_links "$u")
+    clear; menu_title "CLIENTE  $u"
+    printf '  %b%-11s%b %s\n' "$WHITE" "Servidor" "$NC" "${DOMAIN}"
+    if [[ -n "$CLIENT_EXP_MIN" ]]; then
+      printf '  %b%-11s%b %s  %b\n' "$WHITE" "Expira" "$NC" "$CLIENT_EXP_MIN" "$(client_exp_status "$CLIENT_EXP_MIN")"
+      (( CLIENT_EXP_MIXED == 1 )) && echo -e "  ${YELLOW}Las fechas difieren entre protocolos; «Renovar» las iguala.${NC}"
+    fi
+    printf '  %b%s%b %s\n' "$WHITE" "$(pad_right "Límite" 11)" "$NC" "$(client_limit_text "$u")"
+    for p in "${CLIENT_PROTOS[@]}"; do
+      e=$(client_proto_exp "$p" "$u")
+      if [[ -n "$e" ]]; then
+        [[ "$e" == nunca ]] && e="sin vencimiento" || e="hasta $e"
+        printf '  %b%-11s%b %b●%b %s\n' "$WHITE" "$(client_label "$p")" "$NC" "$BLUE" "$NC" "$e"
+      fi
+    done
+    if client_has ssh "$u"; then
+      pw=$(client_db_field "$u" 2)
+      echo -e "\n  ${BOLD}SSH${NC}"
+      echo -e "  Usuario     $u"
+      if [[ -n "$pw" ]]; then echo -e "  Contraseña  ${YELLOW}$pw${NC}"; else echo -e "  Contraseña  (no guardada: la cuenta se creó fuera de Clientes)"; fi
+      echo -e "  Puertos     WS 80, 8080, 8880 · SSL 443 · Squid 3128, 8000 · BadVPN 7300"
+      ns=$(cat /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt 2>/dev/null)
+      pub=$(cat /etc/slowdns/server.pub 2>/dev/null)
+      [[ -n "$ns" ]] && echo -e "  SlowDNS NS  $ns"
+      [[ -n "$pub" ]] && echo -e "  Clave DNS   $pub"
+      echo -e "  Payload     GET / HTTP/1.1[crlf]Host: ${DOMAIN}[crlf]Upgrade: websocket[crlf][crlf]"
+    fi
+    if (( ${#urls[@]} > 0 )); then
+      echo -e "\n  ${BOLD}ENLACES${NC}"
+      for i in "${!urls[@]}"; do
+        echo -e "  ${BLUE}[$((i + 1))]${NC} ${labels[$i]}"
+        printf '%s\n' "${urls[$i]}"
+      done
+    fi
+    tok=$(client_db_field "$u" 3)
+    echo -e "\n  ${BOLD}SUSCRIPCIÓN${NC}"
+    if [[ -n "$tok" && -f "$CLIENT_SUB_DIR/$tok" ]]; then
+      echo -e "  ${YELLOW}$(client_sub_url "$tok")${NC}"
+    else
+      echo -e "  No publicada."
+    fi
+    echo -e "\n${BLUE}${NEXORA_RULE}${NC}"
+    echo -e "  [${BLUE}1${NC}] QR de un enlace   [${BLUE}2${NC}] Publicar suscripción   [${BLUE}3${NC}] Revocar suscripción"
+    echo -e "  [${BLUE}4${NC}] Renovar           [${BLUE}5${NC}] Eliminar               [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sel
+    case "$sel" in
+      1)
+        (( ${#urls[@]} > 0 )) || { echo -e "${YELLOW}Este cliente no tiene enlaces.${NC}"; pause_return; continue; }
+        read -rp "  Número del enlace [1-${#urls[@]}]: " i
+        if [[ "$i" =~ ^[0-9]+$ ]] && (( i >= 1 && i <= ${#urls[@]} )); then
+          echo -e "\n  ${labels[$((i - 1))]}"; client_show_qr "${urls[$((i - 1))]}"
+        else
+          echo -e "${RED}Número inválido.${NC}"
+        fi
+        pause_return ;;
+      2) client_sub_publish "$u"; pause_return ;;
+      3) client_sub_revoke "$u"; echo -e "${BLUE}✔ Suscripción revocada: la URL anterior ya no responde.${NC}"; pause_return ;;
+      4) client_renew "$u" ;;
+      5) client_delete "$u" && return ;;
+      0|00) return ;;
+      *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+
+client_renew() { # client_renew <nombre> — misma fecha nueva para todos sus protocolos
+  local u="$1" days base today new p snap ok=() bad=() tok
+  client_state "$u"
+  read -rp "  Días a agregar: " days
+  valid_days "$days" || { echo -e "${RED}Error: días inválidos (número mayor que 0).${NC}"; pause_return; return 1; }
+  today=$(date +%Y-%m-%d); base="$today"
+  [[ -n "$CLIENT_EXP_MAX" && "$CLIENT_EXP_MAX" > "$today" ]] && base="$CLIENT_EXP_MAX"
+  new=$(date -d "$base +${days} days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la fecha.${NC}"; pause_return; return 1; }
+  echo -e "  Nueva expiración para ${#CLIENT_PROTOS_OF[@]} protocolo(s): ${YELLOW}$new${NC}"
+  snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se modifica nada.${NC}"; pause_return; return 1; }
+  for p in "${CLIENT_PROTOS_OF[@]}"; do
+    CLIENT_ERR=""
+    if "_client_renew_$p" "$u" "$new"; then ok+=("$(client_label "$p")"); else bad+=("$(client_label "$p"): ${CLIENT_ERR:-error}"); fi
+  done
+  tok=$(client_db_field "$u" 3)
+  [[ -n "$tok" ]] && client_sub_write "$u" "$tok" 2>/dev/null
+  (( ${#ok[@]} > 0 )) && echo -e "${BLUE}✔ Renovado hasta $new: ${ok[*]}.${NC}"
+  for p in "${bad[@]}"; do echo -e "${RED}✘ $p${NC}"; done
+  echo -e "  Respaldo previo: $snap"
+  pause_return
+}
+
+client_delete() { # client_delete <nombre> — 0 si quedó eliminado por completo
+  local u="$1" typed p snap bad=()
+  client_state "$u"
+  echo -e "${YELLOW}Se eliminará '$u' de: $(for p in "${CLIENT_PROTOS_OF[@]}"; do printf '%s ' "$(client_label "$p")"; done)${NC}"
+  read -rp "  Escribe el nombre del cliente para confirmar: " typed
+  [[ "$typed" == "$u" ]] || { echo -e "${RED}El nombre no coincide. Eliminación cancelada.${NC}"; pause_return; return 1; }
+  snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se elimina nada.${NC}"; pause_return; return 1; }
+  for p in "${CLIENT_PROTOS_OF[@]}"; do
+    CLIENT_ERR=""
+    "_client_del_$p" "$u" || bad+=("$(client_label "$p"): ${CLIENT_ERR:-error}")
+  done
+  if (( ${#bad[@]} == 0 )); then
+    client_sub_revoke "$u"; client_db_remove "$u"
+    echo -e "${BLUE}✔ Cliente '$u' eliminado. Respaldo previo: $snap${NC}"
+    pause_return; return 0
+  fi
+  for p in "${bad[@]}"; do echo -e "${RED}✘ $p${NC}"; done
+  echo -e "  Respaldo previo: $snap"
+  pause_return; return 1
+}
+
+client_create() {
+  local name days lim sel pw exp uuid pass p n i c snap tok
+  local -a avail=() chosen=() created=()
+  clear; menu_title "NUEVO CLIENTE"
+  echo -e "  Un cliente es el mismo usuario en varios protocolos, con una sola"
+  echo -e "  fecha de expiración y un solo límite de conexiones.\n"
+  for p in "${CLIENT_PROTOS[@]}"; do client_proto_available "$p" && avail+=("$p"); done
+  while true; do
+    read -rp "  Nombre (00 = cancelar): " name
+    name="$(printf '%s' "$name" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    [[ -z "$name" || "$name" == 00 ]] && return
+    if ! valid_username "$name"; then echo -e "${RED}  3-32 caracteres: letra inicial; luego letras, números, _ . -${NC}"; continue; fi
+    if is_protected_user "$name" || { id "$name" >/dev/null 2>&1 && ! client_has ssh "$name"; }; then
+      echo -e "${RED}  Ese nombre pertenece a una cuenta del sistema.${NC}"; continue
+    fi
+    if client_exists "$name"; then
+      echo -e "${RED}  '$name' ya existe. Ábrelo en [02] Clientes para renovarlo o exportarlo.${NC}"; continue
+    fi
+    break
+  done
+  while true; do
+    read -rp "  Días de validez [30]: " days; days="${days:-30}"
+    valid_days "$days" && break
+    echo -e "${RED}  Número mayor que 0.${NC}"
+  done
+  while true; do
+    read -rp "  Límite de conexiones simultáneas [1, 0 = sin límite]: " lim; lim="${lim:-1}"
+    [[ "$lim" =~ ^[0-9]+$ ]] && break
+    echo -e "${RED}  Número entero (0 = sin límite).${NC}"
+  done
+  echo -e "\n  Protocolos:"
+  i=0
+  for p in "${CLIENT_PROTOS[@]}"; do
+    i=$((i + 1))
+    if client_proto_available "$p"; then
+      printf '  [%b%d%b] %b●%b %-11s %s\n' "$BLUE" "$i" "$NC" "$BLUE" "$NC" "$(client_label "$p")" "$(client_desc "$p")"
+    else
+      printf '  [%d] ○ %-11s %b(no instalado)%b\n' "$i" "$(client_label "$p")" "$YELLOW" "$NC"
+    fi
+  done
+  while true; do
+    read -rp "  Elige números separados por espacio [Enter = todos los instalados]: " sel
+    chosen=()
+    if [[ -z "$sel" ]]; then chosen=("${avail[@]}"); break; fi
+    c=1
+    for n in $sel; do
+      if ! [[ "$n" =~ ^[0-9]+$ ]] || (( n < 1 || n > ${#CLIENT_PROTOS[@]} )); then c=0; break; fi
+      p="${CLIENT_PROTOS[$((n - 1))]}"
+      client_proto_available "$p" || { echo -e "${RED}  $(client_label "$p") no está instalado (menú [06]).${NC}"; c=0; break; }
+      [[ " ${chosen[*]} " == *" $p "* ]] || chosen+=("$p")
+    done
+    (( c == 1 && ${#chosen[@]} > 0 )) && break
+    (( c == 1 )) && echo -e "${RED}  Elige al menos un protocolo.${NC}"
+  done
+  pw="-"
+  if [[ " ${chosen[*]} " == *" ssh "* ]]; then
+    while true; do
+      read -rp "  Contraseña SSH [Enter = generar]: " pw
+      if [[ -z "$pw" ]]; then
+        pw=$(openssl rand -base64 24 2>/dev/null | tr -dc 'A-Za-z0-9' | head -c 10)
+        [[ ${#pw} -eq 10 ]] && break
+        echo -e "${RED}  No se pudo generar; escríbela.${NC}"; continue
+      fi
+      if (( ${#pw} < 4 || ${#pw} > 64 )) || [[ "$pw" =~ [[:space:]:@] ]]; then
+        echo -e "${RED}  4-64 caracteres, sin espacios, ':' ni '@'.${NC}"; continue
+      fi
+      break
+    done
+  fi
+  exp=$(date -d "+${days} days" +%Y-%m-%d) || { echo -e "${RED}Error: no se pudo calcular la expiración.${NC}"; pause_return; return 1; }
+  echo -e "\n  ${BOLD}Resumen${NC}"
+  echo -e "  Cliente     $name"
+  echo -e "  Expira      $exp ($days días)"
+  echo -e "  Límite      $( (( lim == 0 )) && echo 'sin límite' || echo "$lim")"
+  echo -e "  Protocolos  $(for p in "${chosen[@]}"; do printf '%s  ' "$(client_label "$p")"; done)"
+  read -rp "  ¿Crear el cliente? [S/n]: " c
+  [[ "$c" =~ ^[Nn]$ ]] && return
+  snap=$(backup_snapshot_quiet) || { echo -e "${RED}Error: no se pudo crear el respaldo previo; no se crea nada.${NC}"; pause_return; return 1; }
+  uuid=$(cat /proc/sys/kernel/random/uuid)
+  pass=$(openssl rand -hex 12 2>/dev/null || head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  for p in "${chosen[@]}"; do
+    CLIENT_ERR=""
+    case "$p" in
+      ssh) _client_add_ssh "$name" "$pw" "$exp" "$lim" ;;
+      xray) _client_add_xray "$name" "$uuid" "$pass" "$exp" "$lim" ;;
+      hysteria2) _client_add_hysteria2 "$name" "$uuid" "$exp" "$lim" ;;
+      tuic) _client_add_tuic "$name" "$uuid" "$pass" "$exp" "$lim" ;;
+    esac
+    if (( $? != 0 )); then
+      echo -e "${RED}✘ $(client_label "$p"): ${CLIENT_ERR:-error}.${NC}"
+      # Todo o nada: se deshace lo ya creado, en orden inverso.
+      for (( i = ${#created[@]} - 1; i >= 0; i-- )); do
+        "_client_del_${created[$i]}" "$name" >/dev/null 2>&1 \
+          || echo -e "${RED}  No se pudo deshacer $(client_label "${created[$i]}"); restaura con: tar -xzf $snap -C /${NC}"
+      done
+      (( ${#created[@]} > 0 )) && echo -e "${YELLOW}  Se deshizo lo creado; no quedó ningún cambio a medias.${NC}"
+      pause_return; return 1
+    fi
+    created+=("$p")
+  done
+  tok="-"
+  client_db_put "$name" "$pw" "$tok" || echo -e "${YELLOW}Advertencia: no se pudo guardar el registro del cliente (la contraseña SSH no se podrá volver a mostrar).${NC}"
+  echo -e "\n${BLUE}✔ Cliente '$name' creado. Respaldo previo: $snap${NC}"
+  sleep 1
+  client_card "$name"
+}
+
+clients_menu() {
+  local filter="" sel i n p e st protos
+  local -a names=() shown=()
+  while true; do
+    clear; menu_title "CLIENTES"
+    mapfile -t names < <(client_all_names)
+    if (( ${#names[@]} == 0 )); then
+      echo -e "  Aún no hay clientes. Crea uno con [01] Nuevo cliente."; pause_return; return
+    fi
+    shown=()
+    for n in "${names[@]}"; do
+      [[ -z "$filter" || "$n" == *"$filter"* ]] && shown+=("$n")
+    done
+    printf '  %b%-4s %-20s %-11s %-15s %s%b\n' "$WHITE" "#" "CLIENTE" "EXPIRA" "ESTADO" "PROTOCOLOS" "$NC"
+    for i in "${!shown[@]}"; do
+      client_state "${shown[$i]}"
+      protos=""
+      for p in "${CLIENT_PROTOS_OF[@]}"; do protos+="${protos:+ · }$(client_label "$p")"; done
+      e="${CLIENT_EXP_MIN:-—}"; (( CLIENT_EXP_MIXED == 1 )) && e+="*"
+      st=$(client_exp_status "$CLIENT_EXP_MIN")
+      printf '  %-4s %-20s %-11s %b%*s %s\n' "$((i + 1))" "${shown[$i]}" "$e" "$st" $(( 15 - $(printf '%s' "$st" | sed 's/\x1b\[[0-9;]*m//g' | wc -m) )) '' "$protos"
+    done
+    (( ${#shown[@]} == 0 )) && echo -e "  Ningún cliente coincide con «$filter»."
+    echo -e "\n  ${WHITE}* fechas distintas entre protocolos (se muestra la primera).${NC}"
+    [[ -n "$filter" ]] && echo -e "  Filtro activo: «$filter» (escribe / para quitarlo)."
+    read -rp "  Número o nombre del cliente, /texto para filtrar, Enter para volver: " sel
+    case "$sel" in
+      ''|0|00) return ;;
+      /*) filter="${sel#/}"; continue ;;
+    esac
+    if [[ "$sel" =~ ^[0-9]+$ ]] && (( sel >= 1 && sel <= ${#shown[@]} )); then
+      client_card "${shown[$((sel - 1))]}"
+    elif printf '%s\n' "${names[@]}" | grep -qxF -- "$sel"; then
+      client_card "$sel"
+    else
+      echo -e "${RED}No existe ese cliente.${NC}"; sleep 1
+    fi
+  done
+}
+
 # --- Main Dashboard ---
 update_xray_core() {
   local arch asset ver tmpdir expected actual old_bin reg_dir reg_sha reg_tmp
@@ -5335,148 +6033,422 @@ update_xray_core() {
   rm -rf "$tmpdir"
   pause_return
 }
-draw_header() {
-  local os_name=$(. /etc/os-release 2>/dev/null; echo "${ID:-UNKNOWN}" | tr '[:lower:]' '[:upper:]')
-  local os_ver=$(. /etc/os-release 2>/dev/null; echo "${VERSION_ID:-}")
-  local os="${os_name} ${os_ver}"
-  local arch=$(uname -m)
-  local cores=$(cpu_count)
-  local ip=$(server_ip)
-  local time=$(date '+%H:%M %Z')
-  local status=$(server_status)
-  local ram=$(ram_percent)
-  local cpu=$(cpu_percent)
-  local buf=$(buffer_mem)
+# --- Cabecera y menú principal (rediseño) — Nexora Tunnel ---
+# Catálogo único de servicios: lo usan la cabecera (resumen de una línea)
+# y la pantalla Servicios (tabla con estado y puertos). Formato:
+#   etiqueta|unidades systemd separadas por espacio|puertos
+NEXORA_SERVICE_CATALOG=(
+  "SSH|ssh|22, 299 TCP"
+  "Stunnel (SSL)|stunnel4|443 TCP"
+  "WebSocket|ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086|80, 8080, 8880, 2082, 2086, 25 TCP"
+  "Squid|squid|3128, 8000 TCP"
+  "Nginx|nginx|85 TCP"
+  "BadVPN|badvpn|7300 UDP (local)"
+  "Xray|xray|443, 80, 8080, 8880, 8443, 8388, 8389 TCP"
+  "SlowDNS|server-sldns|53 UDP"
+  "SlipStream|slipstream|53 UDP (dnsdist)"
+  "dnsdist|dnsdist|53 UDP"
+  "Hysteria|hysteria-server|20000-50000 UDP"
+  "Hysteria 2|hysteria2-server|36713 UDP"
+  "UDP Custom|udp-custom|1-65535 UDP"
+  "ZiVPN|zivpn|6000-19999 UDP"
+  "TUIC|tuic-server|443 UDP"
+  "WireGuard|wg-quick@wg0|51820 UDP"
+  "OpenVPN|openvpn-server@server-tcp openvpn-server@server-udp|1194 TCP/UDP"
+  "IKEv2|strongswan-starter|500, 4500 UDP"
+  "OpenConnect|ocserv|8447 TCP"
+  "MTProto|mtproto|8444 TCP"
+  "NaïveProxy|naiveproxy|8445 TCP"
+  "Snell|snell-server|8446 TCP"
+  "Brook|brook-server|9999 TCP"
+)
 
-  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "${BLUE}             █   █ █████ █   █  ███  ████   ███ ${NC}"
-  echo -e "${BLUE}             ██  █ █      █ █  █   █ █   █ █   █${NC}"
-  echo -e "${BLUE}             █ █ █ ████    █   █   █ ████  █████${NC}"
-  echo -e "${BLUE}             █  ██ █      █ █  █   █ █ █   █   █${NC}"
-  echo -e "${BLUE}             █   █ █████ █   █  ███  █  ██ █   █${NC}"
-  echo -e "${BLUE}             █████ █   █ █   █ █   █ █████ █    ${NC}"
-  echo -e "${BLUE}               █   █   █ ██  █ ██  █ █     █    ${NC}"
-  echo -e "${BLUE}               █   █   █ █ █ █ █ █ █ ████  █    ${NC}"
-  echo -e "${BLUE}               █   █   █ █  ██ █  ██ █     █    ${NC}"
-  echo -e "${BLUE}               █    ███  █   █ █   █ █████ █████${NC}"
-  echo -e "${WHITE}                 Desarrollado @Gh0stDeveloper${NC}"
-  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-  printf "  ${WHITE}%-5s${NC} ${YELLOW}%-17s${NC} ${WHITE}%-6s${NC} ${YELLOW}%-14s${NC} ${WHITE}%-7s${NC} ${YELLOW}%s${NC}\n" "OS:" "$os" "Arch:" "$arch" "Cores:" "$cores"
-  printf "  ${WHITE}%-5s${NC} ${YELLOW}%-17s${NC} ${WHITE}%-6s${NC} ${YELLOW}%-14s${NC} ${WHITE}%-7s${NC} %s\n" "IP:" "$ip" "Time:" "$time" "Status:" "$status"
-  echo -e "${BLUE}------------------------ ${BOLD}Puertos Abiertos${NC} ${BLUE}------------------------${NC}"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "SSH:" "22, 299" "System-DNS:" "53"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "WEB-Nginx:" "85" "SSL:" "443"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "SSL/PYTHON:" "443"  "Squid:" "3128, 8000"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "WS/PYTHON:" "80, 8080, 8880" "BadVPN:" "7300"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "WS/PYTHON:" "2082, 2086, 25" "XRAY NTLS:" "80, 8080, 8880"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "XRAY TLS:" "443" "SlowDNS/SS:" "53 (dnsdist)"
-printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "XRAY Reality:" "8443" "Shadowsocks:" "8388, 8389"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "SOCKS:" "127.0.0.1:1080" "Hysteria 1:" "20000-50000"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "Hysteria 2:" "36713/UDP" "UDPCustom:" "1-65535"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "ZiVPN:" "6000-19999" "TUIC:" "443/UDP"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "WireGuard:" "51820/UDP" "OpenVPN:" "1194/TCP+UDP"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "IKEv2:" "500,4500/UDP" "OpenConnect:" "8447/TCP"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "MTProto:" "8444/TCP" "NaïveProxy:" "8445/TCP"
-  printf "  ${WHITE}• %-12s${NC} ${BLUE}%-22s${NC} ${WHITE}• %-13s${NC} ${BLUE}%s${NC}\n" "Snell:" "8446/TCP" "Brook:" "9999/TCP"
-  echo -e "${BLUE}----------------------- ${BOLD}Recursos Del Sistema${NC} ${BLUE}-----------------------${NC}"
-  printf "  ${WHITE}%-10s${NC} ${YELLOW}%-14s${NC} ${WHITE}%-10s${NC} ${YELLOW}%-10s${NC} ${WHITE}%-8s${NC} ${YELLOW}%s${NC}\n" "RAM Usada:" "$ram" "CPU Usada:" "$cpu" "Buffer:" "$buf"
-  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
+# service_catalog_states — una línea por entrada del catálogo:
+#   <índice> <estado>   con estado = activo | caido | detenido | ausente
+# Una sola llamada a systemctl para todas las unidades (la cabecera se
+# redibuja en cada vuelta del menú). systemctl show devuelve los bloques
+# en el orden de los argumentos, así que se asocian por posición y no por
+# Id (los alias, p. ej. sshd/ssh, cambiarían el Id).
+#   ausente  : ninguna unidad de la entrada está cargada (no instalado).
+#   detenido : inactiva y deshabilitada a propósito (p. ej. NaïveProxy
+#              sin usuarios vigentes); no cuenta como fallo.
+#   caido    : alguna unidad cargada y habilitada no está activa.
+service_catalog_states() {
+  local -a units=() owner=()
+  local i entry u
+  for i in "${!NEXORA_SERVICE_CATALOG[@]}"; do
+    entry="${NEXORA_SERVICE_CATALOG[$i]}"
+    entry="${entry#*|}"; entry="${entry%%|*}"
+    for u in $entry; do units+=("${u}.service"); owner+=("$i"); done
+  done
+  systemctl show -p LoadState -p ActiveState -p UnitFileState --no-pager "${units[@]}" 2>/dev/null \
+    | awk -v owners="${owner[*]}" -v n="${#NEXORA_SERVICE_CATALOG[@]}" '
+      BEGIN { RS = ""; FS = "\n"; split(owners, own, " ") }
+      {
+        ls = ""; as = ""; uf = ""
+        for (k = 1; k <= NF; k++) {
+          p = index($k, "="); key = substr($k, 1, p - 1); val = substr($k, p + 1)
+          if (key == "LoadState") ls = val
+          else if (key == "ActiveState") as = val
+          else if (key == "UnitFileState") uf = val
+        }
+        e = own[NR] + 0
+        if (ls != "loaded") st = 0
+        else if (as == "active" || as == "reloading" || as == "activating") st = 1
+        else if (uf == "disabled" || uf == "masked") st = 2
+        else st = 3
+        # Peor estado por entrada: caído > detenido > activo > ausente.
+        if (!(e in best) || st > best[e]) best[e] = st
+      }
+      END {
+        for (e = 0; e < n; e++) {
+          s = (e in best) ? best[e] : 0
+          print e, (s == 3 ? "caido" : s == 2 ? "detenido" : s == 1 ? "activo" : "ausente")
+        }
+      }'
 }
+
+# service_summary_line — "N activos" + caídos por nombre, para la cabecera.
+service_summary_line() {
+  local idx st up=0 label
+  local -a down=()
+  while read -r idx st; do
+    case "$st" in
+      activo) up=$((up + 1)) ;;
+      caido) label="${NEXORA_SERVICE_CATALOG[$idx]%%|*}"; down+=("$label") ;;
+    esac
+  done < <(service_catalog_states)
+  if (( ${#down[@]} == 0 )); then
+    printf '%b' "${BLUE}● ${up} activos${NC} · sin fallos"
+  else
+    local list="" d
+    for d in "${down[@]}"; do list+="${list:+, }${d}"; done
+    if (( ${#down[@]} == 1 )); then
+      printf '%b' "${BLUE}● ${up} activos${NC} · ${RED}● 1 caído:${NC} ${list}"
+    else
+      printf '%b' "${BLUE}● ${up} activos${NC} · ${RED}● ${#down[@]} caídos:${NC} ${list}"
+    fi
+  fi
+}
+
+# client_header_summary — "<total> <vencen en 7 días> <vencidos>" de los
+# clientes (SSH, Xray, Hysteria 2 y TUIC). Lee las bases y /etc/shadow
+# directamente: nada de chage por usuario en cada redibujado.
+client_header_summary() {
+  local today soon td p
+  today=$(date +%Y-%m-%d); soon=$(date -d '+7 days' +%Y-%m-%d); td=$(( $(date +%s) / 86400 ))
+  {
+    if [[ -r /etc/shadow && -f "$SSH_REGISTRY" ]]; then
+      awk -F: 'NR==FNR { if ($1 != "") r[$1] = 1; next } ($1 in r) { print "S", $1, $8 }' "$SSH_REGISTRY" /etc/shadow
+    fi
+    for p in "${CLIENT_XRAY_DBS[@]}"; do
+      [[ -f "/etc/xray/$p.txt" ]] && awk 'NF >= 3 { print "D", $1, $3 }' "/etc/xray/$p.txt"
+    done
+    [[ -f "$HYST2_USER_DB" ]] && awk 'NF >= 3 { print "D", $1, $3 }' "$HYST2_USER_DB"
+    [[ -f "$TUIC_USER_DB" ]] && awk 'NF >= 4 { print "D", $1, $4 }' "$TUIC_USER_DB"
+  } 2>/dev/null | awk -v today="$today" -v soon="$soon" -v td="$td" '
+    {
+      n = $2; if (!(n in st)) st[n] = 0; s = 0
+      if ($1 == "S") { if ($3 != "" && $3 + 0 < td) s = 2; else if ($3 != "" && $3 + 0 <= td + 7) s = 1 }
+      else if ($3 < today) s = 2
+      else if ($3 <= soon) s = 1
+      if (s > st[n]) st[n] = s
+    }
+    END { t = 0; w = 0; e = 0; for (n in st) { t++; if (st[n] == 2) e++; else if (st[n] == 1) w++ }; print t, w, e }'
+}
+
+NEXORA_PANEL_VERSION="$(awk 'NR <= 3 && /^# nexora-tunnel-version:/ { print $3; exit }' "${BASH_SOURCE[0]:-$0}" 2>/dev/null)"
+NEXORA_RULE='══════════════════════════════════════════════════════════════'
+NEXORA_WIDTH=62
+
+# pad_right <texto> <ancho> — rellena por caracteres, no por bytes
+# (printf %-Ns cuenta bytes y desalinea nombres como «NaïveProxy»).
+pad_right() {
+  local LC_ALL=C.UTF-8 n=0
+  n=$(( $2 - ${#1} )); (( n < 0 )) && n=0
+  printf '%s%*s' "$1" "$n" ''
+}
+
+draw_header() {
+  local os arch cores ip time ram cpu buf title right pad total soon expired clients_line
+  os=$(. /etc/os-release 2>/dev/null; printf '%s %s' "${ID:-?}" "${VERSION_ID:-}" | tr '[:lower:]' '[:upper:]')
+  arch=$(uname -m)
+  cores=$(cpu_count)
+  ip=$(server_ip)
+  time=$(date '+%H:%M %Z')
+  ram=$(ram_percent); cpu=$(cpu_percent); buf=$(buffer_mem)
+  read -r total soon expired < <(client_header_summary)
+  clients_line="${total:-0} en total"
+  (( ${soon:-0} == 1 )) && clients_line+=" · ${YELLOW}1 vence en 7 días${NC}"
+  (( ${soon:-0} > 1 )) && clients_line+=" · ${YELLOW}${soon} vencen en 7 días${NC}"
+  (( ${expired:-0} == 1 )) && clients_line+=" · ${RED}1 vencido${NC}"
+  (( ${expired:-0} > 1 )) && clients_line+=" · ${RED}${expired} vencidos${NC}"
+
+  title="NEXORA TUNNEL  v${NEXORA_PANEL_VERSION:-?}"
+  right="Desarrollado @Gh0stDeveloper"
+  pad=$(( NEXORA_WIDTH - 2 - ${#title} - ${#right} )); (( pad < 1 )) && pad=1
+  echo -e "${BLUE}${NEXORA_RULE}${NC}"
+  printf '  %b%*s%b\n' "${BOLD}${WHITE}NEXORA TUNNEL${NC}  ${YELLOW}v${NEXORA_PANEL_VERSION:-?}${NC}" "$pad" '' "${WHITE}${right}${NC}"
+  echo -e "${BLUE}${NEXORA_RULE}${NC}"
+  if [[ -n "$DOMAIN" && "$DOMAIN" != "$ip" ]]; then
+    printf '  %b%-10s%b %b\n' "$WHITE" "Servidor" "$NC" "${YELLOW}${ip}${NC} · ${DOMAIN}"
+  else
+    printf '  %b%-10s%b %b\n' "$WHITE" "Servidor" "$NC" "${YELLOW}${ip}${NC}"
+  fi
+  printf '  %b%-10s%b %s\n' "$WHITE" "Sistema" "$NC" "${os} · ${arch} · ${cores} núcleos · ${time}"
+  printf '  %b%-10s%b %s\n' "$WHITE" "Recursos" "$NC" "CPU ${cpu} · RAM ${ram} · Búfer ${buf}"
+  printf '  %b%-10s%b %b\n' "$WHITE" "Servicios" "$NC" "$(service_summary_line)"
+  printf '  %b%-10s%b %b\n' "$WHITE" "Clientes" "$NC" "$clients_line"
+  echo -e "${BLUE}${NEXORA_RULE}${NC}"
+}
+
+# menu_title <título> — barra de título común de los submenús.
+menu_title() {
+  echo -e "${BLUE}${NEXORA_RULE}${NC}"
+  echo -e "  ${BOLD}$1${NC}"
+  echo -e "${BLUE}${NEXORA_RULE}${NC}"
+}
+
+# services_menu — Servicios: tabla de estado y puertos + reinicios.
+services_status_table() {
+  local idx st label units ports mark
+  printf '  %b%-15s %-10s %s%b\n' "$WHITE" "SERVICIO" "ESTADO" "PUERTOS" "$NC"
+  while read -r idx st; do
+    [[ "$st" == ausente ]] && continue
+    IFS='|' read -r label units ports <<< "${NEXORA_SERVICE_CATALOG[$idx]}"
+    case "$st" in
+      activo) mark="${BLUE}activo${NC}    " ;;
+      caido) mark="${RED}caído${NC}     " ;;
+      detenido) mark="${YELLOW}detenido${NC}  " ;;
+    esac
+    printf '  %s %b %s\n' "$(pad_right "$label" 15)" "$mark" "$ports"
+  done < <(service_catalog_states)
+  echo -e "  ${WHITE}Sin listar: servicios no instalados.${NC}"
+}
+services_menu() {
+  while true; do
+    clear; menu_title "SERVICIOS"
+    services_status_table
+    echo
+    echo -e "  [${BLUE}1${NC}] Reiniciar servicios"
+    echo -e "  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) service_control_menu ;;
+      0|00) break ;;
+      *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+
+# --- Cuentas por protocolo (submenús) ---
+# Todos siguen el mismo orden: 1 Crear, 2 Renovar, 3 Eliminar, 4 Listar,
+# 5 Mostrar enlace/datos; las opciones propias de cada protocolo van
+# después. Así la misma tecla hace lo mismo en cualquier protocolo.
+proto_menu_header() {
+  clear; menu_title "$1"
+}
+ssh_accounts_menu() {
+  while true; do
+    proto_menu_header "CUENTAS SSH"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) create_user ;; 2) extend_user ;; 3) delete_user ;; 4) list_ssh_users; pause_return ;;
+      0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+xray_accounts_menu() {
+  while true; do
+    proto_menu_header "CUENTAS XRAY (VLESS · VMESS · TROJAN · REALITY · SHADOWSOCKS)"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar enlaces"
+    echo -e "  [${BLUE}6${NC}] Crear cuenta VLESS + Reality (8443)\n  [${BLUE}7${NC}] Crear cuenta Shadowsocks (8388/8389)\n  [${BLUE}8${NC}] Enlace por combinación (WS/gRPC/XHTTP/Trojan)"
+    echo -e "  [${BLUE}9${NC}] Eliminar ya las cuentas expiradas\n  [${BLUE}10${NC}] Actualizar Xray Core\n  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) add_xray ;; 2) renew_xray ;; 3) del_xray ;; 4) list_xray; pause_return ;; 5) show_xray ;;
+      6) add_xray_reality ;; 7) add_xray_shadowsocks ;; 8) show_xray_combos ;;
+      9) /usr/local/bin/exp-check; echo "Cuentas Xray expiradas eliminadas."; pause_return ;;
+      10) update_xray_core ;;
+      0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+hysteria_accounts_menu() {
+  while true; do
+    proto_menu_header "CUENTAS HYSTERIA"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Velocidades de subida/bajada\n  [${BLUE}6${NC}] Cambiar obfs\n  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) add_hysteria ;; 2) extend_hysteria ;; 3) del_hysteria ;; 4) list_hysteria ;; 5) speed_hysteria ;; 6) change_obfs_hysteria ;;
+      0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+hysteria2_accounts_menu() {
+  while true; do
+    proto_menu_header "CUENTAS HYSTERIA 2"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar enlace\n  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) add_hysteria2 ;; 2) extend_hysteria2 ;; 3) del_hysteria2 ;; 4) list_hysteria2 ;; 5) show_hysteria2 ;;
+      0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+zivpn_accounts_menu() {
+  while true; do
+    proto_menu_header "CUENTAS ZIVPN"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) add_zivpn ;; 2) extend_zivpn ;; 3) del_zivpn ;; 4) list_zivpn ;;
+      0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+tuic_accounts_menu() {
+  while true; do
+    proto_menu_header "CUENTAS TUIC"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar enlace\n  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) add_tuic ;; 2) extend_tuic ;; 3) del_tuic ;; 4) list_tuic ;; 5) show_tuic ;;
+      0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+wireguard_accounts_menu() {
+  while true; do
+    proto_menu_header "PEERS WIREGUARD"
+    echo -e "  [${BLUE}1${NC}] Crear peer\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar configuración del cliente\n  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) add_wireguard ;; 2) extend_wireguard ;; 3) del_wireguard ;; 4) list_wireguard ;; 5) show_wireguard ;;
+      0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+openvpn_accounts_menu() {
+  while true; do
+    proto_menu_header "CUENTAS OPENVPN"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar archivo .ovpn\n  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) add_openvpn ;; 2) extend_openvpn ;; 3) del_openvpn ;; 4) list_openvpn ;; 5) show_openvpn ;;
+      0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+ikev2_accounts_menu() {
+  while true; do
+    proto_menu_header "CUENTAS IKEv2"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar datos de conexión\n  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) add_ikev2 ;; 2) extend_ikev2 ;; 3) del_ikev2 ;; 4) list_ikev2 ;; 5) show_ikev2 ;;
+      0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+openconnect_accounts_menu() {
+  while true; do
+    proto_menu_header "CUENTAS OPENCONNECT"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar datos de conexión\n  [${BLUE}0${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1) add_openconnect ;; 2) extend_openconnect ;; 3) del_openconnect ;; 4) list_openconnect ;; 5) show_openconnect ;;
+      0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+
+# proto_menu_item <n> <clave> <etiqueta> — opción con marca de instalado
+# (● azul) o no instalado (○ y "no instalado").
+proto_menu_item() {
+  local n="$1" key="$2" label="$3"
+  if proto_is_installed "$key"; then
+    printf '  [%b%s%b] %b●%b %s\n' "$BLUE" "$n" "$NC" "$BLUE" "$NC" "$label"
+  else
+    printf '  [%b%s%b] ○ %s %b(no instalado)%b\n' "$BLUE" "$n" "$NC" "$label" "$YELLOW" "$NC"
+  fi
+}
+accounts_menu() {
+  while true; do
+    clear; menu_title "CUENTAS POR PROTOCOLO"
+    proto_menu_item 01 ssh "SSH (WS, SSL, SlowDNS, BadVPN)"
+    proto_menu_item 02 xray "Xray (VLESS, VMess, Trojan, Reality, Shadowsocks)"
+    proto_menu_item 03 hysteria "Hysteria"
+    proto_menu_item 04 hysteria2 "Hysteria 2"
+    proto_menu_item 05 zivpn "ZiVPN"
+    proto_menu_item 06 tuic "TUIC"
+    proto_menu_item 07 wireguard "WireGuard"
+    proto_menu_item 08 openvpn "OpenVPN"
+    proto_menu_item 09 ikev2 "IKEv2"
+    proto_menu_item 10 openconnect "OpenConnect"
+    echo -e "  [${BLUE}11${NC}]   MTProto · NaïveProxy · Snell · Brook"
+    echo -e "  [${BLUE}00${NC}] Volver\n"
+    read -rp "  ► Opción: " sub
+    case "$sub" in
+      1|01) ssh_accounts_menu ;;
+      2|02) xray_accounts_menu ;;
+      3|03) hysteria_accounts_menu ;;
+      4|04) hysteria2_accounts_menu ;;
+      5|05) zivpn_accounts_menu ;;
+      6|06) tuic_accounts_menu ;;
+      7|07) wireguard_accounts_menu ;;
+      8|08) openvpn_accounts_menu ;;
+      9|09) ikev2_accounts_menu ;;
+      10) openconnect_accounts_menu ;;
+      11) niche_menu ;;
+      0|00) break ;;
+      *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+backup_menu() {
+  clear; menu_title "RESPALDOS"
+  echo -e "  [${BLUE}1${NC}] Crear respaldo de la configuración\n  [${BLUE}2${NC}] Restaurar un respaldo\n  [${BLUE}0${NC}] Volver\n"
+  read -rp "  ► Opción: " sub
+  case "$sub" in
+    1) backup_snapshot ;; 2) restore_snapshot ;; 0|00) ;;
+    *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+  esac
+}
+
+# La IP pública se consulta una sola vez por sesión del menú (antes se
+# pedía a icanhazip en cada redibujado de la cabecera: hasta 2 s de espera
+# por vuelta). server_ip devuelve el valor guardado.
+NEXORA_PUBLIC_IP="$(server_ip)"
 
 while true; do
   clear; draw_header; echo
-  echo -e "  [${BLUE}01${NC}] Gestión de Cuentas SSH (Legado)"
-  echo -e "  [${BLUE}02${NC}] Gestión de Cuentas Xray (V2ray)"
-  echo -e "  [${BLUE}03${NC}] Gestión de Cuentas Hysteria (UDP)"
-  echo -e "  [${BLUE}04${NC}] Gestión de Cuentas Hysteria 2 (UDP)"
-  echo -e "  [${BLUE}05${NC}] ZiVPN Account Management (UDP)"
-  echo -e "  [${BLUE}06${NC}] Monitorear Conexiones Activas"
-  echo -e "  [${BLUE}07${NC}] Control de Servicios (Reiniciar Protocolos)"
-  echo -e "  [${BLUE}08${NC}] Respaldar y Restaurar Datos"
-  echo -e "  [${BLUE}09${NC}] Utilidades del Sistema (BBR y Netflix)"
-  echo -e "  [${BLUE}10${NC}] Configuración Avanzada (Dominio / Nameserver)"
-  echo -e "  [${BLUE}11${NC}] Reiniciar Servidor"
-  echo -e "  [${BLUE}12${NC}] Gestión de Cuentas TUIC (UDP)"
-  echo -e "  [${BLUE}13${NC}] Gestión de Peers WireGuard (UDP)"
-  echo -e "  [${BLUE}14${NC}] Gestión de Cuentas OpenVPN"
-  echo -e "  [${BLUE}15${NC}] Gestión de Cuentas IKEv2 (VPN nativa)"
-  echo -e "  [${BLUE}16${NC}] Gestión de Cuentas OpenConnect"
-  echo -e "  [${BLUE}17${NC}] Protocolos Nicho (MTProto / NaïveProxy / Snell / Brook)"
-  echo -e "  [${BLUE}18${NC}] Instalar protocolos"
+  echo -e "  ${BOLD}CLIENTES${NC}"
+  echo -e "  [${BLUE}01${NC}] Nuevo cliente (varios protocolos a la vez)"
+  echo -e "  [${BLUE}02${NC}] Clientes: ver, exportar, renovar, eliminar"
+  echo -e "  [${BLUE}03${NC}] Cuentas por protocolo"
+  echo -e "\n  ${BOLD}SERVIDOR${NC}"
+  echo -e "  [${BLUE}04${NC}] Conexiones activas"
+  echo -e "  [${BLUE}05${NC}] Servicios: estado, puertos y reinicio"
+  echo -e "  [${BLUE}06${NC}] Instalar protocolos"
+  echo -e "  [${BLUE}07${NC}] Configuración: dominio, DNS, banners y registros"
+  echo -e "  [${BLUE}08${NC}] Respaldos"
+  echo -e "  [${BLUE}09${NC}] Utilidades: BBR y streaming"
+  echo -e "  [${BLUE}10${NC}] Reiniciar servidor"
   echo -e "  [${RED}00${NC}] Salir\n"
   read -rp "  ► Selecciona una opción: " opt
   case "$opt" in
-    1|01) 
-      while true; do
-        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS SSH${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${BLUE}1${NC}] Crear Usuario SSH\n  [${BLUE}2${NC}] Extender Expiración\n  [${BLUE}3${NC}] Eliminar Usuario SSH\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}0${NC}] Atrás\n"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) create_user;; 2) extend_user;; 3) delete_user;; 4) list_ssh_users; pause_return;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
-      done ;;
-    2|02) 
-      while true; do
-        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS XRAY${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${BLUE}1${NC}] Agregar Cuenta Xray\n  [${BLUE}2${NC}] Renovar Cuenta Xray\n  [${BLUE}3${NC}] Eliminar Cuenta Xray\n  [${BLUE}4${NC}] Mostrar Enlaces de Config\n  [${BLUE}5${NC}] Forzar Eliminación de Usuarios Xray Expirados\n  [${BLUE}6${NC}] Actualizar Versión de Xray Core\n  [${BLUE}8${NC}] Agregar Cuenta VLESS + Reality (8443)\n  [${BLUE}9${NC}] Agregar Cuenta Shadowsocks (8388/8389)\n  [${BLUE}10${NC}] Enlace Xray por Combinación (WS/gRPC/XHTTP/Trojan)\n  [${BLUE}0${NC}] Atrás\n"
-  echo -e "  [${BLUE}7${NC}] Listar Todas Las Cuentas"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) add_xray;; 2) renew_xray;; 3) del_xray;; 4) show_xray;; 5) /usr/local/bin/exp-check; echo "Usuarios Xray expirados eliminados."; pause_return;; 6) update_xray_core;; 8|08) add_xray_reality;; 9|09) add_xray_shadowsocks;; 10) show_xray_combos;; 0) break;; 7|07) list_xray; pause_return;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
-      done ;;
-    3|03)
-      while true; do
-        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS HYSTERIA${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${BLUE}1${NC}] Agregar Cuenta Hysteria\n  [${BLUE}2${NC}] Renovar Cuenta Hysteria\n  [${BLUE}3${NC}] Eliminar Cuenta Hysteria\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Editar Velocidades Subida/Bajada\n  [${BLUE}6${NC}] Cambiar Obfs\n  [${BLUE}0${NC}] Atrás\n"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) add_hysteria;; 2) extend_hysteria;; 3) del_hysteria;; 4) list_hysteria;; 5) speed_hysteria;; 6) change_obfs_hysteria;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
-      done ;;
-    4|04)
-      while true; do
-        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS HYSTERIA 2${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${BLUE}1${NC}] Agregar Cuenta Hysteria 2\n  [${BLUE}2${NC}] Renovar Cuenta Hysteria 2\n  [${BLUE}3${NC}] Eliminar Cuenta Hysteria 2\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Mostrar Enlace de Cuenta\n  [${BLUE}0${NC}] Atrás\n"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) add_hysteria2;; 2) extend_hysteria2;; 3) del_hysteria2;; 4) list_hysteria2;; 5) show_hysteria2;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
-      done ;;
-      5|05)
-      while true; do
-        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTION DE CUENTAS ZIVPN${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${BLUE}1${NC}] Agregar Cuenta ZiVPN\n  [${BLUE}2${NC}] Renovar Cuenta ZiVPN\n  [${BLUE}3${NC}] Eliminar Cuenta ZiVPN\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}0${NC}] Atrás\n"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) add_zivpn;; 2) extend_zivpn;; 3) del_zivpn;; 4) list_zivpn;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
-      done ;;
-    6|06) online_users ;;
-    7|07) service_control_menu ;;
-    8|08)
-      clear; echo -e "  [1] Respaldar Configuraciones del Sistema\n  [2] Restaurar Desde Respaldo\n  [0] Atrás"
-      read -rp " Selecciona: " subopt; case "$subopt" in 1) backup_snapshot;; 2) restore_snapshot;; 0) ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac ;;
+    1|01) client_create ;;
+    2|02) clients_menu ;;
+    3|03) accounts_menu ;;
+    4|04) online_users ;;
+    5|05) services_menu ;;
+    6|06) install_protocols_menu ;;
+    7|07) advanced_menu ;;
+    8|08) backup_menu ;;
     9|09) utilities_menu ;;
-    10) advanced_menu ;;
-    11) clear; read -rp "¿Reiniciar el servidor ahora? [y/N]: " ans; [[ "$ans" =~ ^[Yy]$ ]] && reboot ;;
-    12)
-      while true; do
-        clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS TUIC${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
-        echo -e "  [${BLUE}1${NC}] Agregar Cuenta TUIC\n  [${BLUE}2${NC}] Renovar Cuenta TUIC\n  [${BLUE}3${NC}] Eliminar Cuenta TUIC\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Mostrar Enlace de Cuenta\n  [${BLUE}0${NC}] Atrás\n"
-        read -rp "  ► Opción: " sub; case "$sub" in 1) add_tuic;; 2) extend_tuic;; 3) del_tuic;; 4) list_tuic;; 5) show_tuic;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
-      done ;;
-   13)
-     while true; do
-       clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE PEERS WIREGUARD${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
-       echo -e "  [${BLUE}1${NC}] Agregar Peer WireGuard\n  [${BLUE}2${NC}] Renovar Peer WireGuard\n  [${BLUE}3${NC}] Eliminar Peer WireGuard\n  [${BLUE}4${NC}] Listar Todos Los Peers\n  [${BLUE}5${NC}] Mostrar Configuración del Cliente\n  [${BLUE}0${NC}] Atrás\n"
-       read -rp "  ► Opción: " sub; case "$sub" in 1) add_wireguard;; 2) extend_wireguard;; 3) del_wireguard;; 4) list_wireguard;; 5) show_wireguard;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
-     done ;;
-   14)
-     while true; do
-       clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS OPENVPN${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
-       echo -e "  [${BLUE}1${NC}] Agregar Cuenta OpenVPN\n  [${BLUE}2${NC}] Renovar Cuenta OpenVPN\n  [${BLUE}3${NC}] Eliminar Cuenta OpenVPN\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Mostrar Archivo .ovpn\n  [${BLUE}0${NC}] Atrás\n"
-       read -rp "  ► Opción: " sub; case "$sub" in 1) add_openvpn;; 2) extend_openvpn;; 3) del_openvpn;; 4) list_openvpn;; 5) show_openvpn;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
-     done ;;
-   15)
-     while true; do
-       clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS IKEv2${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
-       echo -e "  [${BLUE}1${NC}] Agregar Cuenta IKEv2\n  [${BLUE}2${NC}] Renovar Cuenta IKEv2\n  [${BLUE}3${NC}] Eliminar Cuenta IKEv2\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Mostrar Datos de Conexión\n  [${BLUE}0${NC}] Atrás\n"
-       read -rp "  ► Opción: " sub; case "$sub" in 1) add_ikev2;; 2) extend_ikev2;; 3) del_ikev2;; 4) list_ikev2;; 5) show_ikev2;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
-     done ;;
-   16)
-     while true; do
-       clear; echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}\n                   ${BOLD}GESTIÓN DE CUENTAS OPENCONNECT${NC}\n${BLUE}══════════════════════════════════════════════════════════════${NC}"
-       echo -e "  [${BLUE}1${NC}] Agregar Cuenta OpenConnect\n  [${BLUE}2${NC}] Renovar Cuenta OpenConnect\n  [${BLUE}3${NC}] Eliminar Cuenta OpenConnect\n  [${BLUE}4${NC}] Listar Todas Las Cuentas\n  [${BLUE}5${NC}] Mostrar Datos de Conexión\n  [${BLUE}0${NC}] Atrás\n"
-       read -rp "  ► Opción: " sub; case "$sub" in 1) add_openconnect;; 2) extend_openconnect;; 3) del_openconnect;; 4) list_openconnect;; 5) show_openconnect;; 0) break;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;; esac
-     done ;;
-    17) niche_menu ;;
-    18) install_protocols_menu ;;
+    10) clear; read -rp "¿Reiniciar el servidor ahora? [y/N]: " ans; [[ "$ans" =~ ^[Yy]$ ]] && reboot ;;
     0|00) clear; exit 0 ;;
     *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;;
   esac

@@ -300,7 +300,7 @@ else
             # Igual que con un dominio detrás de CDN: no se aborta la
             # instalación; se sigue con un certificado autofirmado y el
             # operador puede reintentar Let's Encrypt desde el menú
-            # (Configuración Avanzada > Cambiar dominio).
+            # (Configuración, opción 07 > Cambiar dominio).
             echo "ADVERTENCIA: no se pudo emitir el certificado Let's Encrypt para $DOMAIN (detalle en $LOG_FILE)."
             echo "             Se usará un certificado autofirmado; los clientes deberán activar 'allowInsecure'."
             USE_LETSENCRYPT=false
@@ -435,7 +435,7 @@ if [[ "$_install_slipstream" =~ ^[Yy]$ ]]; then
 else
     InstallSlipstream="n"
     SlipstreamDomain=""
-    echo -e "  SlipStream omitido. Podrás instalarlo después desde el menú: Configuración Avanzada > Instalar SlipStream."
+    echo -e "  SlipStream omitido. Podrás instalarlo después desde el menú: Configuración (opción 07) > SlipStream."
 fi
 SlipstreamPinnedCommit='bc772dd07d9a136dbd7553b0da575526de207847'
 SlipstreamInstallDir='/opt/slipstream-rust'
@@ -553,7 +553,7 @@ fi
 apt-get update -y
 
 PACKAGE_LIST=(
-  neofetch sslh dnsutils stunnel4 squid nano sudo wget unzip tar zip gzip
+  neofetch qrencode sslh dnsutils stunnel4 squid nano sudo wget unzip tar zip gzip
   iptables iptables-persistent netfilter-persistent bc cron dos2unix whois screen ruby
   apt-transport-https software-properties-common gnupg2 ca-certificates curl net-tools
   nginx haproxy certbot jq figlet git gcc make build-essential perl expect libdbi-perl vnstat socat
@@ -1311,7 +1311,7 @@ echo "0 0 * * * root /usr/local/bin/exp-check >/dev/null 2>&1" > /etc/cron.d/xra
 # Xray no permite expulsar la sesión de un usuario ni recargar la
 # configuración sin reiniciar (ver nota ACC-L4 junto a add_xray en el
 # menú): el exceso solo se registra en syslog y se marca en el monitor.
-# Acción manual: Gestión Xray → Eliminar Cuenta (del_xray).
+# Acción manual: Cuentas por protocolo → Xray → Eliminar (del_xray).
 cat <<'EOF_XRAY_LIMIT' > /usr/local/bin/xray-limit-check
 #!/bin/bash
 # Verificador de límites Xray: lee /etc/nexora-tunnel/xray-limits.tsv
@@ -1471,13 +1471,15 @@ echo "0 0 * * * root /usr/local/bin/zivpn-exp >/dev/null 2>&1" > /etc/cron.d/ziv
 # Nginx & Squid
 if [[ -s /etc/nginx/nginx.conf ]]; then cp -a /etc/nginx/nginx.conf "/etc/nginx/nginx.conf.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
 rm -rf /home/vps/public_html /etc/nginx/sites-* /etc/nginx/nginx.conf; mkdir -p /home/vps/public_html
+# Suscripciones de clientes (menú Clientes): directorio sin listado (711).
+install -d -m 711 /home/vps/public_html/sub && : > /home/vps/public_html/sub/index.html
 cat <<'myNginxC' > /etc/nginx/nginx.conf
 user www-data; worker_processes auto; pid /var/run/nginx.pid;
 events { multi_accept on; worker_connections 8192; }
 http { gzip on; gzip_vary on; gzip_comp_level 5; gzip_types text/plain application/x-javascript text/xml text/css; autoindex on; sendfile on; tcp_nopush on; tcp_nodelay on; keepalive_timeout 65; types_hash_max_size 2048; server_tokens off; include /etc/nginx/mime.types; default_type application/octet-stream; access_log /var/log/nginx/access.log; error_log /var/log/nginx/error.log; client_max_body_size 32M; client_header_buffer_size 8m; large_client_header_buffers 8 8m; fastcgi_buffer_size 8m; fastcgi_buffers 8 8m; fastcgi_read_timeout 600; include /etc/nginx/conf.d/*.conf; }
 myNginxC
 cat <<'myvpsC' > /etc/nginx/conf.d/vps.conf
-server { listen Nginx_Port; server_name 127.0.0.1 localhost; root /home/vps/public_html; location / { try_files $uri $uri/ /index.php?$args; } }
+server { listen Nginx_Port; server_name 127.0.0.1 localhost; root /home/vps/public_html; location / { try_files $uri $uri/ /index.php?$args; } location ^~ /sub/ { autoindex off; default_type text/plain; add_header Cache-Control "no-store"; } }
 myvpsC
 sed -i "s|Nginx_Port|$Nginx_Port|g" /etc/nginx/conf.d/vps.conf
 systemctl restart "$NGINX_SERVICE" || { echo "ERROR: no se pudo reiniciar Nginx." >&2; exit 1; }

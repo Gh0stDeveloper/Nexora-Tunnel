@@ -98,16 +98,18 @@ LEGACY="$ROOT/legacy/menu/menu.sh"
 # es byte a byte el mismo, así que las anclas no cambian.
 bash -n "$LEGACY"
 # Bloque de etiquetas del menú principal heredado: desde draw_header hasta
-# la lectura de la opción. Cada etiqueta 00..11 debe aparecer exactamente
+# la lectura de la opción. Cada etiqueta 00..10 debe aparecer exactamente
 # una vez: el duplicado [05] (ZiVPN y Monitorear con el mismo número) es la
-# regresión que este test caza.
+# regresión que este test caza. Rediseño: el menú principal agrupa
+# CLIENTES (01-03) y SERVIDOR (04-10); las cuentas de cada protocolo
+# están en accounts_menu (Cuentas por protocolo), comprobado más abajo.
 legacy_display="$(awk '/clear; draw_header; echo/{f=1} f{print} /Selecciona una opción/{if (f) exit}' "$LEGACY")"
 [[ -n "$legacy_display" ]] || { printf 'legacy main menu display block not found\n' >&2; exit 1; }
 # El case principal heredado (indentado con dos espacios; los case de los
 # submenús van con cuatro) hasta su esac.
 legacy_case="$(awk '/^  case "\$opt" in/{f=1} f{print} /^  esac$/{if (f) exit}' "$LEGACY")"
 [[ -n "$legacy_case" ]] || { printf 'legacy main menu case not found\n' >&2; exit 1; }
-for n in 00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18; do
+for n in 00 01 02 03 04 05 06 07 08 09 10; do
   if [[ "$n" == 00 ]]; then
     label="[\${RED}${n}\${NC}]"
   else
@@ -130,4 +132,17 @@ for n in 00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18; do
   }
 done
 
-printf 'menu label/case parity (arm64 + legacy, incl. legacy 05-duplicate check): ok\n'
+# Ninguna etiqueta de más en el menú principal (p. ej. un [11] olvidado).
+extra="$(grep -oE '\[\$\{(BLUE|RED)\}[0-9]+\$\{NC\}\]' <<< "$legacy_display" | grep -vE '\{(BLUE|RED)\}(0[0-9]|10)\$' || true)"
+[[ -z "$extra" ]] || { printf 'legacy main menu has unexpected labels: %s\n' "$extra" >&2; exit 1; }
+
+# Cuentas por protocolo: etiquetas 01..11 (proto_menu_item o echo) con su
+# brazo en el case, sin duplicados, y 00 para volver.
+acc="$(awk 'index($0, "accounts_menu() {") == 1 {f=1} f {print} f && /^}/ {exit}' "$LEGACY")"
+[[ -n "$acc" ]] || { printf 'legacy accounts_menu not found\n' >&2; exit 1; }
+acc_items="$({ grep -oE 'proto_menu_item [0-9]+' <<< "$acc" | awk '{print $2 + 0}'; grep -oE '\[\$\{BLUE\}[0-9]+\$\{NC\}\]' <<< "$acc" | grep -oE '[0-9]+' | awk '{print $1 + 0}'; } | sort -n | tr '\n' ' ')"
+[[ "$acc_items" == "0 1 2 3 4 5 6 7 8 9 10 11 " ]] || { printf 'accounts_menu labels: [%s]\n' "$acc_items" >&2; exit 1; }
+acc_arms="$(grep -oE '^[[:space:]]*[0-9]+(\|[0-9]+)?\)' <<< "$acc" | sed -E 's/[[:space:]]//g; s/\)//' | awk -F'|' '{print $1 + 0}' | sort -un | tr '\n' ' ')"
+[[ "$acc_arms" == "0 1 2 3 4 5 6 7 8 9 10 11 " ]] || { printf 'accounts_menu case arms: [%s]\n' "$acc_arms" >&2; exit 1; }
+
+printf 'menu label/case parity (arm64 + legacy main + cuentas por protocolo, incl. 05-duplicate check): ok\n'

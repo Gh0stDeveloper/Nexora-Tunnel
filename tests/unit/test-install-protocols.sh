@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests de la sección INSTALAR PROTOCOLOS (opción 18).
+# Tests de la sección INSTALAR PROTOCOLOS (opción 06 del menú principal).
 # Las 15 funciones viven dentro de legacy/menu/menu.sh (bloque
-# "INSTALAR PROTOCOLOS (opción 18)"); este test EXTRAE ese bloque a
+# "INSTALAR PROTOCOLOS (opción 06)"); este test EXTRAE ese bloque a
 # un archivo temporal y lo verifica ahí (bash -n, shellcheck, paleta,
 # detección, guardas, túnel, submenú, simulación). Así se prueba el
 # código tal como quedó tras el splice, no un borrador aparte.
@@ -82,8 +82,8 @@ phase0() {
   done
   _got="$(grep -c 'if ! proto_is_installed ' "$MENU_SH" || true)"
   [[ "$_got" == 16 ]] && ok "splice: 16 líneas NO INSTALADO en list_/show_" || fail "splice: ${_got} líneas NO INSTALADO, se esperaban 16"
-  grep -Fq '[${BLUE}18${NC}] Instalar protocolos' "$MENU_SH" && ok "splice: etiqueta 18" || fail "splice: etiqueta 18"
-  grep -Fq '18) install_protocols_menu ;;' "$MENU_SH" && ok "splice: brazo case 18" || fail "splice: brazo case 18"
+  grep -Fq '[${BLUE}06${NC}] Instalar protocolos' "$MENU_SH" && ok "splice: etiqueta 06" || fail "splice: etiqueta 06"
+  grep -Fq '6|06) install_protocols_menu ;;' "$MENU_SH" && ok "splice: brazo case 06" || fail "splice: brazo case 06"
 }
 
 # --- Fase 1: detección con stubs ---
@@ -243,7 +243,7 @@ phase1_guards() {
   _out="$(proto_require_installed wireguard 2>&1)"; _rc=$?
   [[ "$_rc" == 1 ]] && ok "guarda: WireGuard ausente -> devuelve 1" || fail "guarda: WireGuard ausente -> devuelve 1"
   case "$_out" in
-    *"Error: WireGuard no está instalado. Instálalo primero en el menú principal, opción 18 (Instalar protocolos)."* ) ok "guarda: mensaje estándar exacto" ;;
+    *"Error: WireGuard no está instalado. Instálalo primero en el menú principal, opción 06 (Instalar protocolos)."* ) ok "guarda: mensaje estándar exacto" ;;
     *) fail "guarda: mensaje estándar exacto" ;;
   esac
   setup_all_installed

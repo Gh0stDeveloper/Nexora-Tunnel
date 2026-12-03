@@ -46,7 +46,7 @@ else
             # Igual que con un dominio detrás de CDN: no se aborta la
             # instalación; se sigue con un certificado autofirmado y el
             # operador puede reintentar Let's Encrypt desde el menú
-            # (Configuración Avanzada > Cambiar dominio).
+            # (Configuración, opción 07 > Cambiar dominio).
             echo "ADVERTENCIA: no se pudo emitir el certificado Let's Encrypt para $DOMAIN (detalle en $LOG_FILE)."
             echo "             Se usará un certificado autofirmado; los clientes deberán activar 'allowInsecure'."
             USE_LETSENCRYPT=false
@@ -181,7 +181,7 @@ if [[ "$_install_slipstream" =~ ^[Yy]$ ]]; then
 else
     InstallSlipstream="n"
     SlipstreamDomain=""
-    echo -e "  SlipStream omitido. Podrás instalarlo después desde el menú: Configuración Avanzada > Instalar SlipStream."
+    echo -e "  SlipStream omitido. Podrás instalarlo después desde el menú: Configuración (opción 07) > SlipStream."
 fi
 SlipstreamPinnedCommit='bc772dd07d9a136dbd7553b0da575526de207847'
 SlipstreamInstallDir='/opt/slipstream-rust'

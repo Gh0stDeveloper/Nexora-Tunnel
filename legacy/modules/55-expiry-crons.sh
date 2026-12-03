@@ -57,7 +57,7 @@ echo "0 0 * * * root /usr/local/bin/exp-check >/dev/null 2>&1" > /etc/cron.d/xra
 # Xray no permite expulsar la sesión de un usuario ni recargar la
 # configuración sin reiniciar (ver nota ACC-L4 junto a add_xray en el
 # menú): el exceso solo se registra en syslog y se marca en el monitor.
-# Acción manual: Gestión Xray → Eliminar Cuenta (del_xray).
+# Acción manual: Cuentas por protocolo → Xray → Eliminar (del_xray).
 cat <<'EOF_XRAY_LIMIT' > /usr/local/bin/xray-limit-check
 #!/bin/bash
 # Verificador de límites Xray: lee /etc/nexora-tunnel/xray-limits.tsv

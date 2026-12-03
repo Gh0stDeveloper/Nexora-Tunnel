@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/unit/test-nexora-rebrand.sh — rebrand Nexora Tunnel (nombre + banner + colores).
+# tests/unit/test-nexora-rebrand.sh — rebrand Nexora Tunnel (nombre + cabecera + colores).
 #
 # Comprueba:
 #   (a) ninguna cadena visible "Hex Tunnel"/"HEX TUNNEL" fuera de las
@@ -9,8 +9,10 @@
 #       Brook); "HexTunnel" queda solo en 1 ocurrencia (el enlace externo
 #       HexTunnelWeb del README);
 #   (b) legacy/menu/menu.sh no contiene GREEN, CYAN ni MAGENTA;
-#   (c) el banner de bloque NEXORA TUNNEL y la línea
-#       "Desarrollado @Gh0stDeveloper" están presentes en menu.sh;
+#   (c) la cabecera compacta (draw_header) lleva el nombre NEXORA TUNNEL
+#       y la línea "Desarrollado @Gh0stDeveloper" (el banner de bloque de
+#       11 líneas se retiró en el rediseño del menú: ocupaba media
+#       pantalla en cada redibujado);
 #   (d) no quedan "Hex Auto" ni "Por JotchuaDevz" visibles.
 #   (e) el mensaje de status por defecto del ws-proxy y el banner SSH
 #       llevan "Nexora Tunnel" (corrección de Pedro 2026-12-01 ~19:57:
@@ -97,12 +99,8 @@ grep -Fq 'Desarrollado @Gh0stDeveloper' "$MENU" \
   || fail "menu.sh no tiene la línea 'Desarrollado @Gh0stDeveloper'"
 header="$(awk '/^draw_header\(\) \{/,/^}/' "$MENU")"
 [[ -n "$header" ]] || fail "draw_header() no encontrado en menu.sh"
-art_lines="$(printf '%s\n' "$header" | grep -c '█' || true)"
-[[ "$art_lines" -ge 10 ]] || fail "banner de bloque incompleto en draw_header ($art_lines líneas con █, se esperaban >= 10)"
-grep -Fq '█   █ █████ █   █  ███  ████   ███' "$MENU" \
-  || fail "fila superior del banner NEXORA no encontrada en menu.sh"
-grep -Fq '█████ █   █ █   █ █   █ █████ █' "$MENU" \
-  || fail "fila superior del banner TUNNEL no encontrada en menu.sh"
+grep -Fq 'NEXORA TUNNEL' <<< "$header" || fail "draw_header no muestra el nombre NEXORA TUNNEL"
+grep -Fq 'Desarrollado @Gh0stDeveloper' <<< "$header" || fail "draw_header no muestra el crédito"
 # La opción 00 (Salir) sigue en rojo y la 01 ya es azul.
 grep -Fq '[${RED}00${NC}]' "$MENU" || fail "la opción 00 del menú principal ya no es RED"
 grep -Fq '[${BLUE}01${NC}]' "$MENU" || fail "la opción 01 del menú principal no es BLUE"

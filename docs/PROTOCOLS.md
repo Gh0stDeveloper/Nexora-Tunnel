@@ -32,7 +32,7 @@ tira en silencio, igual que pasó con los puertos NTLS 80/8080/8880.
 - El puerto 443 NO se reutiliza: lo ocupa el dispatcher VLESS TLS.
 - Cuentas en `/etc/xray/reality.txt` (`usuario uuid expiración`,
   modo 600), con límite por cuenta en `xray-limits.tsv` como el resto
-  de Xray. Menú: Gestión Xray → opción 8 (crear). Enlace:
+  de Xray. Menú: Cuentas por protocolo → Xray → opción 6 (crear). Enlace:
   `vless://UUID@DOMINIO:8443?encryption=none&security=reality&pbk=<clave-pública>&sni=<destino>&fp=chrome&type=tcp&flow=xtls-rprx-vision#usuario-Reality`
 
 ### Shadowsocks (Xray, no sing-box)
@@ -46,7 +46,7 @@ tira en silencio, igual que pasó con los puertos NTLS 80/8080/8880.
   credenciales se muestran VISIBLES al crear (regla de Pedro 2026-12-01).
 - Registros `/etc/xray/shadowsocks.txt` y
   `/etc/xray/shadowsocks-legacy.txt` (`usuario clave expiración`,
-  modo 600). Menú: Gestión Xray → opción 9 (crear, elige método).
+  modo 600). Menú: Cuentas por protocolo → Xray → opción 7 (crear, elige método).
   Enlace: `ss://base64(metodo:clave@DOMINIO:puerto)#usuario-SS2022`
   (o `#usuario-SS` para legacy).
 
@@ -54,7 +54,7 @@ tira en silencio, igual que pasó con los puertos NTLS 80/8080/8880.
 
 Las combinaciones ya existían en la plantilla, por el dispatcher TLS
 del 443; ahora el menú puede emitirlas de una en una con
-`xray_link_combo <usuario> <combo>` (Gestión Xray → opción 10):
+`xray_link_combo <usuario> <combo>` (Cuentas por protocolo → Xray → opción 8):
 
 | Combo | Enlace |
 | --- | --- |
@@ -164,10 +164,11 @@ lo genera en `add_tuic` y `show_tuic` (`print_tuic_link`).
 
 ### Menú
 
-Opción principal `[12] Gestión de Cuentas TUIC (UDP)`: crear, renovar,
-eliminar, listar y mostrar enlace. OJO: `tests/unit/test-menu-parity.sh`
-recorre las etiquetas 00..11 con un bucle fijo; al añadir la [12] hay
-que ampliarlo a 00..12 (ver MANIFEST.md del trabajo TUIC).
+Cuentas por protocolo → `[06] TUIC`: crear, renovar, eliminar, listar y
+mostrar enlace. TUIC también forma parte del alta conjunta de
+«Nuevo cliente» (menú principal, opción 01).
+`tests/unit/test-menu-parity.sh` comprueba la paridad etiqueta/brazo del
+menú principal (00..10) y de «Cuentas por protocolo» (00..11).
 
 ### Actualizador
 
@@ -290,7 +291,7 @@ contraseña.
 > sección es su primer contenido nicho; el coordinador la integra
 > junto con las secciones de los demás trabajadores). Módulos
 > `legacy/modules/66-mtproto.sh`, `67-naiveproxy.sh`, `68-snell.sh` y
-> `69-brook.sh`; menú `legacy/menu/menu.sh` opción 12.
+> `69-brook.sh`; menú `legacy/menu/menu.sh`: Cuentas por protocolo → opción 11.
 
 ## MTProto (Telegram) — TCP 8444
 
@@ -301,7 +302,7 @@ servicio `mtproto.service`.
 
 - **Modelo de cuentas: no hay.** Un solo secreto compartido para todo
   el servidor; quien tenga el enlace puede usar el proxy. El menú
-  (opción 12 → 1/2) muestra el enlace y el secreto y permite
+  (Cuentas por protocolo → 11 → 1/2) muestra el enlace y el secreto y permite
   regenerarlo; regenerar invalida el enlace anterior.
 - **Secreto fake-TLS** (empieza por `ee`): mtg v2 solo acepta secretos
   `ee`. Se genera en la instalación con
@@ -327,7 +328,7 @@ forwardproxy de klzgrad, release `v2.11.7-naive2`
 
 - **Autenticación usuario/contraseña** (Basic Auth del forwardproxy).
   Cuentas en `/etc/naiveproxy/users.txt` (formato canónico
-  `usuario contraseña expiración`, modo 600). El menú (opción 12 →
+  `usuario contraseña expiración`, modo 600). El menú (Cuentas por protocolo → 11 →
   3–7) agrega, elimina, renueva, lista y muestra cuentas; cada cambio
   regenera el Caddyfile y lo valida con `caddy validate` antes de
   instalarlo (si no valida, se conserva el anterior). No se puede
@@ -371,7 +372,7 @@ instalado en `/usr/local/bin/snell-server`, servicio
 `/etc/snell/version.txt`.
 
 - **Modelo de cuentas: no hay.** Una sola PSK compartida para todo el
-  servidor. El menú (opción 12 → 8/9) muestra la PSK y la línea de
+  servidor. El menú (Cuentas por protocolo → 11 → 8/9) muestra la PSK y la línea de
   cliente y permite regenerarla; regenerar invalida a todos los
   clientes con la PSK anterior.
 - **Línea de cliente (Surge):**
@@ -400,7 +401,7 @@ binario directo precompilado (`brook_linux_amd64` / `brook_linux_arm64`
   aplica con honestidad: una sola cuenta en `/etc/brook/users.txt`
   (formato canónico `usuario contraseña expiración`, modo 600).
   Crear con una cuenta ya existente se rechaza; hay que regenerar o
-  eliminar primero. El menú (opción 12 → 10–15) agrega, elimina,
+  eliminar primero. El menú (Cuentas por protocolo → 11 → 10–15) agrega, elimina,
   renueva, lista, muestra y regenera. Al eliminar la única cuenta, el
   servicio se detiene.
 - **Enlace:** generado por el propio binario —

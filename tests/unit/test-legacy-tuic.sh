@@ -139,16 +139,17 @@ for _fn in add_tuic del_tuic extend_tuic list_tuic show_tuic print_tuic_link tui
     fail "menú define ${_fn}()"
   fi
 done
-_label_count=$(grep -oF '[${BLUE}12${NC}] Gestión de Cuentas TUIC' "$MENU" | wc -l)
+# TUIC vive en Cuentas por protocolo (opción 06 de ese submenú).
+_label_count=$(grep -cF 'proto_menu_item 06 tuic "TUIC"' "$MENU")
 if [[ "$_label_count" == 1 ]]; then
-  ok "etiqueta [12] TUIC aparece exactamente una vez en el menú"
+  ok "etiqueta [06] TUIC aparece exactamente una vez en Cuentas por protocolo"
 else
-  fail "etiqueta [12] TUIC aparece exactamente una vez en el menú (veces: $_label_count)"
+  fail "etiqueta [06] TUIC aparece exactamente una vez en Cuentas por protocolo (veces: $_label_count)"
 fi
-if grep -q '^    12)' "$MENU"; then
-  ok "brazo 12) en el case principal del menú"
+if grep -Fq '6|06) tuic_accounts_menu ;;' "$MENU" && grep -Fq '1) add_tuic ;; 2) extend_tuic ;; 3) del_tuic ;; 4) list_tuic ;; 5) show_tuic ;;' "$MENU"; then
+  ok "brazo 6|06) tuic_accounts_menu y submenú TUIC cableado"
 else
-  fail "brazo 12) en el case principal del menú"
+  fail "brazo 6|06) tuic_accounts_menu y submenú TUIC cableado"
 fi
 for _pat in 'tuic://${encoded_uuid}:${encoded_pass}@${DOMAIN}:${TUIC_PORT}?sni=${DOMAIN}&alpn=h3&congestion_control=bbr' 'TUIC_USER_DB="/etc/tuic/users.txt"' 'TUIC_PORT="${TUIC_PORT:-443}"'; do
   if grep -qF "$_pat" "$MENU"; then

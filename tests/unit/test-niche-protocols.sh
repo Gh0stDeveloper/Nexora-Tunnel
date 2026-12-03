@@ -151,9 +151,9 @@ fi
 for fn in show_mtproto regenerate_mtproto rebuild_naiveproxy_caddyfile add_naiveproxy del_naiveproxy extend_naiveproxy list_naiveproxy show_naiveproxy show_snell regenerate_snell print_brook_link add_brook del_brook extend_brook list_brook show_brook regenerate_brook niche_menu; do
   if grep -Fq "$fn() {" "$MENU"; then ok "menú define $fn"; else fail "menú define $fn"; fi
 done
-if [[ $(grep -cF '[${BLUE}17${NC}] Protocolos Nicho' "$MENU") == 1 ]]; then ok "menú principal: etiqueta [17] Protocolos Nicho una vez"; else fail "menú principal: etiqueta [17] Protocolos Nicho una vez"; fi
-grep -Fq '17) niche_menu ;;' "$MENU" && ok "menú principal: brazo 17) niche_menu" || fail "menú principal: brazo 17) niche_menu"
-grep -Fq '"MTProto:" "8444/TCP"' "$MENU" && grep -Fq '"Snell:" "8446/TCP"' "$MENU" && grep -Fq '"Brook:" "9999/TCP"' "$MENU" && ok "draw_header muestra los puertos nicho" || fail "draw_header muestra los puertos nicho"
+if [[ $(grep -cF '[${BLUE}11${NC}]   MTProto · NaïveProxy · Snell · Brook' "$MENU") == 1 ]]; then ok "cuentas por protocolo: etiqueta [11] nicho una vez"; else fail "cuentas por protocolo: etiqueta [11] nicho una vez"; fi
+grep -Fq '11) niche_menu ;;' "$MENU" && ok "cuentas por protocolo: brazo 11) niche_menu" || fail "cuentas por protocolo: brazo 11) niche_menu"
+grep -Fq '"MTProto|mtproto|8444 TCP"' "$MENU" && grep -Fq '"NaïveProxy|naiveproxy|8445 TCP"' "$MENU" && grep -Fq '"Snell|snell-server|8446 TCP"' "$MENU" && grep -Fq '"Brook|brook-server|9999 TCP"' "$MENU" && ok "catálogo de servicios incluye los puertos nicho" || fail "catálogo de servicios incluye los puertos nicho"
 grep -Fq 'MTProto: ${_mtproto_state}' "$MENU" && ok "online_users muestra el estado de los servicios nicho" || fail "online_users muestra el estado de los servicios nicho"
 grep -Fq 'mtproto naiveproxy snell-server brook-server' "$MENU" && ok "control de servicios incluye los cuatro servicios nicho" || fail "control de servicios incluye los cuatro servicios nicho"
 grep -Fq '[${BLUE}09${NC}] Reiniciar Protocolos Nicho' "$MENU" && ok "control de servicios: opción 09 Protocolos Nicho" || fail "control de servicios: opción 09 Protocolos Nicho"

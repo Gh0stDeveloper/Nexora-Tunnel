@@ -41,7 +41,7 @@ fi
 apt-get update -y
 
 PACKAGE_LIST=(
-  neofetch sslh dnsutils stunnel4 squid nano sudo wget unzip tar zip gzip
+  neofetch qrencode sslh dnsutils stunnel4 squid nano sudo wget unzip tar zip gzip
   iptables iptables-persistent netfilter-persistent bc cron dos2unix whois screen ruby
   apt-transport-https software-properties-common gnupg2 ca-certificates curl net-tools
   nginx haproxy certbot jq figlet git gcc make build-essential perl expect libdbi-perl vnstat socat
