@@ -53,7 +53,9 @@ for mode in beta licensed; do
   grep -q 'mask_install_log' "$output"
   grep -q 'nexora_tunnel_mask_stream' "$output"
   grep -q 'xray-limit-check' "$output"
-  if grep -q 'read -rsp' "$output" || grep -q 'read -rsp' "$menu_output"; then
+  # Única excepción: la clave HMAC del producto (protect_read_key), que
+  # por pedido del dueño nunca se muestra; va marcada con "# hmac-oculta".
+  if grep 'read -rsp' "$output" | grep -vq '# hmac-oculta$' || grep 'read -rsp' "$menu_output" | grep -vq '# hmac-oculta$'; then
     echo "runtime $mode conserva lectura silenciosa de contraseña (read -rsp)" >&2
     exit 1
   fi

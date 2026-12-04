@@ -40,6 +40,14 @@ jobs:
         run: bash tests/unit/test-arm64-legacy.sh
       - name: Test unified clients, header and services screen
         run: bash tests/unit/test-clients.sh
+      - name: Test live Xray user changes (HandlerService API)
+        run: bash tests/unit/test-xray-live.sh
+      - name: Test share links (subscription and .ovpn download)
+        run: bash tests/unit/test-share-links.sh
+      - name: Test SSH connections per account and limiter
+        run: bash tests/unit/test-ssh-online.sh
+      - name: Test account protection (HMAC gate and protected sshd)
+        run: bash tests/unit/test-protect.sh
       - name: Upload test diagnostics
         if: always()
         uses: actions/upload-artifact@v4

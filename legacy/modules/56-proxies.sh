@@ -1,15 +1,16 @@
 # Nginx & Squid
 if [[ -s /etc/nginx/nginx.conf ]]; then cp -a /etc/nginx/nginx.conf "/etc/nginx/nginx.conf.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
 rm -rf /home/vps/public_html /etc/nginx/sites-* /etc/nginx/nginx.conf; mkdir -p /home/vps/public_html
-# Suscripciones de clientes (menú Clientes): directorio sin listado (711).
-install -d -m 711 /home/vps/public_html/sub && : > /home/vps/public_html/sub/index.html
+# Suscripciones y descargas .ovpn (menú): directorios sin listado (711).
+install -d -m 711 /home/vps/public_html/sub /home/vps/public_html/dl
+: > /home/vps/public_html/sub/index.html; : > /home/vps/public_html/dl/index.html
 cat <<'myNginxC' > /etc/nginx/nginx.conf
 user www-data; worker_processes auto; pid /var/run/nginx.pid;
 events { multi_accept on; worker_connections 8192; }
 http { gzip on; gzip_vary on; gzip_comp_level 5; gzip_types text/plain application/x-javascript text/xml text/css; autoindex on; sendfile on; tcp_nopush on; tcp_nodelay on; keepalive_timeout 65; types_hash_max_size 2048; server_tokens off; include /etc/nginx/mime.types; default_type application/octet-stream; access_log /var/log/nginx/access.log; error_log /var/log/nginx/error.log; client_max_body_size 32M; client_header_buffer_size 8m; large_client_header_buffers 8 8m; fastcgi_buffer_size 8m; fastcgi_buffers 8 8m; fastcgi_read_timeout 600; include /etc/nginx/conf.d/*.conf; }
 myNginxC
 cat <<'myvpsC' > /etc/nginx/conf.d/vps.conf
-server { listen Nginx_Port; server_name 127.0.0.1 localhost; root /home/vps/public_html; location / { try_files $uri $uri/ /index.php?$args; } location ^~ /sub/ { autoindex off; default_type text/plain; add_header Cache-Control "no-store"; } }
+server { listen Nginx_Port; server_name 127.0.0.1 localhost; root /home/vps/public_html; location / { try_files $uri $uri/ /index.php?$args; } location = /sub { if ($arg_t !~ "^[0-9a-f]{32}$") { return 404; } default_type text/plain; add_header Cache-Control "no-store"; try_files /sub/$arg_t =404; } location = /dl { if ($arg_t !~ "^[0-9a-f]{32}$") { return 404; } default_type application/x-openvpn-profile; add_header Cache-Control "no-store"; add_header Content-Disposition "attachment; filename=nexora-tunnel.ovpn"; try_files /dl/$arg_t.ovpn =404; } location ^~ /sub/ { return 404; } location ^~ /dl/ { return 404; } }
 myvpsC
 sed -i "s|Nginx_Port|$Nginx_Port|g" /etc/nginx/conf.d/vps.conf
 systemctl restart "$NGINX_SERVICE" || { echo "ERROR: no se pudo reiniciar Nginx." >&2; exit 1; }
@@ -100,8 +101,10 @@ while IFS=$'\t ' read -r suser slimit _; do
   [ "$slimit" -gt 0 ] || continue
   id "$suser" >/dev/null 2>&1 || continue
   mapfile -t sessions < <(
-    ps -eo pid=,etimes=,user=,comm=,args= \
-      | awk -v user="$suser" '$3 == user && $4 == "sshd" {print $1 " " $2}' \
+    # Selección por UID (-u): la columna user= de ps trunca los nombres
+    # largos. sshd-session es el proceso por conexión desde OpenSSH 9.8.
+    ps -o pid=,etimes=,comm= -u "$suser" 2>/dev/null \
+      | awk '$3 == "sshd" || $3 == "sshd-session" {print $1 " " $2}' \
       | sort -k2,2nr
   )
   count=${#sessions[@]}

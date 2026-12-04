@@ -100,6 +100,15 @@ funcs = {
     "xray_recent_counts": "menu/menu.sh",
     "xray_recent_count": "menu/menu.sh",
     "xray_service_restart": "menu/menu.sh",
+    "xray_api_guard": "menu/menu.sh",
+    "xray_api_call": "menu/menu.sh",
+    "xray_api_ready": "menu/menu.sh",
+    "xray_api_enable_config": "menu/menu.sh",
+    "xray_user_tags": "menu/menu.sh",
+    "xray_live_add": "menu/menu.sh",
+    "xray_live_remove": "menu/menu.sh",
+    "xray_apply_user_change": "menu/menu.sh",
+    "protect_db_forget": "menu/menu.sh",
     "prompt_conn_limit": "menu/menu.sh",
     "confirm_secret": "menu/menu.sh",
     "add_xray": "menu/menu.sh",
@@ -139,7 +148,7 @@ prog.append("'")
 buf.append("\n".join(prog))
 # Variables de rutas de los TSV y del bloqueo de límites (viven en el menú).
 for ln in load("menu/menu.sh"):
-    if re.match(r"^(XRAY_LIMIT_TSV|HYST_LIMIT_TSV|HYST2_LIMIT_TSV|ZIVPN_LIMIT_TSV|NEXORA_TUNNEL_LIMITS_LOCK)=", ln):
+    if re.match(r"^(XRAY_LIMIT_TSV|HYST_LIMIT_TSV|HYST2_LIMIT_TSV|ZIVPN_LIMIT_TSV|NEXORA_TUNNEL_LIMITS_LOCK|XRAY_API_ADDR|XRAY_API_PORT|XRAY_API_GROUP|PROTECT_(DIR|KEY|DB|SAVED|GROUP|GATE_GROUP))=", ln):
         buf.append(ln)
 text = "\n".join(buf) + "\n"
 # Redirigir rutas del sistema al árbol temporal (la más larga primero).
@@ -395,7 +404,8 @@ check "la contraseña SE VE al teclear (PTY)" grep -q 'Secreto123' "$WORK/typesc
 printf 'OtraCosa\n' | script -qec "bash $WORK/pty-mismatch.sh" "$WORK/typescript-mismatch" >/dev/null 2>&1
 PTY_MISMATCH_RC=$?
 expect_eq "confirm_secret rechaza si no coincide (código 1)" "1" "$PTY_MISMATCH_RC"
-check_not "el instalador no tiene read -rsp (nada silencioso)" grep -q 'read -rsp' "$INSTALLER" "$MENU"
+# Única excepción: la clave HMAC del producto (marcada "# hmac-oculta").
+check_not "el instalador no tiene read -rsp (nada silencioso)" bash -c "grep -h 'read -rsp' '$INSTALLER' '$MENU' | grep -vq '# hmac-oculta\$'"
 check "create_user usa read -rp visible para la contraseña" grep -Fq 'read -rp "  Contraseña: "' "$MENU"
 
 # ---------- 9. Conclusión ACC-L4: Xray no admite recarga ----------

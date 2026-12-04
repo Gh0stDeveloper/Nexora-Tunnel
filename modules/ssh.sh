@@ -80,8 +80,8 @@ while IFS=$'\t ' read -r username maximum _; do
   [[ -n "$username" && "$username" != \#* && "$maximum" =~ ^[0-9]+$ && "$maximum" -gt 0 ]] || continue
   id "$username" >/dev/null 2>&1 || continue
   mapfile -t sessions < <(
-    ps -eo pid=,etimes=,user=,comm=,args= \
-      | awk -v user="$username" '$3 == user && $4 == "sshd" {print $1 " " $2}' \
+    ps -o pid=,etimes=,comm= -u "$username" 2>/dev/null \
+      | awk '$3 == "sshd" || $3 == "sshd-session" {print $1 " " $2}' \
       | sort -k2,2nr
   )
   count=${#sessions[@]}

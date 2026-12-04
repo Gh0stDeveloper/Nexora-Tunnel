@@ -112,6 +112,7 @@ if [[ -s /etc/xray/config.json ]]; then cp -a /etc/xray/config.json "/etc/xray/c
 cat <<EOF > /etc/xray/config.json
 {
   "log": { "access": "/var/log/xray/access.log", "error": "/var/log/xray/error.log", "loglevel": "info" },
+  "api": { "tag": "api", "listen": "127.0.0.1:10085", "services": ["HandlerService"] },
   "inbounds": [
     {
       "tag": "vless-tls-dispatcher",
@@ -121,6 +122,8 @@ cat <<EOF > /etc/xray/config.json
         "clients": [],
         "decryption": "none",
         "fallbacks": [
+          { "path": "/sub", "dest": 85 },
+          { "path": "/dl", "dest": 85 },
           { "path": "/httpupgrade", "dest": 10005, "xver": 2 },
           { "path": "/vless-tcp", "dest": 10007, "xver": 2 },
           { "path": "/vmess-hup", "dest": 10011, "xver": 2 },
@@ -363,6 +366,33 @@ if ! /usr/local/bin/xray run -test -config /etc/xray/config.json; then
   echo "Xray configuration validation failed. Review the Xray error printed above."
   exit 1
 fi
+
+# API local de Xray para altas/bajas sin reinicio (menú). El guardián
+# restringe el puerto 10085 al grupo nexora-xray-api antes de arrancar.
+install -d -m 755 /usr/local/libexec /etc/systemd/system/xray.service.d
+cat <<'EOF_XRAY_API_GUARD' > /usr/local/libexec/nexora-xray-api-guard
+#!/bin/bash
+# nexora-xray-api-guard — solo los procesos del grupo nexora-xray-api
+# pueden conectar a la API local de Xray (127.0.0.1:10085). Sin bloque
+# "api" en la configuración no hace nada.
+PORT=10085
+GROUP=nexora-xray-api
+CONFIG=/etc/xray/config.json
+if command -v jq >/dev/null 2>&1 && ! jq -e '.api.listen' "$CONFIG" >/dev/null 2>&1; then
+  exit 0
+fi
+command -v iptables >/dev/null 2>&1 || { echo "nexora-xray-api-guard: falta iptables" >&2; exit 1; }
+getent group "$GROUP" >/dev/null 2>&1 || groupadd -r "$GROUP" || exit 1
+gid=$(getent group "$GROUP" | cut -d: -f3)
+[[ -n "$gid" ]] || exit 1
+while iptables -D OUTPUT -o lo -p tcp --dport "$PORT" -m owner --gid-owner "$gid" -j ACCEPT 2>/dev/null; do :; done
+while iptables -D OUTPUT -o lo -p tcp --dport "$PORT" -j REJECT 2>/dev/null; do :; done
+iptables -I OUTPUT 1 -o lo -p tcp --dport "$PORT" -j REJECT || exit 1
+iptables -I OUTPUT 1 -o lo -p tcp --dport "$PORT" -m owner --gid-owner "$gid" -j ACCEPT || exit 1
+exit 0
+EOF_XRAY_API_GUARD
+chmod 755 /usr/local/libexec/nexora-xray-api-guard
+printf '[Service]\nExecStartPre=/usr/local/libexec/nexora-xray-api-guard\n' > /etc/systemd/system/xray.service.d/nexora-api-guard.conf
 
 cat <<EOF > /etc/systemd/system/xray.service
 [Unit]

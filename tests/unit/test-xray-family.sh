@@ -291,6 +291,9 @@ LIMIT_SET_CALLS="$TMPDIR_TEST/limit.calls"; : > "$LIMIT_SET_CALLS"
 xray_limit_set() { printf '%s %s\n' "$1" "$2" >> "$LIMIT_SET_CALLS"; return 0; }
 RESTART_CALLS="$TMPDIR_TEST/restart.calls"; : > "$RESTART_CALLS"
 xray_service_restart() { printf 'restart\n' >> "$RESTART_CALLS"; return 0; }
+# Sin API de Xray en esta prueba: el cambio cae al reinicio (el camino en
+# vivo lo cubre tests/unit/test-xray-live.sh).
+xray_apply_user_change() { xray_service_restart; }
 # Estado "instalado" para proto_is_installed reality/shadowsocks: el xray
 # falso en PATH y la unidad xray.service en PROTO_UNIT_DIR (la config
 # falsa ya trae los inbounds; reality.env ya tiene claves; los .txt existen).

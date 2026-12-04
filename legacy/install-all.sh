@@ -744,15 +744,62 @@ systemctl restart "$STUNNEL_SERVICE" || { echo "ERROR: no se pudo reiniciar Stun
 
 loc=/etc/socksproxy; mkdir -p $loc; apt-get install -y nodejs
 
-cat <<EOF > $loc/proxy.js
+# proxy.js y nexora-auth.js: mismos textos que el menú (protect_setup).
+# Sin clave HMAC configurada, todo va al sshd principal como siempre.
+cat <<'EOF_NEXORA_AUTH' > $loc/nexora-auth.js
+'use strict';
+// Firma de la app Nexora Tunnel VPN (cabecera X-Nexora-Auth).
+const fs = require('fs');
+const crypto = require('crypto');
+const KEY = '/etc/nexora-tunnel/protect/hmac.key';
+const DB = '/etc/nexora-tunnel/protect/accounts.tsv';
+let stamp = null;
+let tokens = new Set();
+function load() {
+  let s = '';
+  try {
+    const a = fs.statSync(KEY), b = fs.statSync(DB);
+    s = [a.mtimeMs, a.size, b.mtimeMs, b.size].join(':');
+  } catch (e) { stamp = null; tokens = new Set(); return tokens; }
+  if (s === stamp) return tokens;
+  const t = new Set();
+  try {
+    const key = fs.readFileSync(KEY, 'utf8').trim();
+    if (key.length >= 32) {
+      for (const line of fs.readFileSync(DB, 'utf8').split('\n')) {
+        const f = line.split('\t');
+        if (f.length >= 3 && f[2].trim() !== '') {
+          t.add('v1.' + crypto.createHmac('sha256', key).update('nexora-v1:' + f[2].trim()).digest('hex'));
+        }
+      }
+    }
+  } catch (e) { /* sin clave legible: nada pasa como protegido */ }
+  stamp = s; tokens = t;
+  return t;
+}
+function headerToken(head) {
+  const m = /\r?\nx-nexora-auth:[ \t]*([^\r\n]*)/i.exec(head);
+  return m ? m[1].trim() : '';
+}
+function valid(head) {
+  const tok = headerToken(head);
+  return tok !== '' && load().has(tok);
+}
+module.exports = { valid, headerToken, load };
+EOF_NEXORA_AUTH
+cat <<'EOF_WS_PROXY' > $loc/proxy.js
 const net = require('net');
+const auth = require('./nexora-auth.js');
 process.on('uncaughtException', (err) => { console.error('Unhandled Exception:', err); });
-const TARGET_HOST = '127.0.0.1'; const TARGET_PORT = $SSH_Port1;
+const TARGET_HOST = '127.0.0.1'; const TARGET_PORT = __SSH_PORT__; const PROTECTED_PORT = 10022;
 const LISTEN_PORT = parseInt(process.argv[2]);
 if (!LISTEN_PORT) { process.exit(1); }
 const handleConnection = (clientSocket) => {
     clientSocket.once('data', (data) => {
-        const targetSocket = net.connect(TARGET_PORT, TARGET_HOST, () => {
+        // Con firma válida de la app se entra al sshd de cuentas protegidas.
+        let port = TARGET_PORT;
+        try { if (auth.valid(data.toString('latin1'))) port = PROTECTED_PORT; } catch (e) { port = TARGET_PORT; }
+        const targetSocket = net.connect(port, TARGET_HOST, () => {
             clientSocket.write('HTTP/1.1 101 <font color="yellow">Nexora Tunnel</font>\r\n\r\n');
             clientSocket.pipe(targetSocket); targetSocket.pipe(clientSocket);
         });
@@ -762,8 +809,10 @@ const handleConnection = (clientSocket) => {
     clientSocket.on('error', () => {}); clientSocket.on('close', () => {});
 };
 const server = net.createServer(handleConnection);
-server.listen(LISTEN_PORT, '0.0.0.0', () => { console.log(\`WS Proxy active on isolated port \${LISTEN_PORT}\`); });
-EOF
+server.listen(LISTEN_PORT, '0.0.0.0', () => { console.log(`WS Proxy active on isolated port ${LISTEN_PORT}`); });
+EOF_WS_PROXY
+sed -i "s/__SSH_PORT__/$SSH_Port1/" $loc/proxy.js
+chmod 644 $loc/proxy.js $loc/nexora-auth.js
 
 cat <<'service' > /etc/systemd/system/ws-proxy@.service
 [Unit]
@@ -918,6 +967,7 @@ if [[ -s /etc/xray/config.json ]]; then cp -a /etc/xray/config.json "/etc/xray/c
 cat <<EOF > /etc/xray/config.json
 {
   "log": { "access": "/var/log/xray/access.log", "error": "/var/log/xray/error.log", "loglevel": "info" },
+  "api": { "tag": "api", "listen": "127.0.0.1:10085", "services": ["HandlerService"] },
   "inbounds": [
     {
       "tag": "vless-tls-dispatcher",
@@ -927,6 +977,8 @@ cat <<EOF > /etc/xray/config.json
         "clients": [],
         "decryption": "none",
         "fallbacks": [
+          { "path": "/sub", "dest": 85 },
+          { "path": "/dl", "dest": 85 },
           { "path": "/httpupgrade", "dest": 10005, "xver": 2 },
           { "path": "/vless-tcp", "dest": 10007, "xver": 2 },
           { "path": "/vmess-hup", "dest": 10011, "xver": 2 },
@@ -1169,6 +1221,33 @@ if ! /usr/local/bin/xray run -test -config /etc/xray/config.json; then
   echo "Xray configuration validation failed. Review the Xray error printed above."
   exit 1
 fi
+
+# API local de Xray para altas/bajas sin reinicio (menú). El guardián
+# restringe el puerto 10085 al grupo nexora-xray-api antes de arrancar.
+install -d -m 755 /usr/local/libexec /etc/systemd/system/xray.service.d
+cat <<'EOF_XRAY_API_GUARD' > /usr/local/libexec/nexora-xray-api-guard
+#!/bin/bash
+# nexora-xray-api-guard — solo los procesos del grupo nexora-xray-api
+# pueden conectar a la API local de Xray (127.0.0.1:10085). Sin bloque
+# "api" en la configuración no hace nada.
+PORT=10085
+GROUP=nexora-xray-api
+CONFIG=/etc/xray/config.json
+if command -v jq >/dev/null 2>&1 && ! jq -e '.api.listen' "$CONFIG" >/dev/null 2>&1; then
+  exit 0
+fi
+command -v iptables >/dev/null 2>&1 || { echo "nexora-xray-api-guard: falta iptables" >&2; exit 1; }
+getent group "$GROUP" >/dev/null 2>&1 || groupadd -r "$GROUP" || exit 1
+gid=$(getent group "$GROUP" | cut -d: -f3)
+[[ -n "$gid" ]] || exit 1
+while iptables -D OUTPUT -o lo -p tcp --dport "$PORT" -m owner --gid-owner "$gid" -j ACCEPT 2>/dev/null; do :; done
+while iptables -D OUTPUT -o lo -p tcp --dport "$PORT" -j REJECT 2>/dev/null; do :; done
+iptables -I OUTPUT 1 -o lo -p tcp --dport "$PORT" -j REJECT || exit 1
+iptables -I OUTPUT 1 -o lo -p tcp --dport "$PORT" -m owner --gid-owner "$gid" -j ACCEPT || exit 1
+exit 0
+EOF_XRAY_API_GUARD
+chmod 755 /usr/local/libexec/nexora-xray-api-guard
+printf '[Service]\nExecStartPre=/usr/local/libexec/nexora-xray-api-guard\n' > /etc/systemd/system/xray.service.d/nexora-api-guard.conf
 
 cat <<EOF > /etc/systemd/system/xray.service
 [Unit]
@@ -1471,15 +1550,16 @@ echo "0 0 * * * root /usr/local/bin/zivpn-exp >/dev/null 2>&1" > /etc/cron.d/ziv
 # Nginx & Squid
 if [[ -s /etc/nginx/nginx.conf ]]; then cp -a /etc/nginx/nginx.conf "/etc/nginx/nginx.conf.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
 rm -rf /home/vps/public_html /etc/nginx/sites-* /etc/nginx/nginx.conf; mkdir -p /home/vps/public_html
-# Suscripciones de clientes (menú Clientes): directorio sin listado (711).
-install -d -m 711 /home/vps/public_html/sub && : > /home/vps/public_html/sub/index.html
+# Suscripciones y descargas .ovpn (menú): directorios sin listado (711).
+install -d -m 711 /home/vps/public_html/sub /home/vps/public_html/dl
+: > /home/vps/public_html/sub/index.html; : > /home/vps/public_html/dl/index.html
 cat <<'myNginxC' > /etc/nginx/nginx.conf
 user www-data; worker_processes auto; pid /var/run/nginx.pid;
 events { multi_accept on; worker_connections 8192; }
 http { gzip on; gzip_vary on; gzip_comp_level 5; gzip_types text/plain application/x-javascript text/xml text/css; autoindex on; sendfile on; tcp_nopush on; tcp_nodelay on; keepalive_timeout 65; types_hash_max_size 2048; server_tokens off; include /etc/nginx/mime.types; default_type application/octet-stream; access_log /var/log/nginx/access.log; error_log /var/log/nginx/error.log; client_max_body_size 32M; client_header_buffer_size 8m; large_client_header_buffers 8 8m; fastcgi_buffer_size 8m; fastcgi_buffers 8 8m; fastcgi_read_timeout 600; include /etc/nginx/conf.d/*.conf; }
 myNginxC
 cat <<'myvpsC' > /etc/nginx/conf.d/vps.conf
-server { listen Nginx_Port; server_name 127.0.0.1 localhost; root /home/vps/public_html; location / { try_files $uri $uri/ /index.php?$args; } location ^~ /sub/ { autoindex off; default_type text/plain; add_header Cache-Control "no-store"; } }
+server { listen Nginx_Port; server_name 127.0.0.1 localhost; root /home/vps/public_html; location / { try_files $uri $uri/ /index.php?$args; } location = /sub { if ($arg_t !~ "^[0-9a-f]{32}$") { return 404; } default_type text/plain; add_header Cache-Control "no-store"; try_files /sub/$arg_t =404; } location = /dl { if ($arg_t !~ "^[0-9a-f]{32}$") { return 404; } default_type application/x-openvpn-profile; add_header Cache-Control "no-store"; add_header Content-Disposition "attachment; filename=nexora-tunnel.ovpn"; try_files /dl/$arg_t.ovpn =404; } location ^~ /sub/ { return 404; } location ^~ /dl/ { return 404; } }
 myvpsC
 sed -i "s|Nginx_Port|$Nginx_Port|g" /etc/nginx/conf.d/vps.conf
 systemctl restart "$NGINX_SERVICE" || { echo "ERROR: no se pudo reiniciar Nginx." >&2; exit 1; }
@@ -1570,8 +1650,10 @@ while IFS=$'\t ' read -r suser slimit _; do
   [ "$slimit" -gt 0 ] || continue
   id "$suser" >/dev/null 2>&1 || continue
   mapfile -t sessions < <(
-    ps -eo pid=,etimes=,user=,comm=,args= \
-      | awk -v user="$suser" '$3 == user && $4 == "sshd" {print $1 " " $2}' \
+    # Selección por UID (-u): la columna user= de ps trunca los nombres
+    # largos. sshd-session es el proceso por conexión desde OpenSSH 9.8.
+    ps -o pid=,etimes=,comm= -u "$suser" 2>/dev/null \
+      | awk '$3 == "sshd" || $3 == "sshd-session" {print $1 " " $2}' \
       | sort -k2,2nr
   )
   count=${#sessions[@]}
@@ -2664,7 +2746,22 @@ CLIENTS_DIR="/etc/openvpn/clients"
 [ -r /etc/openvpn/ports.env ] && . /etc/openvpn/ports.env
 OVPN_TCP_PORT="${OVPN_TCP_PORT:-1194}"
 OVPN_UDP_PORT="${OVPN_UDP_PORT:-1194}"
-DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+# Dirección del servidor en el .ovpn: el dominio de la instalación si
+# resuelve a la IP pública de este servidor; si no (sin dominio, dominio
+# detrás de un CDN como Cloudflare, que no deja pasar OpenVPN, o DNS sin
+# propagar), la IP pública. hostname -I daría la IP privada en la nube.
+PUBLIC_IP="$(curl -4 -s --max-time 3 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
+DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null)"
+if [ -z "$DOMAIN" ]; then
+  DOMAIN="$PUBLIC_IP"
+elif ! printf '%s' "$DOMAIN" | grep -Eq '^[0-9]+(\.[0-9]+){3}$'; then
+  RESOLVED="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR == 1 { print $1 }')"
+  if [ -n "$PUBLIC_IP" ] && [ "$RESOLVED" != "$PUBLIC_IP" ]; then
+    echo "ovpn-make-client: $DOMAIN no resuelve a $PUBLIC_IP; el .ovpn usa la IP." >&2
+    DOMAIN="$PUBLIC_IP"
+  fi
+fi
+[ -n "$DOMAIN" ] || { echo "ovpn-make-client: no se pudo determinar la dirección del servidor." >&2; exit 1; }
 [ -d "$EASYRSA_DIR/pki" ] || { echo "ovpn-make-client: no existe la PKI." >&2; exit 1; }
 cd "$EASYRSA_DIR" || exit 1
 export EASYRSA_BATCH=1

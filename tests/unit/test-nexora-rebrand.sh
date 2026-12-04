@@ -117,8 +117,10 @@ grep -Fq 'NexoraTunnel-Brook' "$ROOT/legacy/modules/6e-brook.sh" || fail "6e-bro
 grep -Fq 'Nexora Tunnel' "$ROOT/legacy/install-all.sh" || fail "install-all.sh no regenerado con 'Nexora Tunnel'"
 
 # --- (c3) lo que NO debía cambiar sigue intacto ---
-[[ "$(grep -c 'HTTP/1.1 101' "$MENU")" == 2 ]] \
-  || fail "la constante de protocolo 'HTTP/1.1 101' cambió en menu.sh (se esperaban 2)"
+# 5: change_status (2) + protect_setup (plantilla de proxy.js y las 2
+# líneas que conservan el mensaje de status personalizado).
+[[ "$(grep -c 'HTTP/1.1 101' "$MENU")" == 5 ]] \
+  || fail "la constante de protocolo 'HTTP/1.1 101' cambió en menu.sh (se esperaban 5)"
 grep -Fq 'echo "NexoraTunnel"' "$MENU" \
   || fail "la credencial obfs por defecto 'NexoraTunnel' cambió en menu.sh"
 grep -Fq '# nexora-tunnel-version:' "$MENU" \

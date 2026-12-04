@@ -81,7 +81,8 @@ phase0() {
     [[ "$_got" == "$_want" ]] && ok "splice: ${_k} tiene ${_want} guarda(s)" || fail "splice: ${_k} tiene ${_got} guarda(s), se esperaban ${_want}"
   done
   _got="$(grep -c 'if ! proto_is_installed ' "$MENU_SH" || true)"
-  [[ "$_got" == 16 ]] && ok "splice: 16 líneas NO INSTALADO en list_/show_" || fail "splice: ${_got} líneas NO INSTALADO, se esperaban 16"
+  # 17: la 17.ª es link_openvpn (enlace de descarga del .ovpn).
+  [[ "$_got" == 17 ]] && ok "splice: 17 líneas NO INSTALADO en list_/show_" || fail "splice: ${_got} líneas NO INSTALADO, se esperaban 17"
   grep -Fq '[${BLUE}06${NC}] Instalar protocolos' "$MENU_SH" && ok "splice: etiqueta 06" || fail "splice: etiqueta 06"
   grep -Fq '6|06) install_protocols_menu ;;' "$MENU_SH" && ok "splice: brazo case 06" || fail "splice: brazo case 06"
 }

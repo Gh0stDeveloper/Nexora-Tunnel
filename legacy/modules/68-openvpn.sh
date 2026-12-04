@@ -161,7 +161,22 @@ CLIENTS_DIR="/etc/openvpn/clients"
 [ -r /etc/openvpn/ports.env ] && . /etc/openvpn/ports.env
 OVPN_TCP_PORT="${OVPN_TCP_PORT:-1194}"
 OVPN_UDP_PORT="${OVPN_UDP_PORT:-1194}"
-DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+# Dirección del servidor en el .ovpn: el dominio de la instalación si
+# resuelve a la IP pública de este servidor; si no (sin dominio, dominio
+# detrás de un CDN como Cloudflare, que no deja pasar OpenVPN, o DNS sin
+# propagar), la IP pública. hostname -I daría la IP privada en la nube.
+PUBLIC_IP="$(curl -4 -s --max-time 3 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
+DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null)"
+if [ -z "$DOMAIN" ]; then
+  DOMAIN="$PUBLIC_IP"
+elif ! printf '%s' "$DOMAIN" | grep -Eq '^[0-9]+(\.[0-9]+){3}$'; then
+  RESOLVED="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR == 1 { print $1 }')"
+  if [ -n "$PUBLIC_IP" ] && [ "$RESOLVED" != "$PUBLIC_IP" ]; then
+    echo "ovpn-make-client: $DOMAIN no resuelve a $PUBLIC_IP; el .ovpn usa la IP." >&2
+    DOMAIN="$PUBLIC_IP"
+  fi
+fi
+[ -n "$DOMAIN" ] || { echo "ovpn-make-client: no se pudo determinar la dirección del servidor." >&2; exit 1; }
 [ -d "$EASYRSA_DIR/pki" ] || { echo "ovpn-make-client: no existe la PKI." >&2; exit 1; }
 cd "$EASYRSA_DIR" || exit 1
 export EASYRSA_BATCH=1

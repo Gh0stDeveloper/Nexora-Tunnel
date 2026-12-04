@@ -146,7 +146,12 @@ ssh_registry_del() {
   return 0
 }
 ssh_count_online() {
-  ps -eo args= 2>/dev/null | awk -v u="$1" '{ line=$0; sub(/^[[:space:]]+/, "", line); if (index(line, "sshd: " u "@") == 1) n++ } END { print n+0 }'
+  # Una conexión SSH autenticada = un proceso sshd (OpenSSH < 9.8) o
+  # sshd-session (>= 9.8, Ubuntu 26.04) que corre con el UID del usuario.
+  # Antes se buscaba "sshd: usuario@" en el título, que no aparece en las
+  # conexiones de las apps VPN (solo reenvío de puertos, sin sesión) ni en
+  # sshd-session: el monitor mostraba 0 conectados.
+  ps -o comm= -u "$1" 2>/dev/null | grep -cxE 'sshd|sshd-session' || true
 }
 
 # --- Límites por protocolo (ACC-H7) ---
@@ -432,6 +437,137 @@ xray_service_restart() {
   fi
   echo -e "${YELLOW}Advertencia: xray no se reinició; revisa 'systemctl status xray'. La configuración nueva quedó guardada pero no aplicada.${NC}"
   return 1
+}
+
+# --- Altas y bajas Xray en vivo (API HandlerService) ---
+# Reiniciar Xray corta TODAS sus conexiones (y las de SSH que entran por
+# el 443, que pasa por el dispatcher de Xray): si el administrador opera
+# el panel desde la VPN, su propia terminal se desconecta en cada alta.
+# Por eso las altas/bajas de usuarios se aplican en vivo con
+# `xray api adu|rmu` contra la API local, y solo se reinicia si la API no
+# está disponible (primera vez: se activa en la configuración).
+# Seguridad: la API no tiene autenticación y escucha en 127.0.0.1:10085,
+# alcanzable por cualquier proceso local, incluidos los túneles SSH y los
+# proxies (Xray, sing-box, Hysteria) que conectan en nombre de clientes.
+# Una regla de firewall solo deja conectar a procesos con el grupo
+# nexora-xray-api; el menú llama a `xray api` con ese grupo (setpriv).
+# Si la regla no puede asegurarse, no se usa la API.
+XRAY_API_ADDR="127.0.0.1:10085"
+XRAY_API_PORT="10085"
+XRAY_API_GROUP="nexora-xray-api"
+# El guardián se ejecuta como ExecStartPre de xray.service (estricto: si
+# no puede poner la regla, Xray no arranca con la API expuesta) y antes
+# de cada uso desde el menú. El instalador (50-xray.sh) escribe el mismo
+# script; tests/unit/test-xray-live.sh comprueba que sean idénticos.
+xray_api_install_guard() {
+  install -d -m 755 /usr/local/libexec /etc/systemd/system/xray.service.d 2>/dev/null || return 1
+  cat <<'EOF_XRAY_API_GUARD' > /usr/local/libexec/nexora-xray-api-guard
+#!/bin/bash
+# nexora-xray-api-guard — solo los procesos del grupo nexora-xray-api
+# pueden conectar a la API local de Xray (127.0.0.1:10085). Sin bloque
+# "api" en la configuración no hace nada.
+PORT=10085
+GROUP=nexora-xray-api
+CONFIG=/etc/xray/config.json
+if command -v jq >/dev/null 2>&1 && ! jq -e '.api.listen' "$CONFIG" >/dev/null 2>&1; then
+  exit 0
+fi
+command -v iptables >/dev/null 2>&1 || { echo "nexora-xray-api-guard: falta iptables" >&2; exit 1; }
+getent group "$GROUP" >/dev/null 2>&1 || groupadd -r "$GROUP" || exit 1
+gid=$(getent group "$GROUP" | cut -d: -f3)
+[[ -n "$gid" ]] || exit 1
+while iptables -D OUTPUT -o lo -p tcp --dport "$PORT" -m owner --gid-owner "$gid" -j ACCEPT 2>/dev/null; do :; done
+while iptables -D OUTPUT -o lo -p tcp --dport "$PORT" -j REJECT 2>/dev/null; do :; done
+iptables -I OUTPUT 1 -o lo -p tcp --dport "$PORT" -j REJECT || exit 1
+iptables -I OUTPUT 1 -o lo -p tcp --dport "$PORT" -m owner --gid-owner "$gid" -j ACCEPT || exit 1
+exit 0
+EOF_XRAY_API_GUARD
+  chmod 755 /usr/local/libexec/nexora-xray-api-guard
+  if [[ ! -f /etc/systemd/system/xray.service.d/nexora-api-guard.conf ]]; then
+    printf '[Service]\nExecStartPre=/usr/local/libexec/nexora-xray-api-guard\n' > /etc/systemd/system/xray.service.d/nexora-api-guard.conf
+    systemctl daemon-reload 2>/dev/null || true
+  fi
+}
+xray_api_guard() {
+  command -v setpriv >/dev/null 2>&1 || return 1
+  xray_api_install_guard && /usr/local/libexec/nexora-xray-api-guard >/dev/null 2>&1
+}
+xray_api_call() { # xray_api_call <args...> — con el grupo autorizado
+  local g=""
+  g=$(getent group "$XRAY_API_GROUP" | cut -d: -f3); [[ -n "$g" ]] || return 1
+  timeout 10 setpriv --reuid=0 --regid="$g" --clear-groups /usr/local/bin/xray api "$@" 2>&1
+}
+xray_api_ready() {
+  [[ -x /usr/local/bin/xray && -f /etc/xray/config.json ]] || return 1
+  jq -e --arg a "$XRAY_API_ADDR" '.api.listen == $a and ((.api.services // []) | index("HandlerService"))' /etc/xray/config.json >/dev/null 2>&1 || return 1
+  systemctl is-active --quiet xray 2>/dev/null || return 1
+  xray_api_guard
+}
+# xray_api_enable_config — agrega el bloque "api" a config.json (surte
+# efecto en el próximo reinicio). Solo si el firewall quedó asegurado.
+xray_api_enable_config() {
+  local tmp=""
+  jq -e '.api.listen' /etc/xray/config.json >/dev/null 2>&1 && return 0
+  command -v setpriv >/dev/null 2>&1 && command -v iptables >/dev/null 2>&1 || return 1
+  tmp=$(mktemp /etc/xray/.xray-api.XXXXXX.json) || return 1
+  jq --arg a "$XRAY_API_ADDR" '.api = {"tag": "api", "listen": $a, "services": ["HandlerService"]}' /etc/xray/config.json > "$tmp" 2>/dev/null \
+    && atomic_install_json "$tmp" /etc/xray/config.json 1 || return 1
+  # Sin regla de firewall no se deja la API activa.
+  if ! xray_api_guard; then
+    cp -p /etc/xray/config.json.backup /etc/xray/config.json 2>/dev/null || true
+    return 1
+  fi
+}
+# xray_user_tags <usuario> — etiquetas de los inbounds donde está.
+xray_user_tags() {
+  jq -r --arg u "$1" '.inbounds[] | select(((.settings.clients // []) + (.settings.users // [])) | any(.email == $u)) | .tag' /etc/xray/config.json 2>/dev/null
+}
+# xray_live_add <usuario> — carga en Xray, sin reiniciar, las entradas
+# del usuario que ya están en config.json. 0 solo si se cargaron todas.
+xray_live_add() {
+  local u="$1" tmp="" out="" want=0 got=""
+  xray_api_ready || return 1
+  tmp=$(mktemp /etc/xray/.xray-live.XXXXXX.json) || return 1
+  jq --arg u "$u" '{inbounds: [.inbounds[]
+      | select(((.settings.clients // []) + (.settings.users // [])) | any(.email == $u))
+      | if .settings.clients then .settings.clients |= map(select(.email == $u)) else . end
+      | if .settings.users then .settings.users |= map(select(.email == $u)) else . end]}' \
+    /etc/xray/config.json > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  want=$(jq '[.inbounds[] | ((.settings.clients // []) + (.settings.users // []))[]] | length' "$tmp" 2>/dev/null)
+  chmod 640 "$tmp" 2>/dev/null; chgrp "$XRAY_API_GROUP" "$tmp" 2>/dev/null
+  out=$(xray_api_call adu "--server=$XRAY_API_ADDR" "$tmp")
+  rm -f "$tmp"
+  got=$(sed -n 's/^Added \([0-9][0-9]*\) user(s) in total\.$/\1/p' <<< "$out")
+  [[ "${want:-0}" -gt 0 && "$got" == "$want" ]]
+}
+# xray_live_remove <usuario> <etiqueta>... — quita al usuario en vivo.
+xray_live_remove() {
+  local u="$1" t out="" n=0 want=0
+  shift
+  xray_api_ready || return 1
+  for t in "$@"; do
+    [[ -n "$t" ]] || continue
+    want=$((want + 1))
+    out=$(xray_api_call rmu "--server=$XRAY_API_ADDR" "-tag=$t" "$u")
+    grep -q '^Removed 1 user(s) in total\.$' <<< "$out" && n=$((n + 1))
+  done
+  (( want > 0 && n == want ))
+}
+# xray_apply_user_change add <usuario> | del <usuario> <etiquetas...>
+# Aplica en vivo; si no se puede, activa la API (si falta) y reinicia
+# avisando del corte.
+xray_apply_user_change() {
+  local op="$1" u="$2"
+  shift 2
+  if [[ "$op" == add ]] && xray_live_add "$u"; then
+    echo -e "${BLUE}✔ Aplicado en vivo: Xray no se reinició, nadie fue desconectado.${NC}"; return 0
+  fi
+  if [[ "$op" == del ]] && xray_live_remove "$u" "$@"; then
+    echo -e "${BLUE}✔ Aplicado en vivo: Xray no se reinició, nadie fue desconectado.${NC}"; return 0
+  fi
+  xray_api_enable_config >/dev/null 2>&1 || true
+  echo -e "${YELLOW}Aplicando con reinicio de Xray: las conexiones de Xray y de SSH por el 443 se cortan unos segundos (también la tuya si administras desde la VPN). Los próximos cambios se aplicarán en vivo.${NC}"
+  xray_service_restart
 }
 
 prompt_conn_limit() {
@@ -780,8 +916,8 @@ add_openvpn() {
     if atomic_append_db "$OVPN_USER_DB" "$new_user $new_user $exp_date"; then
       openvpn_limit_set "$new_user" "$_limit"
       echo -e "\n${BLUE}✔ Cuenta OpenVPN agregada. Expira: $exp_date${NC}"
-      echo -e "${YELLOW}Archivos del cliente: $OVPN_CLIENTS_DIR/$new_user-tcp.ovpn y $new_user-udp.ovpn${NC}"
-      echo -e "Ver el contenido con: Mostrar archivo .ovpn"
+      echo -e "${YELLOW}Archivos del cliente: $OVPN_CLIENTS_DIR/$new_user-tcp.ovpn y $new_user-udp.ovpn${NC}\n"
+      ovpn_publish "$new_user" || echo -e "Puedes generar el enlace luego con: Enlace de descarga (.ovpn)."
     else
       /usr/local/bin/ovpn-revoke-client "$new_user" 2>/dev/null || true
       echo -e "${RED}Error: no se pudo actualizar la base de usuarios de OpenVPN; certificado revocado.${NC}"
@@ -872,6 +1008,22 @@ show_openvpn() {
     echo -e "${BLUE}--- Archivo .ovpn UDP de $show_user (copiar tal cual) ---${NC}"
     cat "$OVPN_CLIENTS_DIR/$show_user-udp.ovpn"
   fi
+  pause_return
+}
+# link_openvpn — enlace de descarga del .ovpn (en lugar de copiar el
+# archivo completo desde la terminal).
+link_openvpn() {
+  if ! proto_is_installed openvpn; then proto_status_line openvpn "OpenVPN (TCP+UDP 1194)"; pause_return; return; fi
+  local sel_id sel_user total
+  [[ -s "$OVPN_USER_DB" ]] || { echo -e "${RED}No hay cuentas OpenVPN.${NC}"; pause_return; return; }
+  awk '{print " [" NR "] Usuario: " $1 " | Exp: " $3}' "$OVPN_USER_DB"
+  read -rp " ID de la cuenta: " sel_id
+  [[ "$sel_id" =~ ^[0-9]+$ ]] || { echo -e "${RED}ID inválido.${NC}"; pause_return; return; }
+  total=$(wc -l < "$OVPN_USER_DB")
+  (( sel_id >= 1 && sel_id <= total )) || { echo -e "${RED}ID fuera de rango.${NC}"; pause_return; return; }
+  sel_user=$(awk -v id="$sel_id" 'NR==id{print $1}' "$OVPN_USER_DB")
+  echo
+  ovpn_publish "$sel_user"
   pause_return
 }
 add_ikev2() {
@@ -2268,7 +2420,7 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   fi
   if (( _xray_changed == 1 )); then
-    xray_service_restart || true
+    xray_apply_user_change add "$user" || true
   fi
   pause_return
 }
@@ -2303,6 +2455,7 @@ list_xray() {
 }
 del_xray() {
   local user proto f _xtmp found _snap _xchanged
+  local -a _xtags=()
   list_xray
   read -rp " Nombre de usuario a eliminar: " user
   if ! valid_username "$user"; then echo -e "${RED}Error: Nombre de usuario inválido.${NC}"; pause_return; return; fi
@@ -2319,6 +2472,7 @@ del_xray() {
   echo -e "Respaldo previo: ${_snap} (restaurar: tar -xzf ${_snap} -C /)"
   _xtmp=$(mktemp /etc/xray/.xray-del.XXXXXX.json) || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return; }
   _xchanged=0
+  mapfile -t _xtags < <(xray_user_tags "$user")
   if [[ -f /etc/xray/config.json ]] && grep -qF "\"email\": \"$user\"" /etc/xray/config.json 2>/dev/null; then
     if jq --arg u "$user" '.inbounds |= map(if .settings.clients then .settings.clients |= map(select(.email != $u)) else . end | if .settings.users then .settings.users |= map(select(.email != $u)) else . end)' /etc/xray/config.json > "$_xtmp" 2>/dev/null \
       && atomic_install_json "$_xtmp" /etc/xray/config.json 1; then
@@ -2337,8 +2491,9 @@ del_xray() {
     atomic_remove_db_user "$f" "$user" || echo -e "${YELLOW}Advertencia: no se pudo actualizar $f.${NC}"
   done
   xray_limit_del "$user"
+  protect_db_forget "$user" vless vmess trojan
   if (( _xchanged == 1 )); then
-    xray_service_restart || true
+    xray_apply_user_change del "$user" "${_xtags[@]}" || true
   fi
   echo -e "${BLUE}✔ Usuario '$user' eliminado de Xray.${NC}"
   pause_return
@@ -2524,7 +2679,7 @@ add_xray_reality() {
   echo -e "\n${BLUE}[ VLESS + REALITY (8443) ]${NC}\n$(xray_reality_link "$uuid" "$user")"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   if (( _xray_changed == 1 )); then
-    xray_service_restart || true
+    xray_apply_user_change add "$user" || true
   fi
   pause_return
 }
@@ -2596,7 +2751,7 @@ add_xray_shadowsocks() {
   echo -e "\n${BLUE}[ SHADOWSOCKS (${_ss_port}) ]${NC}\n$(xray_ss_link "$_ss_method" "$_ss_key" "$_ss_port" "${user}-${_ss_label}")"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   if (( _xray_changed == 1 )); then
-    xray_service_restart || true
+    xray_apply_user_change add "$user" || true
   fi
   pause_return
 }
@@ -2813,6 +2968,7 @@ delete_user() {
   if userdel -r -f "$SELECTED_USER" 2>/dev/null || userdel -f "$SELECTED_USER" 2>/dev/null; then
     ssh_registry_del "$SELECTED_USER"
     ssh_limit_del "$SELECTED_USER"
+    protect_db_forget "$SELECTED_USER" ssh
     echo -e "${BLUE}✔ Usuario '$SELECTED_USER' eliminado.${NC}"
   else
     echo -e "${RED}Error: no se pudo eliminar '$SELECTED_USER'.${NC}"
@@ -4042,7 +4198,22 @@ CLIENTS_DIR="/etc/openvpn/clients"
 [ -r /etc/openvpn/ports.env ] && . /etc/openvpn/ports.env
 OVPN_TCP_PORT="${OVPN_TCP_PORT:-1194}"
 OVPN_UDP_PORT="${OVPN_UDP_PORT:-1194}"
-DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || hostname -I | awk '{print $1}')"
+# Dirección del servidor en el .ovpn: el dominio de la instalación si
+# resuelve a la IP pública de este servidor; si no (sin dominio, dominio
+# detrás de un CDN como Cloudflare, que no deja pasar OpenVPN, o DNS sin
+# propagar), la IP pública. hostname -I daría la IP privada en la nube.
+PUBLIC_IP="$(curl -4 -s --max-time 3 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
+DOMAIN="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null)"
+if [ -z "$DOMAIN" ]; then
+  DOMAIN="$PUBLIC_IP"
+elif ! printf '%s' "$DOMAIN" | grep -Eq '^[0-9]+(\.[0-9]+){3}$'; then
+  RESOLVED="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR == 1 { print $1 }')"
+  if [ -n "$PUBLIC_IP" ] && [ "$RESOLVED" != "$PUBLIC_IP" ]; then
+    echo "ovpn-make-client: $DOMAIN no resuelve a $PUBLIC_IP; el .ovpn usa la IP." >&2
+    DOMAIN="$PUBLIC_IP"
+  fi
+fi
+[ -n "$DOMAIN" ] || { echo "ovpn-make-client: no se pudo determinar la dirección del servidor." >&2; exit 1; }
 [ -d "$EASYRSA_DIR/pki" ] || { echo "ovpn-make-client: no existe la PKI." >&2; exit 1; }
 cd "$EASYRSA_DIR" || exit 1
 export EASYRSA_BATCH=1
@@ -5181,6 +5352,587 @@ change_banner() {
 }
 
 # --- Advanced / Danger Zone ---
+# --- Protección de cuentas (firma HMAC de la app Nexora Tunnel VPN) ---
+# Una cuenta protegida solo conecta desde la app que envía la cabecera
+#   X-Nexora-Auth: v1.<hex HMAC-SHA256(clave, "nexora-v1:" + credencial)>
+# (credencial = usuario SSH, UUID VLESS/VMess o contraseña Trojan). La
+# firma es fija por cuenta porque Xray manda cabeceras estáticas.
+#  - SSH: el sshd principal niega el grupo nexora-protected; el proxy
+#    WebSocket (proxy.js) solo pasa al sshd protegido (127.0.0.1:10022)
+#    si la firma es válida. Directo, SSL, Squid y SlowDNS quedan cerrados.
+#  - Xray: la cuenta sale de todos los inbounds y entra en los nx-* (WS y
+#    HTTPUpgrade), detrás de la compuerta nexora-gate (127.0.0.1:10200),
+#    que rechaza con 404 toda petición sin firma válida. Reality, gRPC,
+#    XHTTP y Shadowsocks quedan cerrados para esa cuenta.
+# La clave se escribe oculta, se guarda 0640 root:nexora-gate y no se
+# muestra nunca (solo una huella para compararla con la de la app).
+PROTECT_DIR="/etc/nexora-tunnel/protect"
+PROTECT_KEY="$PROTECT_DIR/hmac.key"
+PROTECT_DB="$PROTECT_DIR/accounts.tsv"
+PROTECT_SAVED="$PROTECT_DIR/saved"
+PROTECT_GROUP="nexora-protected"
+PROTECT_GATE_GROUP="nexora-gate"
+PROTECT_SSHD_PORT=10022
+PROTECT_GATE_PORT=10200
+PROTECT_SSHD_CONF="/etc/ssh/sshd_config_nexora_protected"
+PROTECT_JS_DIR="/etc/socksproxy"
+PROTECT_WS_PORTS=(10080 25 2082 2086)
+# etiqueta puerto ruta red protocolo
+PROTECT_INBOUNDS=(
+  "nx-vless-ws 10201 /nx-vless ws vless"
+  "nx-vmess-ws 10202 /nx-vmess ws vmess"
+  "nx-trojan-ws 10203 /nx-trojan ws trojan"
+  "nx-vless-hup 10204 /nx-vless-hup httpupgrade vless"
+  "nx-vmess-hup 10205 /nx-vmess-hup httpupgrade vmess"
+)
+
+protect_key_set() { [[ -s "$PROTECT_KEY" ]]; }
+protect_fingerprint() { # huella pública de la clave (no la revela)
+  protect_key_set || { echo "sin clave"; return; }
+  { printf 'nexora-fp:'; cat "$PROTECT_KEY"; } | sha256sum | cut -c1-12
+}
+protect_is_protected() { awk -F'\t' -v u="$1" '$2 == u { f = 1 } END { exit !f }' "$PROTECT_DB" 2>/dev/null; }
+protect_kinds() { awk -F'\t' -v u="$1" '$2 == u { printf "%s%s", s, $1; s = " " }' "$PROTECT_DB" 2>/dev/null; }
+protect_cred() { awk -F'\t' -v u="$1" -v k="$2" '$1 == k && $2 == u { print $3; exit }' "$PROTECT_DB" 2>/dev/null; }
+
+protect_write_auth_js() {
+cat <<'EOF_NEXORA_AUTH'
+'use strict';
+// Firma de la app Nexora Tunnel VPN (cabecera X-Nexora-Auth).
+const fs = require('fs');
+const crypto = require('crypto');
+const KEY = '/etc/nexora-tunnel/protect/hmac.key';
+const DB = '/etc/nexora-tunnel/protect/accounts.tsv';
+let stamp = null;
+let tokens = new Set();
+function load() {
+  let s = '';
+  try {
+    const a = fs.statSync(KEY), b = fs.statSync(DB);
+    s = [a.mtimeMs, a.size, b.mtimeMs, b.size].join(':');
+  } catch (e) { stamp = null; tokens = new Set(); return tokens; }
+  if (s === stamp) return tokens;
+  const t = new Set();
+  try {
+    const key = fs.readFileSync(KEY, 'utf8').trim();
+    if (key.length >= 32) {
+      for (const line of fs.readFileSync(DB, 'utf8').split('\n')) {
+        const f = line.split('\t');
+        if (f.length >= 3 && f[2].trim() !== '') {
+          t.add('v1.' + crypto.createHmac('sha256', key).update('nexora-v1:' + f[2].trim()).digest('hex'));
+        }
+      }
+    }
+  } catch (e) { /* sin clave legible: nada pasa como protegido */ }
+  stamp = s; tokens = t;
+  return t;
+}
+function headerToken(head) {
+  const m = /\r?\nx-nexora-auth:[ \t]*([^\r\n]*)/i.exec(head);
+  return m ? m[1].trim() : '';
+}
+function valid(head) {
+  const tok = headerToken(head);
+  return tok !== '' && load().has(tok);
+}
+module.exports = { valid, headerToken, load };
+EOF_NEXORA_AUTH
+}
+
+protect_write_proxy_js() { # proxy.js del SSH-WebSocket (__SSH_PORT__ se sustituye)
+cat <<'EOF_WS_PROXY'
+const net = require('net');
+const auth = require('./nexora-auth.js');
+process.on('uncaughtException', (err) => { console.error('Unhandled Exception:', err); });
+const TARGET_HOST = '127.0.0.1'; const TARGET_PORT = __SSH_PORT__; const PROTECTED_PORT = 10022;
+const LISTEN_PORT = parseInt(process.argv[2]);
+if (!LISTEN_PORT) { process.exit(1); }
+const handleConnection = (clientSocket) => {
+    clientSocket.once('data', (data) => {
+        // Con firma válida de la app se entra al sshd de cuentas protegidas.
+        let port = TARGET_PORT;
+        try { if (auth.valid(data.toString('latin1'))) port = PROTECTED_PORT; } catch (e) { port = TARGET_PORT; }
+        const targetSocket = net.connect(port, TARGET_HOST, () => {
+            clientSocket.write('HTTP/1.1 101 <font color="yellow">Nexora Tunnel</font>\r\n\r\n');
+            clientSocket.pipe(targetSocket); targetSocket.pipe(clientSocket);
+        });
+        targetSocket.on('error', () => clientSocket.destroy());
+        targetSocket.on('close', () => clientSocket.destroy());
+    });
+    clientSocket.on('error', () => {}); clientSocket.on('close', () => {});
+};
+const server = net.createServer(handleConnection);
+server.listen(LISTEN_PORT, '0.0.0.0', () => { console.log(`WS Proxy active on isolated port ${LISTEN_PORT}`); });
+EOF_WS_PROXY
+}
+
+protect_write_gate_js() {
+cat <<'EOF_NEXORA_GATE'
+'use strict';
+// Compuerta de cuentas Xray protegidas: Xray reenvía aquí (fallback con
+// PROXY v2) las rutas /nx-*; solo pasa la petición con firma válida.
+const net = require('net');
+const auth = require('./nexora-auth.js');
+process.on('uncaughtException', (e) => { console.error('nexora-gate:', e && e.message); });
+const LISTEN = 10200;
+const ROUTES = { '/nx-vless': 10201, '/nx-vmess': 10202, '/nx-trojan': 10203, '/nx-vless-hup': 10204, '/nx-vmess-hup': 10205 };
+const SIG = Buffer.from([0x0d, 0x0a, 0x0d, 0x0a, 0x00, 0x0d, 0x0a, 0x51, 0x55, 0x49, 0x54, 0x0a]);
+const MAX = 16384;
+net.createServer((c) => {
+  let buf = Buffer.alloc(0);
+  let done = false;
+  c.setTimeout(15000, () => c.destroy());
+  const deny = () => {
+    done = true;
+    c.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+  };
+  const onData = (d) => {
+    if (done) return;
+    buf = Buffer.concat([buf, d]);
+    if (buf.length > MAX) return deny();
+    let off = 0;
+    if (buf.length < 12 && SIG.subarray(0, buf.length).equals(buf)) return;
+    if (buf.subarray(0, 12).equals(SIG)) {
+      if (buf.length < 16) return;
+      off = 16 + buf.readUInt16BE(14);
+      if (buf.length < off) return;
+    }
+    const end = buf.indexOf('\r\n\r\n', off, 'latin1');
+    if (end < 0) return;
+    const head = buf.subarray(off, end + 2).toString('latin1');
+    const m = /^[A-Z]+ ([^ ?\r\n]*)[^\r\n]* HTTP\/1\.[01]\r\n/.exec(head);
+    const port = m ? ROUTES[m[1]] : undefined;
+    if (!port || !auth.valid(head)) return deny();
+    done = true;
+    c.removeListener('data', onData);
+    c.pause();
+    c.setTimeout(0);
+    const t = net.connect(port, '127.0.0.1', () => { t.write(buf); c.pipe(t); t.pipe(c); });
+    t.on('error', () => c.destroy());
+    t.on('close', () => c.destroy());
+    c.on('close', () => t.destroy());
+  };
+  c.on('data', onData);
+  c.on('error', () => {});
+}).listen(LISTEN, '127.0.0.1');
+EOF_NEXORA_GATE
+}
+
+# protect_ssh_port — puerto del sshd principal al que va el SSH-WebSocket.
+protect_ssh_port() {
+  local p=""
+  p=$(sed -n 's/.*const TARGET_PORT = \([0-9][0-9]*\);.*/\1/p' "$PROTECT_JS_DIR/proxy.js" 2>/dev/null | head -n1)
+  [[ -n "$p" ]] || p=$(awk '$1 == "Port" { print $2; exit }' /etc/ssh/sshd_config 2>/dev/null)
+  printf '%s' "${p:-22}"
+}
+
+protect_sshd_bin() { command -v sshd 2>/dev/null || printf '/usr/sbin/sshd'; }
+
+protect_install_file() { # protect_install_file <destino> <modo> — lee stdin; 0 si cambió
+  local dst="$1" mode="$2" tmp=""
+  tmp=$(mktemp "${dst}.XXXXXX") || return 2
+  cat > "$tmp"
+  if [[ -f "$dst" ]] && cmp -s "$tmp" "$dst"; then rm -f "$tmp"; return 1; fi
+  chmod "$mode" "$tmp" && mv -f "$tmp" "$dst" || { rm -f "$tmp"; return 2; }
+  return 0
+}
+
+# protect_setup — instala (idempotente) grupos, compuerta, sshd protegido,
+# proxy.js con firma e inbounds nx-* de Xray. Avisa antes de cada corte.
+protect_setup() {
+  local ssh_port changed_ws=0 tmp="" p sshd rc=0 spec tag port path net proto status101=""
+  command -v node >/dev/null 2>&1 || { CLIENT_ERR="Node.js no está instalado (lo usa el proxy WebSocket)"; return 1; }
+  [[ -f /etc/xray/config.json ]] || { CLIENT_ERR="Xray no está instalado"; return 1; }
+  getent group "$PROTECT_GATE_GROUP" >/dev/null 2>&1 || groupadd -r "$PROTECT_GATE_GROUP" || { CLIENT_ERR="no se pudo crear el grupo $PROTECT_GATE_GROUP"; return 1; }
+  getent group "$PROTECT_GROUP" >/dev/null 2>&1 || groupadd -r "$PROTECT_GROUP" || { CLIENT_ERR="no se pudo crear el grupo $PROTECT_GROUP"; return 1; }
+  install -d -m 750 -o root -g "$PROTECT_GATE_GROUP" "$PROTECT_DIR" 2>/dev/null || install -d -m 750 "$PROTECT_DIR"
+  install -d -m 700 "$PROTECT_SAVED"
+  [[ -f "$PROTECT_DB" ]] || : > "$PROTECT_DB"
+  chown root:"$PROTECT_GATE_GROUP" "$PROTECT_DB" 2>/dev/null; chmod 640 "$PROTECT_DB"
+  install -d -m 755 "$PROTECT_JS_DIR"
+
+  # 1) Archivos JS (el proxy.js conserva el puerto SSH actual).
+  ssh_port=$(protect_ssh_port)
+  protect_write_auth_js | protect_install_file "$PROTECT_JS_DIR/nexora-auth.js" 644; rc=$?
+  (( rc == 2 )) && { CLIENT_ERR="no se pudo escribir nexora-auth.js"; return 1; }
+  (( rc == 0 )) && changed_ws=1
+  # Se conserva el mensaje de status personalizado (opción «Cambiar
+  # Mensaje de Status»): la línea 101 actual reemplaza a la de la plantilla.
+  status101=$(grep -m1 "clientSocket.write('HTTP/1.1 101" "$PROTECT_JS_DIR/proxy.js" 2>/dev/null)
+  protect_write_proxy_js | sed "s/__SSH_PORT__/$ssh_port/" \
+    | L="$status101" awk 'index($0, "clientSocket.write(\047HTTP/1.1 101") && ENVIRON["L"] != "" { print ENVIRON["L"]; next } { print }' \
+    | protect_install_file "$PROTECT_JS_DIR/proxy.js" 644; rc=$?
+  (( rc == 2 )) && { CLIENT_ERR="no se pudo escribir proxy.js"; return 1; }
+  (( rc == 0 )) && changed_ws=1
+  protect_write_gate_js | protect_install_file "$PROTECT_JS_DIR/nexora-gate.js" 644 || true
+
+  # 2) Unidades: compuerta, sshd protegido y grupo de lectura para ws-proxy.
+  install -d -m 755 /etc/systemd/system/ws-proxy@.service.d
+  printf '[Service]\nSupplementaryGroups=%s\n' "$PROTECT_GATE_GROUP" \
+    | protect_install_file /etc/systemd/system/ws-proxy@.service.d/nexora-protect.conf 644 && changed_ws=1
+  cat <<EOF_GATE_UNIT | protect_install_file /etc/systemd/system/nexora-gate.service 644 || true
+[Unit]
+Description=Nexora Tunnel: compuerta de cuentas protegidas (Xray)
+After=network-online.target
+
+[Service]
+Type=simple
+User=nobody
+Group=nogroup
+SupplementaryGroups=$PROTECT_GATE_GROUP
+WorkingDirectory=$PROTECT_JS_DIR
+ExecStart=/usr/bin/node $PROTECT_JS_DIR/nexora-gate.js
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+SyslogIdentifier=nexora-gate
+
+[Install]
+WantedBy=multi-user.target
+EOF_GATE_UNIT
+  sshd=$(protect_sshd_bin)
+  cat <<EOF_SSHD_CONF | protect_install_file "$PROTECT_SSHD_CONF" 600 || true
+# Nexora Tunnel: sshd solo para cuentas protegidas. Solo escucha en
+# local; se llega a él por el proxy WebSocket con firma válida.
+ListenAddress 127.0.0.1:$PROTECT_SSHD_PORT
+AddressFamily inet
+HostKey /etc/ssh/ssh_host_rsa_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+HostKey /etc/ssh/ssh_host_ed25519_key
+PidFile /run/nexora-sshd-protected.pid
+AllowGroups $PROTECT_GROUP
+PermitRootLogin no
+PubkeyAuthentication no
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+UsePAM yes
+X11Forwarding no
+PrintMotd no
+MaxStartups 10:30:60
+LoginGraceTime 30
+ClientAliveInterval 120
+ClientAliveCountMax 3
+UseDNS no
+Banner /etc/nexora-tunnel-banner
+LogLevel INFO
+EOF_SSHD_CONF
+  cat <<EOF_SSHD_UNIT | protect_install_file /etc/systemd/system/nexora-sshd-protected.service 644 || true
+[Unit]
+Description=Nexora Tunnel: SSH de cuentas protegidas (solo local)
+After=network.target
+
+[Service]
+ExecStartPre=/usr/bin/install -d -m 755 /run/sshd
+ExecStartPre=$sshd -t -f $PROTECT_SSHD_CONF
+ExecStart=$sshd -D -f $PROTECT_SSHD_CONF
+KillMode=process
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target
+EOF_SSHD_UNIT
+
+  # 3) sshd principal: niega el grupo protegido (antes de cualquier Match).
+  if ! grep -qx "DenyGroups $PROTECT_GROUP" /etc/ssh/sshd_config 2>/dev/null; then
+    cp -p /etc/ssh/sshd_config /etc/ssh/sshd_config.bak-protect 2>/dev/null || { CLIENT_ERR="no se pudo respaldar sshd_config"; return 1; }
+    sed -i "1i DenyGroups $PROTECT_GROUP" /etc/ssh/sshd_config
+    if ! "$sshd" -t 2>/dev/null; then
+      cp -p /etc/ssh/sshd_config.bak-protect /etc/ssh/sshd_config
+      CLIENT_ERR="sshd rechazó DenyGroups; se restauró sshd_config"; return 1
+    fi
+    systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+  fi
+
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl enable nexora-gate nexora-sshd-protected >/dev/null 2>&1 || true
+  systemctl restart nexora-gate nexora-sshd-protected 2>/dev/null || { CLIENT_ERR="no arrancó nexora-gate o nexora-sshd-protected (revisa journalctl)"; return 1; }
+  if (( changed_ws )); then
+    echo -e "${YELLOW}Se actualiza el proxy SSH-WebSocket: las sesiones SSH por WebSocket se cortan unos segundos.${NC}"
+    for p in "${PROTECT_WS_PORTS[@]}"; do
+      systemctl is-enabled --quiet "ws-proxy@$p" 2>/dev/null && systemctl restart "ws-proxy@$p" 2>/dev/null
+    done
+  fi
+
+  # 4) Xray: inbounds nx-* y fallbacks /nx-* hacia la compuerta.
+  if ! jq -e '[.inbounds[].tag] | index("nx-vless-ws")' /etc/xray/config.json >/dev/null 2>&1; then
+    nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { CLIENT_ERR="no se pudo bloquear la configuración de Xray"; return 1; }
+    tmp=$(mktemp /etc/xray/.xray-protect.XXXXXX.json) || { nexora_tunnel_lock_release; CLIENT_ERR="no se pudo crear el temporal de Xray"; return 1; }
+    local nx="[]" fb="[]"
+    for spec in "${PROTECT_INBOUNDS[@]}"; do
+      read -r tag port path net proto <<< "$spec"
+      nx=$(jq -c --arg tag "$tag" --argjson port "$port" --arg path "$path" --arg net "$net" --arg proto "$proto" '. + [{
+          tag: $tag, listen: "127.0.0.1", port: $port, protocol: $proto,
+          settings: (if $proto == "trojan" then {clients: []} elif $proto == "vless" then {clients: [], decryption: "none"} else {clients: []} end),
+          streamSettings: ({network: $net, security: "none", sockopt: {acceptProxyProtocol: true}}
+            + (if $net == "ws" then {wsSettings: {path: $path}} else {httpupgradeSettings: {path: $path, host: ""}} end))
+        }]' <<< "$nx")
+      fb=$(jq -c --arg path "$path" --argjson gate "$PROTECT_GATE_PORT" '. + [{path: $path, dest: $gate, xver: 2}]' <<< "$fb")
+    done
+    if jq --argjson nx "$nx" --argjson fb "$fb" '
+          .inbounds |= (map(if (.tag == "vless-tls-dispatcher" or .tag == "vless-plain-public") and .settings.fallbacks
+                then .settings.fallbacks = ($fb + (.settings.fallbacks | map(select((.path // "") | startswith("/nx-") | not))))
+                else . end) + $nx)' /etc/xray/config.json > "$tmp" 2>/dev/null \
+        && atomic_install_json "$tmp" /etc/xray/config.json 1; then
+      nexora_tunnel_lock_release
+      echo -e "${YELLOW}Se agregan a Xray las entradas protegidas: Xray se reinicia una vez (las conexiones se cortan unos segundos).${NC}"
+      xray_api_enable_config >/dev/null 2>&1 || true
+      xray_service_restart
+    else
+      rm -f "$tmp"; nexora_tunnel_lock_release
+      CLIENT_ERR="no se pudo agregar las entradas protegidas a Xray"; return 1
+    fi
+  fi
+  return 0
+}
+
+# protect_read_key — lee la clave sin eco. ÚNICA lectura oculta del
+# panel: lo pidió el dueño del producto, la clave nunca se muestra.
+protect_read_key() {
+  local k1="" k2=""
+  IFS= read -rsp " Clave del producto (no se muestra): " k1; echo  # hmac-oculta
+  IFS= read -rsp " Repítela: " k2; echo  # hmac-oculta
+  if [[ "$k1" != "$k2" ]]; then echo -e "${RED}Error: las dos entradas no coinciden.${NC}"; return 1; fi
+  if (( ${#k1} < 32 )) || [[ "$k1" =~ [[:space:]] ]]; then
+    echo -e "${RED}Error: la clave debe tener al menos 32 caracteres y no llevar espacios.${NC}"; return 1
+  fi
+  PROTECT_NEW_KEY="$k1"
+}
+
+protect_set_key() {
+  local tmp="" ans=""
+  if protect_key_set; then
+    echo -e "${YELLOW}Ya hay una clave (huella $(protect_fingerprint)). Si la cambias, la app debe llevar la nueva o las cuentas protegidas dejarán de conectar.${NC}"
+    read -rp " ¿Reemplazarla? [s/N]: " ans
+    [[ "$ans" =~ ^[SsYy]$ ]] || return 0
+  fi
+  PROTECT_NEW_KEY=""
+  protect_read_key || return 1
+  CLIENT_ERR=""
+  protect_setup || { echo -e "${RED}Error: ${CLIENT_ERR}.${NC}"; PROTECT_NEW_KEY=""; return 1; }
+  tmp=$(umask 077; mktemp "$PROTECT_DIR/.key.XXXXXX") || { PROTECT_NEW_KEY=""; return 1; }
+  printf '%s' "$PROTECT_NEW_KEY" > "$tmp"
+  PROTECT_NEW_KEY=""
+  chown root:"$PROTECT_GATE_GROUP" "$tmp" 2>/dev/null; chmod 640 "$tmp"
+  mv -f "$tmp" "$PROTECT_KEY"
+  echo -e "${BLUE}✔ Clave guardada (no se mostrará). Huella: $(protect_fingerprint) — debe coincidir con la de la app.${NC}"
+}
+
+# protect_xray_saved_json <usuario> — entradas actuales fuera de nx-*.
+protect_xray_saved_json() {
+  jq -c --arg u "$1" '[.inbounds[] | select(.tag | startswith("nx-") | not) | . as $i
+      | ((.settings.clients // [])[] | select(.email == $u) | {tag: $i.tag, key: "clients", client: .}),
+        ((.settings.users // [])[] | select(.email == $u) | {tag: $i.tag, key: "users", client: .})]' /etc/xray/config.json 2>/dev/null
+}
+
+protect_xray_apply() { # protect_xray_apply <usuario> <etiquetas anteriores...>
+  local u="$1"; shift
+  if xray_live_remove "$u" "$@" && xray_live_add "$u"; then
+    echo -e "${BLUE}✔ Aplicado en vivo: Xray no se reinició.${NC}"; return 0
+  fi
+  echo -e "${YELLOW}Aplicando con reinicio de Xray: las conexiones de Xray y de SSH por el 443 se cortan unos segundos.${NC}"
+  xray_service_restart
+}
+
+protect_db_set() { # protect_db_set <tipo> <usuario> <credencial>
+  local tmp=""
+  tmp=$(mktemp "$PROTECT_DIR/.db.XXXXXX") || return 1
+  awk -F'\t' -v k="$1" -v u="$2" '!($1 == k && $2 == u)' "$PROTECT_DB" > "$tmp" 2>/dev/null
+  printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$tmp"
+  chown root:"$PROTECT_GATE_GROUP" "$tmp" 2>/dev/null; chmod 640 "$tmp"
+  mv -f "$tmp" "$PROTECT_DB"
+}
+protect_db_forget() { # protect_db_forget <usuario> [tipos...] — sin tipos, todos
+  local u="$1" tmp="" kinds=""
+  shift
+  kinds=" $* "
+  [[ -f "$PROTECT_DB" ]] || return 0
+  tmp=$(mktemp "$PROTECT_DIR/.db.XXXXXX") || return 1
+  awk -F'\t' -v u="$u" -v k="$kinds" '!($2 == u && (k == "  " || index(k, " " $1 " ")))' "$PROTECT_DB" > "$tmp" 2>/dev/null
+  chown root:"$PROTECT_GATE_GROUP" "$tmp" 2>/dev/null; chmod 640 "$tmp"
+  mv -f "$tmp" "$PROTECT_DB"
+  [[ "$kinds" == "  " || "$kinds" == *" vless "* ]] && rm -f "$PROTECT_SAVED/$u.json"
+  return 0
+}
+
+# protect_account_apply <usuario> — protege SSH y Xray del usuario.
+protect_account_apply() {
+  local u="$1" saved="" tmp="" c="" any=0 kind="" tag="" field="" cred=""
+  local -a old=()
+  if protect_is_panel_ssh "$u"; then
+    usermod -aG "$PROTECT_GROUP" "$u" 2>/dev/null || { CLIENT_ERR="no se pudo agregar $u al grupo $PROTECT_GROUP"; return 1; }
+    protect_db_set ssh "$u" "$u" || return 1
+    pkill -TERM -u "$u" 2>/dev/null || true
+    any=1
+  fi
+  if jq -e --arg u "$u" '[.inbounds[] | ((.settings.clients // []) + (.settings.users // []))[] | select(.email == $u)] | length > 0' /etc/xray/config.json >/dev/null 2>&1; then
+    nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { CLIENT_ERR="no se pudo bloquear la configuración de Xray"; return 1; }
+    mapfile -t old < <(xray_user_tags "$u" | grep -v '^nx-')
+    saved=$(protect_xray_saved_json "$u")
+    if [[ "$saved" != "[]" && -n "$saved" ]]; then
+      (umask 077; printf '%s\n' "$saved" > "$PROTECT_SAVED/$u.json")
+      tmp=$(mktemp /etc/xray/.xray-protect.XXXXXX.json) || { nexora_tunnel_lock_release; return 1; }
+      if ! jq --arg u "$u" --argjson s "$saved" '
+            def pick(t): ([$s[] | select(.tag == t) | .client] | first) // null;
+            pick("vless-ws") as $vl | pick("vmess-ws") as $vm | pick("trojan-ws") as $tr
+            | .inbounds |= map(
+                if (.tag | startswith("nx-")) then
+                  (.settings.clients = ((.settings.clients // []) | map(select(.email != $u)))
+                    + (if .protocol == "vless" and $vl != null then [$vl | del(.flow)]
+                       elif .protocol == "vmess" and $vm != null then [$vm]
+                       elif .protocol == "trojan" and $tr != null then [$tr] else [] end))
+                else
+                  (if .settings.clients then .settings.clients |= map(select(.email != $u)) else . end
+                   | if .settings.users then .settings.users |= map(select(.email != $u)) else . end)
+                end)' /etc/xray/config.json > "$tmp" 2>/dev/null \
+          || ! atomic_install_json "$tmp" /etc/xray/config.json 1; then
+        rm -f "$tmp"; nexora_tunnel_lock_release
+        CLIENT_ERR="no se pudo mover la cuenta Xray a las entradas protegidas"; return 1
+      fi
+      nexora_tunnel_lock_release
+      for c in vless:vless-ws:id vmess:vmess-ws:id trojan:trojan-ws:password; do
+        IFS=: read -r kind tag field <<< "$c"
+        cred=$(jq -r --arg t "$tag" --arg f "$field" '[.[] | select(.tag == $t) | .client[$f]] | first // empty' <<< "$saved")
+        [[ -n "$cred" ]] && protect_db_set "$kind" "$u" "$cred"
+      done
+      protect_xray_apply "$u" "${old[@]}"
+      any=1
+    else
+      nexora_tunnel_lock_release
+    fi
+  fi
+  (( any )) || { CLIENT_ERR="'$u' no tiene cuenta SSH ni Xray"; return 1; }
+}
+
+# protect_account_remove <usuario> — devuelve la cuenta a su estado normal.
+protect_account_remove() {
+  local u="$1" saved="" tmp=""
+  local -a nxold=()
+  if [[ " $(protect_kinds "$u") " == *" ssh "* ]]; then
+    gpasswd -d "$u" "$PROTECT_GROUP" >/dev/null 2>&1 || true
+  fi
+  if [[ -s "$PROTECT_SAVED/$u.json" && -f /etc/xray/config.json ]]; then
+    saved=$(cat "$PROTECT_SAVED/$u.json")
+    nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { CLIENT_ERR="no se pudo bloquear la configuración de Xray"; return 1; }
+    mapfile -t nxold < <(xray_user_tags "$u" | grep '^nx-')
+    tmp=$(mktemp /etc/xray/.xray-protect.XXXXXX.json) || { nexora_tunnel_lock_release; return 1; }
+    if ! jq --arg u "$u" --argjson s "$saved" '.inbounds |= map(. as $i
+          | if (.tag | startswith("nx-")) then .settings.clients |= map(select(.email != $u))
+            else reduce ($s[] | select(.tag == $i.tag)) as $e (.;
+              .settings[$e.key] = (((.settings[$e.key]) // []) | map(select(.email != $u))) + [$e.client])
+            end)' /etc/xray/config.json > "$tmp" 2>/dev/null \
+        || ! atomic_install_json "$tmp" /etc/xray/config.json 1; then
+      rm -f "$tmp"; nexora_tunnel_lock_release
+      CLIENT_ERR="no se pudo restaurar la cuenta Xray"; return 1
+    fi
+    nexora_tunnel_lock_release
+    protect_xray_apply "$u" "${nxold[@]}"
+  fi
+  protect_db_forget "$u"
+}
+
+# protect_is_panel_ssh <usuario> — cuenta SSH creada por el panel
+# (shell /bin/false); nunca root ni usuarios administrativos.
+protect_is_panel_ssh() {
+  [[ "$1" != root ]] || return 1
+  [[ "$(getent passwd "$1" 2>/dev/null | cut -d: -f7)" == /bin/false ]]
+}
+
+# protect_links <usuario> — enlaces de las entradas protegidas.
+protect_links() {
+  local u="$1" cred="" vm=""
+  if [[ -n "$(protect_cred "$u" ssh)" ]]; then
+    printf 'SSH WebSocket protegido\twss://%s:443 y ws://%s:80 — usuario %s (solo app Nexora)\n' "$DOMAIN" "$DOMAIN" "$u"
+  fi
+  cred=$(protect_cred "$u" vless)
+  if [[ -n "$cred" ]]; then
+    printf 'VLESS WS TLS protegido (443)\tvless://%s@%s:443?type=ws&security=tls&encryption=none&path=%%2Fnx-vless&host=%s&sni=%s%s#%s-NX-VLESS-WS\n' "$cred" "$DOMAIN" "$DOMAIN" "$DOMAIN" "${INSECURE_PARAM:-}" "$u"
+    printf 'VLESS HTTPUpgrade TLS protegido (443)\tvless://%s@%s:443?type=httpupgrade&security=tls&encryption=none&path=%%2Fnx-vless-hup&host=%s&sni=%s%s#%s-NX-VLESS-HUP\n' "$cred" "$DOMAIN" "$DOMAIN" "$DOMAIN" "${INSECURE_PARAM:-}" "$u"
+  fi
+  cred=$(protect_cred "$u" vmess)
+  if [[ -n "$cred" ]]; then
+    vm="{\"v\":\"2\",\"ps\":\"${u}-NX-VMESS-WS\",\"add\":\"${DOMAIN}\",\"port\":\"443\",\"id\":\"${cred}\",\"aid\":\"0\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"${DOMAIN}\",\"path\":\"/nx-vmess\",\"tls\":\"tls\",\"sni\":\"${DOMAIN}\"}"
+    printf 'VMess WS TLS protegido (443)\tvmess://%s\n' "$(printf '%s' "$vm" | base64 -w 0)"
+  fi
+  cred=$(protect_cred "$u" trojan)
+  if [[ -n "$cred" ]]; then
+    printf 'Trojan WS TLS protegido (443)\ttrojan://%s@%s:443?type=ws&security=tls&path=%%2Fnx-trojan&host=%s&sni=%s%s#%s-NX\n' "$cred" "$DOMAIN" "$DOMAIN" "$DOMAIN" "${INSECURE_PARAM:-}" "$u"
+  fi
+}
+
+protect_list() {
+  local u="" k=""
+  if [[ ! -s "$PROTECT_DB" ]]; then echo "  No hay cuentas protegidas."; return; fi
+  printf '  %s\n' "$(pad_right "CUENTA" 18)$(pad_right "PROTEGIDO EN" 26)SSH EN LÍNEA"
+  while read -r u; do
+    k=$(protect_kinds "$u" | sed -e 's/ssh/SSH/' -e 's/vless/VLESS/' -e 's/vmess/VMess/' -e 's/trojan/Trojan/' -e 's/ /, /g')
+    if [[ " $(protect_kinds "$u") " == *" ssh "* ]]; then
+      printf '  %s\n' "$(pad_right "$u" 18)$(pad_right "$k" 26)$(ssh_count_online "$u")"
+    else
+      printf '  %s\n' "$(pad_right "$u" 18)$(pad_right "$k" 26)-"
+    fi
+  done < <(awk -F'\t' '!s[$2]++ { print $2 }' "$PROTECT_DB")
+}
+
+protect_menu() {
+  local opt="" u="" ans="" state=""
+  while true; do
+    clear
+    draw_header
+    menu_title "PROTECCIÓN DE CUENTAS (APP NEXORA)"
+    if protect_key_set; then state="${BLUE}clave configurada${NC} · huella $(protect_fingerprint)"; else state="${YELLOW}sin clave: nada está protegido${NC}"; fi
+    echo -e "  Estado: $state"
+    echo -e "  Una cuenta protegida solo conecta desde la app Nexora Tunnel VPN."
+    echo -e "  SSH: solo SSH-WebSocket (80/443). Xray: solo WS y HTTPUpgrade."
+    echo -e "  Reality, gRPC, XHTTP, Shadowsocks, SSH directo, SSL, Squid y"
+    echo -e "  SlowDNS quedan cerrados para esas cuentas.\n"
+    echo -e "  [${BLUE}01${NC}] Configurar la clave del producto (oculta)"
+    echo -e "  [${BLUE}02${NC}] Proteger una cuenta"
+    echo -e "  [${BLUE}03${NC}] Quitar la protección a una cuenta"
+    echo -e "  [${BLUE}04${NC}] Ver cuentas protegidas y sus enlaces"
+    echo -e "  [${BLUE}00${NC}] Atrás\n"
+    read -rp "  Selecciona una opción: " opt
+    case "$opt" in
+      1|01) protect_set_key; pause_return ;;
+      2|02)
+        if ! protect_key_set; then echo -e "${RED}Primero configura la clave del producto (opción 01).${NC}"; pause_return; continue; fi
+        read -rp " Cuenta a proteger: " u
+        valid_username "$u" || { echo -e "${RED}Error: nombre inválido.${NC}"; pause_return; continue; }
+        echo -e "${YELLOW}Las sesiones actuales de '$u' se cierran y solo podrá conectarse desde la app Nexora.${NC}"
+        read -rp " ¿Continuar? [s/N]: " ans
+        [[ "$ans" =~ ^[SsYy]$ ]] || continue
+        CLIENT_ERR=""
+        if protect_setup && protect_account_apply "$u"; then
+          echo -e "${BLUE}✔ '$u' protegida. Enlaces para la app:${NC}"
+          protect_links "$u" | while IFS=$'\t' read -r l v; do echo -e "  ${BOLD}$l${NC}\n  $v"; done
+        else
+          echo -e "${RED}Error: ${CLIENT_ERR:-no se pudo proteger la cuenta}.${NC}"
+        fi
+        pause_return ;;
+      3|03)
+        read -rp " Cuenta a desproteger: " u
+        protect_is_protected "$u" || { echo -e "${RED}'$u' no está protegida.${NC}"; pause_return; continue; }
+        CLIENT_ERR=""
+        if protect_account_remove "$u"; then echo -e "${BLUE}✔ '$u' vuelve a funcionar con cualquier app.${NC}"
+        else echo -e "${RED}Error: ${CLIENT_ERR}.${NC}"; fi
+        pause_return ;;
+      4|04)
+        protect_list
+        read -rp " Cuenta para ver enlaces (Enter para volver): " u
+        [[ -n "$u" ]] && protect_is_protected "$u" && protect_links "$u" | while IFS=$'\t' read -r l v; do echo -e "  ${BOLD}$l${NC}\n  $v"; done
+        pause_return ;;
+      0|00) break ;;
+      *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
+    esac
+  done
+}
+
 advanced_menu() {
   while true; do
     clear
@@ -5196,6 +5948,7 @@ advanced_menu() {
     echo -e "  [${BLUE}07${NC}] Editar Banner (SSH / Stunnel)"
     echo -e "  [${BLUE}08${NC}] SlipStream (Instalar / Cambiar Dominio)"
     echo -e "  [${BLUE}09${NC}] Reiniciar UDP Core (SlowDNS/Hysteria/Hysteria 2/TUIC/ZiVPN/UDP-Custom)"
+    echo -e "  [${BLUE}10${NC}] Protección de cuentas (solo app Nexora, firma HMAC)"
     echo -e "  [${BLUE}00${NC}] Atrás\n"
     read -rp "  Selecciona una opción: " opt
     case "$opt" in
@@ -5226,6 +5979,7 @@ advanced_menu() {
       7|07) change_banner ;;
       9|09) restart_service "server-sldns hysteria-server hysteria2-server tuic-server badvpn udp-custom zivpn" "UDP Core Services"; pause_return ;;
       5|05) remove_script ;;
+      10) protect_menu ;;
       0|00) break ;;
     *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;;
     esac
@@ -5248,10 +6002,12 @@ remove_script() {
   fi
   systemctl disable --now nexora-tunnel-license-renew.timer nexora-tunnel-license-renew.service 2>/dev/null || true
   systemctl disable --now nexora-tunnel-ssh-limit.timer nexora-tunnel-ssh-limit.service 2>/dev/null || true
+  systemctl disable --now nexora-gate nexora-sshd-protected 2>/dev/null || true
+  sed -i "/^DenyGroups $PROTECT_GROUP\$/d" /etc/ssh/sshd_config 2>/dev/null || true
   systemctl stop "ws-proxy@*" server-sldns badvpn hysteria-server hysteria2-server tuic-server sslh stunnel4 squid nginx xray slipstream danted dnsdist zivpn.service slowdns mtproto naiveproxy snell-server brook-server 2>/dev/null || true
   systemctl disable "ws-proxy@*" ws-proxy@.service server-sldns badvpn hysteria-server hysteria2-server tuic-server xray slipstream danted dnsdist zivpn.service slowdns mtproto naiveproxy snell-server brook-server 2>/dev/null || true
   systemctl daemon-reload 2>/dev/null || true
-  rm -rf /etc/nexora-tunnel/deekayvpn /etc/slowdns /etc/socksproxy /etc/xray /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /usr/local/bin/hysteria2 /usr/local/bin/tuic-exp /usr/local/libexec/hysteria2-auth /usr/local/libexec/tuic-sync-config /etc/cron.d/tuic-expiry /etc/dnsdist /etc/danted.conf /opt/slipstream-rust /etc/mtproto /etc/naiveproxy /etc/snell /etc/brook /usr/local/bin/mtg /usr/local/bin/caddy-naive /usr/local/bin/snell-server /usr/local/bin/brook /usr/local/libexec/mtproto-start /usr/local/libexec/brook-start /var/lib/caddy-naive /var/www/naiveproxy /usr/local/bin/menu /usr/bin/menu /usr/bin/Menu
+  rm -rf /etc/nexora-tunnel/deekayvpn /etc/slowdns /etc/socksproxy /etc/xray /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /usr/local/bin/hysteria2 /usr/local/bin/tuic-exp /usr/local/libexec/hysteria2-auth /usr/local/libexec/tuic-sync-config /etc/cron.d/tuic-expiry /etc/dnsdist /etc/danted.conf /opt/slipstream-rust /etc/mtproto /etc/naiveproxy /etc/snell /etc/brook /usr/local/bin/mtg /usr/local/bin/caddy-naive /usr/local/bin/snell-server /usr/local/bin/brook /usr/local/libexec/mtproto-start /usr/local/libexec/brook-start /usr/local/libexec/nexora-xray-api-guard /etc/systemd/system/xray.service.d/nexora-api-guard.conf /etc/systemd/system/nexora-gate.service /etc/systemd/system/nexora-sshd-protected.service /etc/systemd/system/ws-proxy@.service.d/nexora-protect.conf /etc/ssh/sshd_config_nexora_protected /etc/nexora-tunnel/protect /var/lib/caddy-naive /var/www/naiveproxy /usr/local/bin/menu /usr/bin/menu /usr/bin/Menu
   rm -rf /opt/nexora-tunnel /etc/nexora-tunnel /var/lib/nexora-tunnel /var/backups/nexora-tunnel
   rm -f /usr/local/bin/nexora-tunnel* 2>/dev/null || true
   echo "$v_all" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true
@@ -5441,7 +6197,7 @@ _client_add_xray() { # nombre uuid contraseña-trojan exp límite
     CLIENT_ERR="no se pudo crear el archivo temporal de Xray"
   fi
   nexora_tunnel_lock_release
-  (( rc == 0 )) && { xray_service_restart || true; }
+  (( rc == 0 )) && { xray_apply_user_change add "$u" >/dev/null || true; }
   return "$rc"
 }
 _client_add_hysteria2() { # nombre token exp límite
@@ -5486,13 +6242,15 @@ _client_del_ssh() {
   is_protected_user "$1" && { CLIENT_ERR="'$1' es una cuenta del sistema"; return 1; }
   pkill -u "$1" 2>/dev/null || true
   if userdel -r -f "$1" 2>/dev/null || userdel -f "$1" 2>/dev/null; then
-    ssh_registry_del "$1"; ssh_limit_del "$1"; return 0
+    ssh_registry_del "$1"; ssh_limit_del "$1"; protect_db_forget "$1" ssh; return 0
   fi
   CLIENT_ERR="userdel falló"; return 1
 }
 _client_del_xray() {
   local u="$1" tmp="" p changed=0 rc=0
+  local -a tags=()
   nexora_tunnel_lock_acquire /run/lock/xray-config.lock || { CLIENT_ERR="la configuración de Xray está bloqueada por otro proceso"; return 1; }
+  mapfile -t tags < <(xray_user_tags "$u")
   if [[ -f /etc/xray/config.json ]] && grep -qF "\"email\": \"$u\"" /etc/xray/config.json 2>/dev/null; then
     if tmp=$(mktemp /etc/xray/.xray-del.XXXXXX.json) \
         && jq --arg u "$u" '.inbounds |= map(if .settings.clients then .settings.clients |= map(select(.email != $u)) else . end | if .settings.users then .settings.users |= map(select(.email != $u)) else . end)' /etc/xray/config.json > "$tmp" 2>/dev/null \
@@ -5505,13 +6263,14 @@ _client_del_xray() {
     fi
   fi
   if (( rc == 0 )); then
+    protect_db_forget "$u" vless vmess trojan
     for p in "${CLIENT_XRAY_DBS[@]}"; do
       [[ -f "/etc/xray/$p.txt" ]] && { atomic_remove_db_user "/etc/xray/$p.txt" "$u" || { CLIENT_ERR="no se pudo actualizar /etc/xray/$p.txt"; rc=1; }; }
     done
     xray_limit_del "$u"
   fi
   nexora_tunnel_lock_release
-  (( changed == 1 )) && { xray_service_restart || true; }
+  (( changed == 1 )) && { xray_apply_user_change del "$u" "${tags[@]}" >/dev/null || true; }
   return "$rc"
 }
 _client_del_hysteria2() {
@@ -5584,6 +6343,10 @@ _client_renew_tuic() {
 # SSH no tiene un formato de enlace estándar: va en la ficha, no aquí.
 client_links() {
   local u="$1" uuid="" tok="" pass=""
+  if [[ -n "$(protect_kinds "$u")" ]]; then
+    # Cuenta protegida: solo sirven las entradas nx-* con la app Nexora.
+    protect_links "$u"
+  else
   if [[ -n "$(_client_db_exp /etc/xray/vless.txt "$u" 3)" ]]; then
     uuid=$(awk -v u="$u" '$1 == u { print $2; exit }' /etc/xray/vless.txt)
     printf 'VLESS WS TLS (443)\t%s\n' "$(xray_link_combo "$u" vless-ws-tls 2>/dev/null)"
@@ -5598,6 +6361,7 @@ client_links() {
   if [[ -n "$(_client_db_exp /etc/xray/reality.txt "$u" 3)" ]]; then
     uuid=$(awk -v u="$u" '$1 == u { print $2; exit }' /etc/xray/reality.txt)
     pass=$(xray_reality_link "$uuid" "$u" 2>/dev/null) && printf 'VLESS Reality (8443)\t%s\n' "$pass"
+  fi
   fi
   if [[ -n "$(_client_db_exp "$HYST2_USER_DB" "$u" 3)" && -f "$HYST2_CONFIG" ]]; then
     tok=$(awk -v u="$u" '$1 == u { print $2; exit }' "$HYST2_USER_DB")
@@ -5620,34 +6384,127 @@ client_show_qr() { # client_show_qr <texto>
   qrencode -t ANSIUTF8 -m 1 -- "$1" 2>/dev/null || { echo -e "${RED}Error: el texto es demasiado largo para un QR.${NC}"; return 1; }
 }
 
-client_sub_url() { printf 'http://%s:%s/sub/%s' "$DOMAIN" "$CLIENT_SUB_PORT" "$1"; }
+# --- Enlaces compartibles: suscripción y descarga de .ovpn ---
+# Ambos se sirven con un token de 128 bits en la consulta:
+#   /sub?t=<token>   suscripción (base64)       archivo sub/<token>
+#   /dl?t=<token>    perfil OpenVPN (.ovpn)     archivo dl/<token>.ovpn
+# nginx (vps.conf, puerto 85) solo acepta tokens de 32 hexadecimales y
+# no lista los directorios (711). Con certificado Let's Encrypt, Xray
+# reenvía /sub y /dl del 443 a nginx (fallbacks por ruta exacta), así
+# que las URL van por HTTPS; con autofirmado se usa http://<dominio>:85
+# porque las apps rechazarían el certificado.
+SHARE_NGINX_SNIPPET='location = /sub { if ($arg_t !~ "^[0-9a-f]{32}$") { return 404; } default_type text/plain; add_header Cache-Control "no-store"; try_files /sub/$arg_t =404; } location = /dl { if ($arg_t !~ "^[0-9a-f]{32}$") { return 404; } default_type application/x-openvpn-profile; add_header Cache-Control "no-store"; add_header Content-Disposition "attachment; filename=nexora-tunnel.ovpn"; try_files /dl/$arg_t.ovpn =404; } location ^~ /sub/ { return 404; } location ^~ /dl/ { return 404; }'
+SHARE_DL_DIR="${SHARE_DL_DIR:-/home/vps/public_html/dl}"
+SHARE_DL_TTL_MIN="${SHARE_DL_TTL_MIN:-1440}"
 
-# client_sub_ensure_nginx — agrega a vps.conf (nginx del puerto 85) la
-# ubicación /sub/ sin listado de directorio. Valida con nginx -t y
-# restaura la copia si falla. Las instalaciones nuevas ya la traen.
-client_sub_ensure_nginx() {
+share_new_token() { openssl rand -hex 16 2>/dev/null || head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+share_https_ready() {
+  grep -q letsencrypt /etc/xray/cert_type 2>/dev/null || return 1
+  jq -e '[.inbounds[] | select(.tag == "vless-tls-dispatcher") | .settings.fallbacks[]? | select(.path == "/sub" or .path == "/dl")] | length == 2' /etc/xray/config.json >/dev/null 2>&1
+}
+share_base_url() {
+  if share_https_ready; then printf 'https://%s' "$DOMAIN"; else printf 'http://%s:%s' "$DOMAIN" "$CLIENT_SUB_PORT"; fi
+}
+client_sub_url() { printf '%s/sub?t=%s' "$(share_base_url)" "$1"; }
+share_dl_url() { printf '%s/dl?t=%s' "$(share_base_url)" "$1"; }
+
+# share_ensure_nginx — agrega a vps.conf las ubicaciones /sub y /dl
+# (reemplaza la /sub/ por prefijo de versiones anteriores). Valida con
+# nginx -t y restaura la copia si falla.
+share_ensure_nginx() {
   local conf="$CLIENT_NGINX_CONF" tmp=""
   [[ -f "$conf" ]] || { CLIENT_ERR="no existe $conf (nginx del panel)"; return 1; }
-  grep -qF 'location ^~ /sub/' "$conf" && return 0
+  grep -qF 'location = /dl {' "$conf" && return 0
   tmp=$(mktemp "${conf}.XXXXXX") || { CLIENT_ERR="no se pudo crear el archivo temporal de nginx"; return 1; }
-  awk '{ a[NR] = $0 }
+  awk -v snip="$SHARE_NGINX_SNIPPET" '{
+      gsub(/ location \^~ \/sub\/ \{ autoindex off; default_type text\/plain; add_header Cache-Control "no-store"; \}/, "")
+      a[NR] = $0
+    }
     END {
       for (i = NR; i > 0; i--) if (a[i] ~ /}[[:space:]]*$/) { last = i; break }
       for (i = 1; i <= NR; i++) {
-        if (i == last) {
-          l = a[i]; sub(/}[[:space:]]*$/, "", l)
-          print l " location ^~ /sub/ { autoindex off; default_type text/plain; add_header Cache-Control \"no-store\"; } }"
-        } else print a[i]
+        if (i == last) { l = a[i]; sub(/}[[:space:]]*$/, "", l); print l " " snip " }" }
+        else print a[i]
       }
     }' "$conf" > "$tmp" 2>/dev/null || { rm -f "$tmp"; CLIENT_ERR="no se pudo preparar vps.conf"; return 1; }
-  cp -p "$conf" "${conf}.bak-sub" 2>/dev/null || { rm -f "$tmp"; CLIENT_ERR="no se pudo respaldar $conf"; return 1; }
+  cp -p "$conf" "${conf}.bak-share" 2>/dev/null || { rm -f "$tmp"; CLIENT_ERR="no se pudo respaldar $conf"; return 1; }
   mv -f "$tmp" "$conf" && chmod 644 "$conf"
   if ! nginx -t >/dev/null 2>&1; then
-    cp -p "${conf}.bak-sub" "$conf" 2>/dev/null || true
-    CLIENT_ERR="nginx rechazó la ubicación /sub/; se restauró la configuración"
+    cp -p "${conf}.bak-share" "$conf" 2>/dev/null || true
+    CLIENT_ERR="nginx rechazó las ubicaciones /sub y /dl; se restauró la configuración"
     return 1
   fi
   systemctl reload nginx 2>/dev/null || systemctl restart nginx 2>/dev/null || true
+}
+# share_enable_https — con Let's Encrypt, agrega a Xray los fallbacks
+# /sub y /dl hacia nginx (requiere reiniciar Xray una vez).
+share_enable_https() {
+  local tmp=""
+  grep -q letsencrypt /etc/xray/cert_type 2>/dev/null || return 1
+  share_https_ready && return 0
+  nexora_tunnel_lock_acquire /run/lock/xray-config.lock || return 1
+  tmp=$(mktemp /etc/xray/.xray-share.XXXXXX.json) || { nexora_tunnel_lock_release; return 1; }
+  if jq --argjson port "$CLIENT_SUB_PORT" '(.inbounds[] | select(.tag == "vless-tls-dispatcher") | .settings.fallbacks)
+        |= ([{"path": "/sub", "dest": $port}, {"path": "/dl", "dest": $port}] + map(select(.path != "/sub" and .path != "/dl")))' \
+      /etc/xray/config.json > "$tmp" 2>/dev/null && atomic_install_json "$tmp" /etc/xray/config.json 1; then
+    nexora_tunnel_lock_release
+    echo -e "${YELLOW}Activando enlaces HTTPS: Xray se reinicia una vez (las conexiones se cortan unos segundos).${NC}"
+    xray_service_restart
+    return
+  fi
+  rm -f "$tmp"; nexora_tunnel_lock_release
+  return 1
+}
+# share_prepare — nginx listo y, si se puede, HTTPS. Avisa si queda HTTP.
+share_prepare() {
+  share_ensure_nginx || return 1
+  share_enable_https >/dev/null 2>&1 || true
+  if ! share_https_ready; then
+    echo -e "  ${YELLOW}Sin certificado Let's Encrypt: el enlace va por HTTP sin cifrar. Compártelo solo con el cliente.${NC}"
+  fi
+  return 0
+}
+
+# --- OpenVPN: enlace de descarga del .ovpn ---
+# ovpn_remote_host — la misma regla que ovpn-make-client: el dominio si
+# resuelve a la IP pública de este servidor; si no, la IP pública.
+ovpn_remote_host() {
+  local ip="" r=""
+  ip=$(server_ip)
+  if [[ -z "$DOMAIN" ]]; then printf '%s' "$ip"; return; fi
+  if [[ "$DOMAIN" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then printf '%s' "$DOMAIN"; return; fi
+  r=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR == 1 { print $1 }')
+  if [[ -n "$ip" && "$r" != "$ip" ]]; then printf '%s' "$ip"; else printf '%s' "$DOMAIN"; fi
+}
+# ovpn_publish <usuario> — publica sus .ovpn (TCP y UDP) con la dirección
+# vigente del servidor y muestra las URL y el QR. Caducan a las 24 h:
+# el .ovpn lleva la clave privada del cliente.
+ovpn_publish() {
+  local u="$1" proto tok host url ans
+  local -a urls=()
+  host=$(ovpn_remote_host)
+  share_prepare || { echo -e "${RED}Error: ${CLIENT_ERR:-no se pudo preparar nginx}.${NC}"; return 1; }
+  install -d -m 711 "$SHARE_DL_DIR" 2>/dev/null || { echo -e "${RED}Error: no se pudo crear $SHARE_DL_DIR.${NC}"; return 1; }
+  [[ -e "$SHARE_DL_DIR/index.html" ]] || : > "$SHARE_DL_DIR/index.html"
+  if [[ ! -f /etc/cron.d/nexora-tunnel-dl-expiry ]]; then
+    install -d -m 755 /etc/cron.d 2>/dev/null
+    printf '*/30 * * * * root find %s -maxdepth 1 -name "*.ovpn" -mmin +%s -delete\n' "$SHARE_DL_DIR" "$SHARE_DL_TTL_MIN" > /etc/cron.d/nexora-tunnel-dl-expiry
+  fi
+  for proto in tcp udp; do
+    [[ -s "$OVPN_CLIENTS_DIR/$u-$proto.ovpn" ]] || continue
+    tok=$(share_new_token)
+    sed -E "s/^remote [^ ]+ /remote $host /" "$OVPN_CLIENTS_DIR/$u-$proto.ovpn" > "$SHARE_DL_DIR/$tok.ovpn" \
+      && chmod 644 "$SHARE_DL_DIR/$tok.ovpn" || { echo -e "${RED}Error: no se pudo publicar el .ovpn $proto.${NC}"; return 1; }
+    url=$(share_dl_url "$tok"); urls+=("$url")
+    echo -e "  ${BOLD}OpenVPN $(tr '[:lower:]' '[:upper:]' <<< "$proto")${NC}  ${YELLOW}${url}${NC}"
+  done
+  (( ${#urls[@]} > 0 )) || { echo -e "${RED}Error: no se encontraron los .ovpn de $u.${NC}"; return 1; }
+  echo -e "  Servidor en el perfil: $host"
+  echo -e "  Los enlaces caducan en $(( SHARE_DL_TTL_MIN / 60 )) h (el perfil incluye la clave privada del cliente)."
+  echo -e "  En la app: Importar > desde URL (o abrir el enlace en el teléfono)."
+  read -rp "  ¿Mostrar el QR del enlace TCP? [s/N]: " ans
+  [[ "$ans" =~ ^[SsYy]$ ]] && client_show_qr "${urls[0]}"
+  return 0
 }
 # client_sub_write <nombre> <token> — escribe la suscripción (formato
 # estándar: enlaces separados por salto de línea, en base64). El
@@ -5677,13 +6534,13 @@ client_sub_publish() { # client_sub_publish <nombre>
   tok=$(client_db_field "$1" 3)
   [[ -n "$tok" ]] || tok=$(openssl rand -hex 16 2>/dev/null || head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
   CLIENT_ERR=""
-  client_sub_ensure_nginx && client_sub_write "$1" "$tok" && client_db_put "$1" "$(client_db_field "$1" 2)" "$tok" || {
+  share_prepare && client_sub_write "$1" "$tok" && client_db_put "$1" "$(client_db_field "$1" 2)" "$tok" || {
     echo -e "${RED}Error: ${CLIENT_ERR:-no se pudo publicar la suscripción}.${NC}"; return 1
   }
   echo -e "\n${BLUE}✔ Suscripción publicada.${NC}"
   echo -e "  URL: ${YELLOW}$(client_sub_url "$tok")${NC}"
-  echo -e "  ${YELLOW}La URL viaja por HTTP sin cifrar y da acceso a todos los enlaces del cliente.${NC}"
-  echo -e "  ${YELLOW}Compártela solo con el cliente; si se filtra, revócala y publica una nueva.${NC}"
+  echo -e "  ${YELLOW}La URL da acceso a todos los enlaces del cliente: compártela solo con él.${NC}"
+  echo -e "  ${YELLOW}Si se filtra, revócala y publica una nueva.${NC}"
   read -rp "  ¿Mostrar el QR de la URL? [s/N]: " ans
   [[ "$ans" =~ ^[SsYy]$ ]] && client_show_qr "$(client_sub_url "$tok")"
   return 0
@@ -5710,10 +6567,14 @@ client_card() { # client_card <nombre> — ficha del cliente con acciones
       (( CLIENT_EXP_MIXED == 1 )) && echo -e "  ${YELLOW}Las fechas difieren entre protocolos; «Renovar» las iguala.${NC}"
     fi
     printf '  %b%s%b %s\n' "$WHITE" "$(pad_right "Límite" 11)" "$NC" "$(client_limit_text "$u")"
+    if [[ -n "$(protect_kinds "$u")" ]]; then
+      printf '  %b%s%b %b●%b %s\n' "$WHITE" "$(pad_right "Protección" 11)" "$NC" "$YELLOW" "$NC" "solo app Nexora (firma HMAC)"
+    fi
     for p in "${CLIENT_PROTOS[@]}"; do
       e=$(client_proto_exp "$p" "$u")
       if [[ -n "$e" ]]; then
         [[ "$e" == nunca ]] && e="sin vencimiento" || e="hasta $e"
+        [[ "$p" == ssh ]] && e+=" · $(ssh_count_online "$u") conectado(s) por SSH"
         printf '  %b%-11s%b %b●%b %s\n' "$WHITE" "$(client_label "$p")" "$NC" "$BLUE" "$NC" "$e"
       fi
     done
@@ -5722,9 +6583,14 @@ client_card() { # client_card <nombre> — ficha del cliente con acciones
       echo -e "\n  ${BOLD}SSH${NC}"
       echo -e "  Usuario     $u"
       if [[ -n "$pw" ]]; then echo -e "  Contraseña  ${YELLOW}$pw${NC}"; else echo -e "  Contraseña  (no guardada: la cuenta se creó fuera de Clientes)"; fi
-      echo -e "  Puertos     WS 80, 8080, 8880 · SSL 443 · Squid 3128, 8000 · BadVPN 7300"
-      ns=$(cat /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt 2>/dev/null)
-      pub=$(cat /etc/slowdns/server.pub 2>/dev/null)
+      if [[ -n "$(protect_cred "$u" ssh)" ]]; then
+        echo -e "  Puertos     WS 80, 8080, 8880 · WSS 443 — solo con la app Nexora"
+        ns=""; pub=""
+      else
+        echo -e "  Puertos     WS 80, 8080, 8880 · SSL 443 · Squid 3128, 8000 · BadVPN 7300"
+        ns=$(cat /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt 2>/dev/null)
+        pub=$(cat /etc/slowdns/server.pub 2>/dev/null)
+      fi
       [[ -n "$ns" ]] && echo -e "  SlowDNS NS  $ns"
       [[ -n "$pub" ]] && echo -e "  Clave DNS   $pub"
       echo -e "  Payload     GET / HTTP/1.1[crlf]Host: ${DOMAIN}[crlf]Upgrade: websocket[crlf][crlf]"
@@ -5934,7 +6800,10 @@ clients_menu() {
     for i in "${!shown[@]}"; do
       client_state "${shown[$i]}"
       protos=""
-      for p in "${CLIENT_PROTOS_OF[@]}"; do protos+="${protos:+ · }$(client_label "$p")"; done
+      for p in "${CLIENT_PROTOS_OF[@]}"; do
+        if [[ "$p" == ssh ]]; then protos+="${protos:+ · }SSH ($(ssh_count_online "${shown[$i]}") en línea)"
+        else protos+="${protos:+ · }$(client_label "$p")"; fi
+      done
       e="${CLIENT_EXP_MIN:-—}"; (( CLIENT_EXP_MIXED == 1 )) && e+="*"
       st=$(client_exp_status "$CLIENT_EXP_MIN")
       printf '  %-4s %-20s %-11s %b%*s %s\n' "$((i + 1))" "${shown[$i]}" "$e" "$st" $(( 15 - $(printf '%s' "$st" | sed 's/\x1b\[[0-9;]*m//g' | wc -m) )) '' "$protos"
@@ -6254,7 +7123,7 @@ ssh_accounts_menu() {
     echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}0${NC}] Volver\n"
     read -rp "  ► Opción: " sub
     case "$sub" in
-      1) create_user ;; 2) extend_user ;; 3) delete_user ;; 4) list_ssh_users; pause_return ;;
+      1) create_user ;; 2) extend_user ;; 3) delete_user ;; 4) list_ssh_users ;;
       0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
     esac
   done
@@ -6333,10 +7202,10 @@ wireguard_accounts_menu() {
 openvpn_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS OPENVPN"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar archivo .ovpn\n  [${BLUE}0${NC}] Volver\n"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar archivo .ovpn\n  [${BLUE}6${NC}] Enlace de descarga (.ovpn)\n  [${BLUE}0${NC}] Volver\n"
     read -rp "  ► Opción: " sub
     case "$sub" in
-      1) add_openvpn ;; 2) extend_openvpn ;; 3) del_openvpn ;; 4) list_openvpn ;; 5) show_openvpn ;;
+      1) add_openvpn ;; 2) extend_openvpn ;; 3) del_openvpn ;; 4) list_openvpn ;; 5) show_openvpn ;; 6) link_openvpn ;;
       0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
     esac
   done

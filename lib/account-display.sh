@@ -244,7 +244,12 @@ account_show() {
 # (xray-over-limit.tsv, hysteria2-over-limit.tsv); SSH se compara en vivo.
 
 account_ssh_count_online() {
-  ps -eo args= 2>/dev/null | awk -v u="$1" '{ line=$0; sub(/^[[:space:]]+/, "", line); if (index(line, "sshd: " u "@") == 1) n++ } END { print n+0 }'
+  # Una conexión SSH autenticada = un proceso sshd (OpenSSH < 9.8) o
+  # sshd-session (>= 9.8, Ubuntu 26.04) que corre con el UID del usuario.
+  # Antes se buscaba "sshd: usuario@" en el título, que no aparece en las
+  # conexiones de las apps VPN (solo reenvío de puertos, sin sesión) ni en
+  # sshd-session: el monitor mostraba 0 conectados.
+  ps -o comm= -u "$1" 2>/dev/null | grep -cxE 'sshd|sshd-session' || true
 }
 
 account_ssh_limit_get() {
