@@ -28,6 +28,7 @@
 - Hysteria 2 con port hopping: UDP 52000-56000 → 36713 por DNAT (`nexora-hy2-hop.service`). Está activo en instalaciones nuevas y se activa o desactiva en Cuentas Hysteria 2 → 6. El enlace lleva `mport=52000-56000` solo si está activo. El rango no se solapa con ZiVPN (6000-19999), Hysteria 1 (20000-50000) ni WireGuard (51820).
 - WireGuard: enlace `wireguard://` (el formato que importa la app) al crear el peer y al mostrarlo.
 - El firewall ya no abre TCP 10000 (Webmin no se instala). En servidores ya instalados se cierra con `iptables -D INPUT -p tcp --dport 10000 -j ACCEPT && netfilter-persistent save`. Prueba nueva: `tests/unit/test-pending-protocols.sh`.
+- Las cuentas SSH protegidas también conectan por SSL (443). La app envía la firma en un preámbulo HTTP justo después del TLS; sslh lo lleva al proxy WebSocket, que la valida y pasa al `sshd` protegido. Con firma válida, lo que llegue tras la cabecera en el mismo envío se reenvía al `sshd`. Sin firma, el proxy descarta el primer bloque como siempre, así que los payloads de inyectores no cambian.
 - El instalador escribe `proxy.js` con el módulo de firma `nexora-auth.js` (sin clave configurada se comporta como antes). Al activar la protección se conserva el mensaje de status personalizado.
 
 ## 1.2.0 — 2026-12-02

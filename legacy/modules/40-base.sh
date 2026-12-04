@@ -285,10 +285,21 @@ if (!LISTEN_PORT) { process.exit(1); }
 const handleConnection = (clientSocket) => {
     clientSocket.once('data', (data) => {
         // Con firma válida de la app se entra al sshd de cuentas protegidas.
-        let port = TARGET_PORT;
-        try { if (auth.valid(data.toString('latin1'))) port = PROTECTED_PORT; } catch (e) { port = TARGET_PORT; }
+        // En ese caso (y solo en ese) lo que venga tras la cabecera en el
+        // mismo bloque es SSH y se reenvía: así funciona también el modo SSL
+        // (firma justo después del TLS). Sin firma, el primer bloque se
+        // descarta entero, como siempre (payloads de inyectores).
+        let port = TARGET_PORT; let rest = null;
+        try {
+            if (auth.valid(data.toString('latin1'))) {
+                port = PROTECTED_PORT;
+                const end = data.indexOf('\r\n\r\n');
+                if (end >= 0 && end + 4 < data.length) rest = data.subarray(end + 4);
+            }
+        } catch (e) { port = TARGET_PORT; rest = null; }
         const targetSocket = net.connect(port, TARGET_HOST, () => {
             clientSocket.write('HTTP/1.1 101 <font color="yellow">Nexora Tunnel</font>\r\n\r\n');
+            if (rest) targetSocket.write(rest);
             clientSocket.pipe(targetSocket); targetSocket.pipe(clientSocket);
         });
         targetSocket.on('error', () => clientSocket.destroy());

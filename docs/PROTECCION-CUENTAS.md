@@ -11,7 +11,7 @@ cuentas no protegidas funcionan como siempre.
 
 | Cuenta protegida | Conecta por | Bloqueado |
 |---|---|---|
-| SSH | SSH-WebSocket en 80, 8080, 8880 y 443 (y 25, 2082, 2086), con la firma en la petición | SSH directo, SSL/Stunnel, Squid, SlowDNS y SSH-WS sin firma |
+| SSH | SSL (SNI) en 443, SSL + payload y SSH-WebSocket en 80, 8080, 8880 y 443 (y 25, 2082, 2086), siempre con la firma | SSH directo, Squid, SlowDNS y cualquier modo sin firma |
 | VLESS | WS `/nx-vless` y HTTPUpgrade `/nx-vless-hup` (443 TLS y 80) | WS/HUP normales, gRPC, XHTTP, TCP-HTTP y Reality |
 | VMess | WS `/nx-vmess` y HTTPUpgrade `/nx-vmess-hup` | lo mismo |
 | Trojan | WS `/nx-trojan` | Trojan WS normal |
@@ -23,6 +23,7 @@ dónde llevar la firma, así que la protección no se aplica a ellos.
 
 - **SSH.**
   - El `sshd` principal lleva `DenyGroups nexora-protected`, y toda cuenta protegida está en ese grupo.
+  - En el 443, sslh envía al proxy WebSocket toda conexión que empiece con HTTP. Por eso el preámbulo con firma del modo SSL llega al mismo validador que el payload.
   - El proxy SSH-WebSocket (`/etc/socksproxy/proxy.js`) envía la conexión a un segundo `sshd`, que solo escucha en `127.0.0.1:10022` y solo admite ese grupo. Solo lo hace si la cabecera `X-Nexora-Auth` es válida.
   - Sin firma, la conexión va al `sshd` principal, que rechaza a la cuenta protegida.
 - **Xray.**
@@ -50,7 +51,20 @@ X-Nexora-Auth: v1.<hex( HMAC-SHA256( clave, "nexora-v1:" + credencial ) )>
 La firma es fija para cada cuenta: Xray envía cabeceras estáticas en cada
 conexión, así que no puede depender de la hora.
 
-- **SSH-WebSocket:** añadir la línea `X-Nexora-Auth: …` al payload, antes del `[crlf][crlf]` final.
+La firma **no es un inicio de sesión**: se envía una sola vez, en la
+primera petición de cada conexión. Después el tráfico es el protocolo
+normal (SSH, VLESS…), con sus credenciales de siempre.
+
+- **SSH-WebSocket y SSL + payload:** añadir la línea `X-Nexora-Auth: …` al payload, antes del `[crlf][crlf]` final.
+- **SSH por SSL (SNI), sin payload:** justo después del handshake TLS, y antes de que empiece SSH, la app envía este preámbulo:
+  ```
+  GET / HTTP/1.1\r\nHost: <sni>\r\nX-Nexora-Auth: v1.<firma>\r\n\r\n
+  ```
+  1. Puede enviar el inicio de SSH en el mismo envío, justo detrás del preámbulo; el servidor lo reenvía al `sshd`.
+  2. Debe leer y descartar la respuesta del servidor hasta el primer `\r\n\r\n` (`HTTP/1.1 101 …`).
+  3. Después sigue con SSH normal.
+  4. En el TLS, use ALPN `http/1.1` o no use ALPN: con `h2`, el 443 envía la conexión a otro servicio.
+  5. Con cuentas no protegidas, este modo SSL funciona exactamente como antes, sin preámbulo.
 - **Xray:** añadir `"headers": {"X-Nexora-Auth": "…"}` dentro de `wsSettings` o de `httpupgradeSettings`.
 - **Cuándo enviarla:** la app sabe que debe firmar cuando la ruta empieza por `/nx-`. Para SSH, enviarla siempre es inofensivo: con una cuenta normal la firma no coincide y la conexión sigue al `sshd` principal.
 

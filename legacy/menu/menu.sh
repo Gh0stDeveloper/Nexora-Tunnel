@@ -5502,7 +5502,9 @@ change_banner() {
 # Una cuenta protegida solo conecta desde la app que envía la cabecera
 #   X-Nexora-Auth: v1.<hex HMAC-SHA256(clave, "nexora-v1:" + credencial)>
 # (credencial = usuario SSH, UUID VLESS/VMess o contraseña Trojan). La
-# firma es fija por cuenta porque Xray manda cabeceras estáticas.
+# firma es fija por cuenta porque Xray manda cabeceras estáticas. Solo se
+# envía al abrir la conexión; no es un inicio de sesión. En SSH por SSL la
+# app la manda justo tras el TLS (sslh la lleva al proxy WebSocket).
 #  - SSH: el sshd principal niega el grupo nexora-protected; el proxy
 #    WebSocket (proxy.js) solo pasa al sshd protegido (127.0.0.1:10022)
 #    si la firma es válida. Directo, SSL, Squid y SlowDNS quedan cerrados.
@@ -5596,10 +5598,21 @@ if (!LISTEN_PORT) { process.exit(1); }
 const handleConnection = (clientSocket) => {
     clientSocket.once('data', (data) => {
         // Con firma válida de la app se entra al sshd de cuentas protegidas.
-        let port = TARGET_PORT;
-        try { if (auth.valid(data.toString('latin1'))) port = PROTECTED_PORT; } catch (e) { port = TARGET_PORT; }
+        // En ese caso (y solo en ese) lo que venga tras la cabecera en el
+        // mismo bloque es SSH y se reenvía: así funciona también el modo SSL
+        // (firma justo después del TLS). Sin firma, el primer bloque se
+        // descarta entero, como siempre (payloads de inyectores).
+        let port = TARGET_PORT; let rest = null;
+        try {
+            if (auth.valid(data.toString('latin1'))) {
+                port = PROTECTED_PORT;
+                const end = data.indexOf('\r\n\r\n');
+                if (end >= 0 && end + 4 < data.length) rest = data.subarray(end + 4);
+            }
+        } catch (e) { port = TARGET_PORT; rest = null; }
         const targetSocket = net.connect(port, TARGET_HOST, () => {
             clientSocket.write('HTTP/1.1 101 <font color="yellow">Nexora Tunnel</font>\r\n\r\n');
+            if (rest) targetSocket.write(rest);
             clientSocket.pipe(targetSocket); targetSocket.pipe(clientSocket);
         });
         targetSocket.on('error', () => clientSocket.destroy());
@@ -5994,7 +6007,7 @@ protect_is_panel_ssh() {
 protect_links() {
   local u="$1" cred="" vm=""
   if [[ -n "$(protect_cred "$u" ssh)" ]]; then
-    printf 'SSH WebSocket protegido\twss://%s:443 y ws://%s:80 — usuario %s (solo app Nexora)\n' "$DOMAIN" "$DOMAIN" "$u"
+    printf 'SSH protegido (solo app Nexora)\tusuario %s · SSL %s:443 · WSS %s:443 · WS %s:80\n' "$u" "$DOMAIN" "$DOMAIN" "$DOMAIN"
   fi
   cred=$(protect_cred "$u" vless)
   if [[ -n "$cred" ]]; then
@@ -6035,9 +6048,9 @@ protect_menu() {
     if protect_key_set; then state="${BLUE}clave configurada${NC} · huella $(protect_fingerprint)"; else state="${YELLOW}sin clave: nada está protegido${NC}"; fi
     echo -e "  Estado: $state"
     echo -e "  Una cuenta protegida solo conecta desde la app Nexora Tunnel VPN."
-    echo -e "  SSH: solo SSH-WebSocket (80/443). Xray: solo WS y HTTPUpgrade."
-    echo -e "  Reality, gRPC, XHTTP, Shadowsocks, SSH directo, SSL, Squid y"
-    echo -e "  SlowDNS quedan cerrados para esas cuentas.\n"
+    echo -e "  SSH: WebSocket (80/443) y SSL (443). Xray: WS y HTTPUpgrade."
+    echo -e "  Reality, gRPC, XHTTP, Shadowsocks, SSH directo, Squid y SlowDNS"
+    echo -e "  quedan cerrados para esas cuentas.\n"
     echo -e "  [${BLUE}01${NC}] Configurar la clave del producto (oculta)"
     echo -e "  [${BLUE}02${NC}] Proteger una cuenta"
     echo -e "  [${BLUE}03${NC}] Quitar la protección a una cuenta"
@@ -6731,7 +6744,7 @@ client_card() { # client_card <nombre> — ficha del cliente con acciones
       echo -e "  Usuario     $u"
       if [[ -n "$pw" ]]; then echo -e "  Contraseña  ${YELLOW}$pw${NC}"; else echo -e "  Contraseña  (no guardada: la cuenta se creó fuera de Clientes)"; fi
       if [[ -n "$(protect_cred "$u" ssh)" ]]; then
-        echo -e "  Puertos     WS 80, 8080, 8880 · WSS 443 — solo con la app Nexora"
+        echo -e "  Puertos     SSL 443 · WSS 443 · WS 80, 8080, 8880 — solo con la app Nexora"
         ns=""; pub=""
       else
         echo -e "  Puertos     WS 80, 8080, 8880 · SSL 443 · Squid 3128, 8000 · BadVPN 7300"

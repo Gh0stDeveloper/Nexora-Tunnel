@@ -114,6 +114,11 @@ const req = (path, t) => `GET ${path}?ed=2048 HTTP/1.1\r\nHost: x\r\nUpgrade: we
     r.plain = await send(18080, req('/', ''));
     r.signed = await send(18080, req('/', tok(cred)));
     r.p2299 = seen[2299] || ''; r.p10022 = seen[10022] || '';
+    // Modo SSL de la app: firma y arranque SSH en el mismo bloque.
+    r.ssl = await send(18080, req('/', tok(cred)) + 'SSH-2.0-NexoraApp-SSL\r\n');
+    // Sin firma, lo que siga a la cabecera se descarta como siempre.
+    r.legacy = await send(18080, req('/', '') + 'SSH-2.0-Inyector\r\n');
+    r.after10022 = seen[10022] || ''; r.after2299 = seen[2299] || '';
   }
   console.log(JSON.stringify(r)); process.exit(0);
 })();
@@ -132,6 +137,8 @@ EOF2
   check "ssh-ws: sin firma va al sshd principal" bash -c "jq -e '.plain | startswith(\"HTTP/1.1 101 <b>Mi VPN</b>\") and endswith(\"BANNER-2299\")' <<< \"\$1\" >/dev/null" _ "$res"
   check "ssh-ws: con firma de eva va al sshd protegido" bash -c "jq -e '.signed | startswith(\"HTTP/1.1 101\") and endswith(\"BANNER-10022\")' <<< \"\$1\" >/dev/null" _ "$res"
   check "ssh-ws: la petición HTTP no llega al sshd" bash -c "jq -e '(.p2299 + .p10022) | contains(\"GET\") | not' <<< \"\$1\" >/dev/null" _ "$res"
+  check "ssl: firma + SSH en un bloque -> el SSH llega al sshd protegido" bash -c "jq -e '(.ssl | contains(\"BANNER-10022\")) and (.after10022 | contains(\"SSH-2.0-NexoraApp-SSL\")) and (.after10022 | contains(\"GET\") | not)' <<< \"\$1\" >/dev/null" _ "$res"
+  check "ssl: sin firma el primer bloque se descarta igual que antes" bash -c "jq -e '(.legacy | endswith(\"BANNER-2299\")) and (.after2299 | contains(\"Inyector\") | not)' <<< \"\$1\" >/dev/null" _ "$res"
 else
   echo "node no disponible: se omiten las pruebas de red" >&2
 fi
