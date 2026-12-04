@@ -171,6 +171,29 @@ cat <<EOF > /etc/xray/config.json
       }
     },
     {
+      "tag": "vless-xhttp-reality",
+      "port": 2053,
+      "protocol": "vless",
+      "settings": {
+        "clients": [],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "xhttp",
+        "security": "reality",
+        "realitySettings": {
+          "show": false,
+          "dest": "$REALITY_DEST",
+          "xver": 0,
+          "serverNames": ["$REALITY_DEST_HOST"],
+          "privateKey": "$REALITY_PRIVATE_KEY",
+          "shortIds": ["", "$REALITY_SHORT_ID"],
+          "fingerprint": "chrome"
+        },
+        "xhttpSettings": { "path": "/xr", "mode": "auto" }
+      }
+    },
+    {
       "tag": "vless-tcp-http",
       "listen": "127.0.0.1",
       "port": 10007,

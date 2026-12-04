@@ -58,6 +58,43 @@ chmod 600 /etc/hysteria2/config.json
 printf 'default %s %s\n' "$HYST2_INITIAL_TOKEN" "$(date -d '+365 days' +%Y-%m-%d)" > /etc/hysteria2/users.txt
 chmod 600 /etc/hysteria2/users.txt
 
+# Port hopping: UDP 52000-56000 -> puerto de Hysteria 2 (mismos textos
+# que hy2_hop_write_files del menú). Se activa tras arrancar el servicio.
+install -d -m 755 /usr/local/libexec
+cat <<'EOF_HY2_HOP' > /usr/local/libexec/nexora-hy2-hop
+#!/bin/bash
+# nexora-hy2-hop add|del — DNAT UDP 52000-56000 al puerto de Hysteria 2.
+set -u
+RANGE="52000:56000"
+PORT=$(sed -n 's/^[[:space:]]*"listen":[[:space:]]*"[^"]*:\([0-9][0-9]*\)".*/\1/p' /etc/hysteria2/config.json 2>/dev/null | head -n1)
+PORT="${PORT:-36713}"
+IFACE=$(ip -4 route ls 2>/dev/null | awk '$1 == "default" { for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
+[ -n "$IFACE" ] || { echo "nexora-hy2-hop: sin interfaz por defecto" >&2; exit 1; }
+rule=(PREROUTING -i "$IFACE" -p udp --dport "$RANGE" -m comment --comment nexora-hy2-hop -j DNAT --to-destination ":$PORT")
+case "${1:-add}" in
+  add) iptables -t nat -C "${rule[@]}" 2>/dev/null || iptables -t nat -A "${rule[@]}" ;;
+  del) while iptables -t nat -D "${rule[@]}" 2>/dev/null; do :; done ;;
+  *) echo "uso: nexora-hy2-hop add|del" >&2; exit 2 ;;
+esac
+EOF_HY2_HOP
+  chmod 755 /usr/local/libexec/nexora-hy2-hop
+cat <<'EOF_HY2_HOP_UNIT' > /etc/systemd/system/nexora-hy2-hop.service
+[Unit]
+Description=Nexora Tunnel: port hopping de Hysteria 2 (UDP 52000-56000)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/nexora-hy2-hop add
+ExecStop=/usr/local/libexec/nexora-hy2-hop del
+
+[Install]
+WantedBy=multi-user.target
+EOF_HY2_HOP_UNIT
+chmod 755 /usr/local/libexec/nexora-hy2-hop
+
 cat <<'EOF_HYST2_SERVICE' > /etc/systemd/system/hysteria2-server.service
 [Unit]
 Description=Official Hysteria 2 Server
@@ -92,3 +129,7 @@ if ! systemctl restart hysteria2-server.service; then
   exit 1
 fi
 
+# Port hopping activo por defecto; si falla, Hysteria 2 sigue en su puerto.
+systemctl daemon-reload
+systemctl enable --now nexora-hy2-hop.service >/dev/null 2>&1 \
+  || echo "ADVERTENCIA: no se pudo activar el port hopping de Hysteria 2 (UDP 52000-56000)." >&2

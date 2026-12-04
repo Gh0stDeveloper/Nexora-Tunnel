@@ -48,6 +48,8 @@ jobs:
         run: bash tests/unit/test-ssh-online.sh
       - name: Test account protection (HMAC gate and protected sshd)
         run: bash tests/unit/test-protect.sh
+      - name: Test WireGuard links, Hysteria 2 port hopping and XHTTP+Reality
+        run: bash tests/unit/test-pending-protocols.sh
       - name: Upload test diagnostics
         if: always()
         uses: actions/upload-artifact@v4

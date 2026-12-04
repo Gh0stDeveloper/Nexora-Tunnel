@@ -95,6 +95,8 @@ cat > "$T/bin/iptables" <<EOF
 #!/bin/bash
 echo "iptables \$*" >> "$LOG"
 [[ "\$1" == -D ]] && exit 1
+# Con \$T/ipt-absent, -C responde "la regla no existe".
+if [[ -f "$T/ipt-absent" ]]; then for a in "\$@"; do [[ "\$a" == -C ]] && exit 1; done; fi
 exit 0
 EOF
 cat > "$T/bin/getent" <<EOF
@@ -193,3 +195,9 @@ fi
 exec "$T/bin/getent.base" "\$@"
 EOF2
 chmod 755 "$T/bin/usermod" "$T/bin/gpasswd" "$T/bin/sshd" "$T/bin/getent"
+# ip simulado (interfaz por defecto eth0) para nexora-hy2-hop.
+cat > "$T/bin/ip" <<'EOF2'
+#!/bin/bash
+echo "default via 192.0.2.1 dev eth0 proto dhcp"
+EOF2
+chmod 755 "$T/bin/ip"

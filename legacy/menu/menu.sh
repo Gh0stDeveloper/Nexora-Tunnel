@@ -804,6 +804,8 @@ EOF_WG_CLIENT
       echo -e "\n${BLUE}✔ Peer WireGuard agregado. Expira: $exp_date${NC}"
       echo -e "${BLUE}--- Configuración del cliente (copiar tal cual) ---${NC}"
       cat "$WG_CLIENTS_DIR/$new_user.conf"
+      echo -e "\n${BLUE}--- Enlace wireguard:// (importar en la app Nexora) ---${NC}"
+      wg_link "$WG_CLIENTS_DIR/$new_user.conf" "$new_user-WG" || echo -e "${YELLOW}No se pudo generar el enlace.${NC}"
     else
       echo -e "${YELLOW}Advertencia: no se pudo aplicar wg-rebuild; el peer quedó guardado pero WireGuard no lo ha cargado.${NC}"
     fi
@@ -874,6 +876,26 @@ list_wireguard() {
   echo -e " Total Peers Activos: ${YELLOW}${total_active}${NC} de ${total}"
   pause_return
 }
+# wg_link <conf> <nombre> — enlace wireguard:// a partir del .conf del
+# cliente (formato que importa la app Nexora: clave privada como usuario,
+# publickey, presharedkey, address, mtu, keepalive y allowedips).
+wg_link() {
+  local conf="$1" name="$2" priv="" pub="" psk="" addr="" mtu="" ka="" aips="" ep="" host="" port=""
+  [[ -s "$conf" ]] || return 1
+  _wg_val() { awk -F' *= *' -v k="$1" '$1 == k { sub(/^[^=]*= */, ""); print; exit }' "$conf"; }
+  priv=$(_wg_val PrivateKey); pub=$(_wg_val PublicKey); psk=$(_wg_val PresharedKey)
+  addr=$(_wg_val Address); mtu=$(_wg_val MTU); ka=$(_wg_val PersistentKeepalive)
+  aips=$(_wg_val AllowedIPs); ep=$(_wg_val Endpoint)
+  [[ -n "$priv" && -n "$pub" && "$ep" == *:* ]] || return 1
+  host="${ep%:*}"; port="${ep##*:}"
+  jq -nr --arg priv "$priv" --arg host "$host" --arg port "$port" --arg pub "$pub" --arg psk "$psk" \
+      --arg addr "$addr" --arg mtu "${mtu:-1420}" --arg ka "$ka" --arg aips "${aips:-0.0.0.0/0}" --arg name "$name" '
+    "wireguard://\($priv | @uri)@\($host):\($port)?publickey=\($pub | @uri)"
+    + (if $psk != "" then "&presharedkey=\($psk | @uri)" else "" end)
+    + "&address=\($addr | @uri)&mtu=\($mtu)"
+    + (if $ka != "" then "&keepalive=\($ka)" else "" end)
+    + "&allowedips=\($aips | @uri)#\($name | @uri)"'
+}
 show_wireguard() {
   if ! proto_is_installed wireguard; then proto_status_line wireguard "WireGuard (UDP 51820)"; pause_return; return; fi
   local show_id show_user total
@@ -887,6 +909,8 @@ show_wireguard() {
   if [[ -s "$WG_CLIENTS_DIR/$show_user.conf" ]]; then
     echo -e "${BLUE}--- Configuración WireGuard de $show_user (copiar tal cual, sin QR) ---${NC}"
     cat "$WG_CLIENTS_DIR/$show_user.conf"
+    echo -e "\n${BLUE}--- Enlace wireguard:// (importar en la app Nexora) ---${NC}"
+    wg_link "$WG_CLIENTS_DIR/$show_user.conf" "$show_user-WG" || echo -e "${YELLOW}No se pudo generar el enlace.${NC}"
   else
     echo -e "${RED}Error: no se encontró la configuración guardada de $show_user.${NC}"
   fi
@@ -1417,12 +1441,82 @@ change_obfs_hysteria() {
 }
 
 # --- HYSTERIA 2 MANAGEMENT FUNCTIONS ---
+# --- Hysteria 2: port hopping (UDP 52000-56000 -> puerto de Hysteria 2) ---
+# El cliente cambia de puerto UDP dentro del rango cada pocos segundos, lo
+# que esquiva el bloqueo/estrangulamiento por puerto de algunas redes.
+# Rango libre: ZiVPN usa 6000-19999, Hysteria 1 20000-50000 y WireGuard
+# 51820. El enlace lleva mport=52000-56000 (lo lee la app Nexora).
+HY2_HOP_RANGE="52000-56000"
+hy2_hop_write_files() {
+  install -d -m 755 /usr/local/libexec
+cat <<'EOF_HY2_HOP' > /usr/local/libexec/nexora-hy2-hop
+#!/bin/bash
+# nexora-hy2-hop add|del — DNAT UDP 52000-56000 al puerto de Hysteria 2.
+set -u
+RANGE="52000:56000"
+PORT=$(sed -n 's/^[[:space:]]*"listen":[[:space:]]*"[^"]*:\([0-9][0-9]*\)".*/\1/p' /etc/hysteria2/config.json 2>/dev/null | head -n1)
+PORT="${PORT:-36713}"
+IFACE=$(ip -4 route ls 2>/dev/null | awk '$1 == "default" { for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
+[ -n "$IFACE" ] || { echo "nexora-hy2-hop: sin interfaz por defecto" >&2; exit 1; }
+rule=(PREROUTING -i "$IFACE" -p udp --dport "$RANGE" -m comment --comment nexora-hy2-hop -j DNAT --to-destination ":$PORT")
+case "${1:-add}" in
+  add) iptables -t nat -C "${rule[@]}" 2>/dev/null || iptables -t nat -A "${rule[@]}" ;;
+  del) while iptables -t nat -D "${rule[@]}" 2>/dev/null; do :; done ;;
+  *) echo "uso: nexora-hy2-hop add|del" >&2; exit 2 ;;
+esac
+EOF_HY2_HOP
+  chmod 755 /usr/local/libexec/nexora-hy2-hop
+cat <<'EOF_HY2_HOP_UNIT' > /etc/systemd/system/nexora-hy2-hop.service
+[Unit]
+Description=Nexora Tunnel: port hopping de Hysteria 2 (UDP 52000-56000)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/nexora-hy2-hop add
+ExecStop=/usr/local/libexec/nexora-hy2-hop del
+
+[Install]
+WantedBy=multi-user.target
+EOF_HY2_HOP_UNIT
+}
+hy2_hop_enabled() { systemctl is-enabled --quiet nexora-hy2-hop 2>/dev/null; }
+hy2_hop_toggle() {
+  local ans=""
+  proto_require_installed hysteria2 || { pause_return; return; }
+  if hy2_hop_enabled; then
+    echo -e "  Port hopping: ${BLUE}activo${NC} (UDP ${HY2_HOP_RANGE} → ${HYST2_PORT})"
+    read -rp "  ¿Desactivarlo? Los clientes con mport deberán reimportar el enlace [s/N]: " ans
+    [[ "$ans" =~ ^[SsYy]$ ]] || return 0
+    systemctl disable --now nexora-hy2-hop >/dev/null 2>&1 || true
+    echo -e "${BLUE}✔ Port hopping desactivado.${NC}"
+  else
+    echo -e "  Port hopping: ${YELLOW}inactivo${NC}"
+    echo -e "  El cliente salta entre los puertos UDP ${HY2_HOP_RANGE}; ayuda en redes que"
+    echo -e "  limitan o bloquean un puerto UDP fijo. Los enlaces nuevos llevarán mport."
+    read -rp "  ¿Activarlo? [S/n]: " ans
+    [[ "$ans" =~ ^[Nn]$ ]] && return 0
+    hy2_hop_write_files
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    if systemctl enable --now nexora-hy2-hop >/dev/null 2>&1; then
+      echo -e "${BLUE}✔ Port hopping activo. Vuelve a compartir los enlaces de Hysteria 2.${NC}"
+    else
+      echo -e "${RED}Error: no se pudo aplicar la regla (journalctl -u nexora-hy2-hop).${NC}"
+    fi
+  fi
+  pause_return
+}
+
 print_hysteria2_link() {
   local user="$1" token="$2" encoded_token encoded_obfs insecure
   encoded_token=$(jq -nr --arg v "$token" '$v|@uri')
   encoded_obfs=$(jq -nr --arg v "$(jq -r '.obfs.salamander.password' "$HYST2_CONFIG")" '$v|@uri')
   insecure="1"
-  echo "hysteria2://${encoded_token}@${DOMAIN}:${HYST2_PORT}?insecure=${insecure}&sni=${DOMAIN}&obfs=salamander&obfs-password=${encoded_obfs}#${user}-HY2"
+  local hop=""
+  hy2_hop_enabled && hop="&mport=${HY2_HOP_RANGE}"
+  echo "hysteria2://${encoded_token}@${DOMAIN}:${HYST2_PORT}?insecure=${insecure}&sni=${DOMAIN}&obfs=salamander&obfs-password=${encoded_obfs}${hop}#${user}-HY2"
 }
 
 add_hysteria2() {
@@ -2555,6 +2649,7 @@ show_xray() {
     if grep -qw "^$user" /etc/xray/reality.txt; then
     uuid=$(grep -w "^$user" /etc/xray/reality.txt | awk '{print $2}')
     echo -e "${BLUE}VLESS + REALITY (8443):${NC}\n$(xray_reality_link "$uuid" "$user")\n"
+    _xr_link=$(xray_reality_xhttp_link "$uuid" "$user") && echo -e "${BLUE}VLESS + XHTTP + REALITY (${XRAY_XHTTP_REALITY_PORT}):${NC}\n${_xr_link}\n"
     found=1
   fi
   if grep -qw "^$user" /etc/xray/shadowsocks.txt; then
@@ -2603,6 +2698,54 @@ xray_reality_link() {
     "$uuid" "$DOMAIN" "$XRAY_REALITY_PORT" "$REALITY_PUBLIC_KEY" "$REALITY_DEST_HOST" "$user"
 }
 
+# --- VLESS + XHTTP + Reality (TCP 2053) ---
+# Segundo inbound Reality con transporte XHTTP (sin flow: XHTTP no admite
+# xtls-rprx-vision). Cada cuenta Reality está en los dos: 8443 TCP+Vision
+# y 2053 XHTTP. Mismas claves y destino que reality.env.
+XRAY_XHTTP_REALITY_PORT=2053
+XRAY_XHTTP_REALITY_PATH="/xr"
+xray_reality_xhttp_link() { # xray_reality_xhttp_link <uuid> <usuario>
+  local uuid="$1" user="$2"
+  xray_reality_env_load || return 1
+  jq -e '[.inbounds[].tag] | index("vless-xhttp-reality")' /etc/xray/config.json >/dev/null 2>&1 || return 1
+  printf 'vless://%s@%s:%s?encryption=none&security=reality&pbk=%s&sni=%s&fp=chrome&type=xhttp&path=%s&mode=auto#%s-Reality-XHTTP\n' \
+    "$uuid" "$DOMAIN" "$XRAY_XHTTP_REALITY_PORT" "$REALITY_PUBLIC_KEY" "$REALITY_DEST_HOST" "%2Fxr" "$user"
+}
+# xray_reality_upgrade — en servidores ya instalados: agrega el inbound
+# XHTTP+Reality con las cuentas Reality existentes y pone flow vision a
+# las cuentas del 8443 que no lo tenían (sin él, Xray rechazaba sus
+# propios enlaces: "account ... is not able to use the flow"). Un reinicio.
+xray_reality_upgrade() {
+  local tmp="" need=0
+  [[ -f /etc/xray/config.json ]] && xray_reality_env_load || return 0
+  jq -e '[.inbounds[].tag] | index("vless-reality")' /etc/xray/config.json >/dev/null 2>&1 || return 0
+  jq -e '[.inbounds[].tag] | index("vless-xhttp-reality")' /etc/xray/config.json >/dev/null 2>&1 || need=1
+  jq -e '[.inbounds[] | select(.tag == "vless-reality") | .settings.clients[]? | select((.flow // "") != "xtls-rprx-vision")] | length > 0' /etc/xray/config.json >/dev/null 2>&1 && need=1
+  (( need )) || return 0
+  nexora_tunnel_lock_acquire /run/lock/xray-config.lock || return 1
+  tmp=$(mktemp /etc/xray/.xray-xr.XXXXXX.json) || { nexora_tunnel_lock_release; return 1; }
+  if jq --argjson port "$XRAY_XHTTP_REALITY_PORT" --arg path "$XRAY_XHTTP_REALITY_PATH" '
+      ([.inbounds[] | select(.tag == "vless-reality")][0]) as $r
+      | .inbounds |= map(if .tag == "vless-reality" then .settings.clients |= map(.flow = "xtls-rprx-vision") else . end)
+      | if ([.inbounds[].tag] | index("vless-xhttp-reality")) then . else
+          .inbounds += [{tag: "vless-xhttp-reality", port: $port, protocol: "vless",
+            settings: {clients: [($r.settings.clients // [])[] | del(.flow)], decryption: "none"},
+            streamSettings: {network: "xhttp", security: "reality",
+              realitySettings: $r.streamSettings.realitySettings,
+              xhttpSettings: {path: $path, mode: "auto"}}}]
+        end' /etc/xray/config.json > "$tmp" 2>/dev/null \
+      && atomic_install_json "$tmp" /etc/xray/config.json 1; then
+    nexora_tunnel_lock_release
+    iptables -C INPUT -p tcp --dport "$XRAY_XHTTP_REALITY_PORT" -j ACCEPT 2>/dev/null \
+      || iptables -I INPUT -p tcp --dport "$XRAY_XHTTP_REALITY_PORT" -j ACCEPT 2>/dev/null || true
+    netfilter-persistent save >/dev/null 2>&1 || true
+    echo -e "${YELLOW}Reality: se agrega XHTTP+Reality (TCP ${XRAY_XHTTP_REALITY_PORT}) y se corrige el flow de las cuentas existentes; Xray se reinicia una vez.${NC}"
+    xray_service_restart
+  else
+    rm -f "$tmp"; nexora_tunnel_lock_release; return 1
+  fi
+}
+
 xray_ss2022_key() {
   # Clave Shadowsocks 2022: 32 bytes aleatorios en base64 (44 caracteres
   # con relleno `=`). Es la credencial; se muestra visible al crear.
@@ -2623,6 +2766,7 @@ add_xray_reality() {
   echo -e "                   ${BOLD}CREAR CUENTA VLESS + REALITY${NC}"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   proto_require_installed reality || { pause_return; return; }
+  xray_reality_upgrade || echo -e "${YELLOW}Advertencia: no se pudo agregar XHTTP+Reality; la cuenta se crea solo en el 8443.${NC}"
   read -rp " Nombre de usuario: " user
   _xray_dup=0
   for _f in /etc/xray/vless.txt /etc/xray/vmess.txt /etc/xray/trojan.txt /etc/xray/reality.txt /etc/xray/shadowsocks.txt /etc/xray/shadowsocks-legacy.txt; do
@@ -2658,7 +2802,8 @@ add_xray_reality() {
   _xray_tmp="$(mktemp /etc/xray/.xray-add.XXXXXX.json)" || { echo -e "${RED}Error: no se pudo crear el archivo temporal.${NC}"; pause_return; return 1; }
   _xray_changed=0
   if jq --arg uuid "$uuid" --arg user "$user" \
-    '(.inbounds[] | select(.tag=="vless-reality") | .settings.clients) += [{"id": $uuid, "email": $user}]' \
+    '(.inbounds[] | select(.tag=="vless-reality") | .settings.clients) += [{"id": $uuid, "flow": "xtls-rprx-vision", "email": $user}]
+     | (.inbounds[] | select(.tag=="vless-xhttp-reality") | .settings.clients) += [{"id": $uuid, "email": $user}]' \
     /etc/xray/config.json > "$_xray_tmp" 2>/dev/null && atomic_install_json "$_xray_tmp" /etc/xray/config.json 1; then
     if atomic_append_db /etc/xray/reality.txt "$user $uuid $exp"; then
       xray_limit_set "$user" "$_xray_limit"
@@ -2677,6 +2822,7 @@ add_xray_reality() {
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   echo -e "Usuario  : $user\nExpira   : $exp\nDestino  : $REALITY_DEST"
   echo -e "\n${BLUE}[ VLESS + REALITY (8443) ]${NC}\n$(xray_reality_link "$uuid" "$user")"
+  _xr_link=$(xray_reality_xhttp_link "$uuid" "$user") && echo -e "\n${BLUE}[ VLESS + XHTTP + REALITY (${XRAY_XHTTP_REALITY_PORT}) ]${NC}\n${_xr_link}"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   if (( _xray_changed == 1 )); then
     xray_apply_user_change add "$user" || true
@@ -2944,7 +3090,7 @@ create_user() {
   echo -e "  Usuario: ${YELLOW}$user${NC} | Expira: $exp | Límite: $conn_limit"
   [[ -n "$IP" ]] && echo -e "  Servidor: $IP"
   [[ -n "$CURRENT_NS" ]] && echo -e "  Nameserver: $CURRENT_NS"
-  echo -e "  Payload ejemplo: GET / HTTP/1.1[crlf]Host: $DOMAIN[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
+  echo -e "  Payload ejemplo: GET / HTTP/1.1[crlf]Host: ${DOMAIN}[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
   echo -e "  Payload ejemplo 2: PATCH / HTTP/1.1[crlf]Host: bug.com[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
   pause_return
 }
@@ -6002,12 +6148,12 @@ remove_script() {
   fi
   systemctl disable --now nexora-tunnel-license-renew.timer nexora-tunnel-license-renew.service 2>/dev/null || true
   systemctl disable --now nexora-tunnel-ssh-limit.timer nexora-tunnel-ssh-limit.service 2>/dev/null || true
-  systemctl disable --now nexora-gate nexora-sshd-protected 2>/dev/null || true
+  systemctl disable --now nexora-gate nexora-sshd-protected nexora-hy2-hop 2>/dev/null || true
   sed -i "/^DenyGroups $PROTECT_GROUP\$/d" /etc/ssh/sshd_config 2>/dev/null || true
   systemctl stop "ws-proxy@*" server-sldns badvpn hysteria-server hysteria2-server tuic-server sslh stunnel4 squid nginx xray slipstream danted dnsdist zivpn.service slowdns mtproto naiveproxy snell-server brook-server 2>/dev/null || true
   systemctl disable "ws-proxy@*" ws-proxy@.service server-sldns badvpn hysteria-server hysteria2-server tuic-server xray slipstream danted dnsdist zivpn.service slowdns mtproto naiveproxy snell-server brook-server 2>/dev/null || true
   systemctl daemon-reload 2>/dev/null || true
-  rm -rf /etc/nexora-tunnel/deekayvpn /etc/slowdns /etc/socksproxy /etc/xray /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /usr/local/bin/hysteria2 /usr/local/bin/tuic-exp /usr/local/libexec/hysteria2-auth /usr/local/libexec/tuic-sync-config /etc/cron.d/tuic-expiry /etc/dnsdist /etc/danted.conf /opt/slipstream-rust /etc/mtproto /etc/naiveproxy /etc/snell /etc/brook /usr/local/bin/mtg /usr/local/bin/caddy-naive /usr/local/bin/snell-server /usr/local/bin/brook /usr/local/libexec/mtproto-start /usr/local/libexec/brook-start /usr/local/libexec/nexora-xray-api-guard /etc/systemd/system/xray.service.d/nexora-api-guard.conf /etc/systemd/system/nexora-gate.service /etc/systemd/system/nexora-sshd-protected.service /etc/systemd/system/ws-proxy@.service.d/nexora-protect.conf /etc/ssh/sshd_config_nexora_protected /etc/nexora-tunnel/protect /var/lib/caddy-naive /var/www/naiveproxy /usr/local/bin/menu /usr/bin/menu /usr/bin/Menu
+  rm -rf /etc/nexora-tunnel/deekayvpn /etc/slowdns /etc/socksproxy /etc/xray /etc/hysteria /etc/hysteria1 /etc/hysteria2 /etc/tuic /usr/local/bin/hysteria2 /usr/local/bin/tuic-exp /usr/local/libexec/hysteria2-auth /usr/local/libexec/tuic-sync-config /etc/cron.d/tuic-expiry /etc/dnsdist /etc/danted.conf /opt/slipstream-rust /etc/mtproto /etc/naiveproxy /etc/snell /etc/brook /usr/local/bin/mtg /usr/local/bin/caddy-naive /usr/local/bin/snell-server /usr/local/bin/brook /usr/local/libexec/mtproto-start /usr/local/libexec/brook-start /usr/local/libexec/nexora-xray-api-guard /etc/systemd/system/xray.service.d/nexora-api-guard.conf /etc/systemd/system/nexora-gate.service /etc/systemd/system/nexora-hy2-hop.service /usr/local/libexec/nexora-hy2-hop /etc/systemd/system/nexora-sshd-protected.service /etc/systemd/system/ws-proxy@.service.d/nexora-protect.conf /etc/ssh/sshd_config_nexora_protected /etc/nexora-tunnel/protect /var/lib/caddy-naive /var/www/naiveproxy /usr/local/bin/menu /usr/bin/menu /usr/bin/Menu
   rm -rf /opt/nexora-tunnel /etc/nexora-tunnel /var/lib/nexora-tunnel /var/backups/nexora-tunnel
   rm -f /usr/local/bin/nexora-tunnel* 2>/dev/null || true
   echo "$v_all" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true
@@ -6361,6 +6507,7 @@ client_links() {
   if [[ -n "$(_client_db_exp /etc/xray/reality.txt "$u" 3)" ]]; then
     uuid=$(awk -v u="$u" '$1 == u { print $2; exit }' /etc/xray/reality.txt)
     pass=$(xray_reality_link "$uuid" "$u" 2>/dev/null) && printf 'VLESS Reality (8443)\t%s\n' "$pass"
+    pass=$(xray_reality_xhttp_link "$uuid" "$u" 2>/dev/null) && printf 'VLESS XHTTP Reality (%s)\t%s\n' "$XRAY_XHTTP_REALITY_PORT" "$pass"
   fi
   fi
   if [[ -n "$(_client_db_exp "$HYST2_USER_DB" "$u" 3)" && -f "$HYST2_CONFIG" ]]; then
@@ -7158,10 +7305,10 @@ hysteria_accounts_menu() {
 hysteria2_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS HYSTERIA 2"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar enlace\n  [${BLUE}0${NC}] Volver\n"
+    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar enlace\n  [${BLUE}6${NC}] Port hopping (UDP ${HY2_HOP_RANGE})\n  [${BLUE}0${NC}] Volver\n"
     read -rp "  ► Opción: " sub
     case "$sub" in
-      1) add_hysteria2 ;; 2) extend_hysteria2 ;; 3) del_hysteria2 ;; 4) list_hysteria2 ;; 5) show_hysteria2 ;;
+      1) add_hysteria2 ;; 2) extend_hysteria2 ;; 3) del_hysteria2 ;; 4) list_hysteria2 ;; 5) show_hysteria2 ;; 6) hy2_hop_toggle ;;
       0|00) break ;; *) echo -e "${RED}Opción inválida.${NC}"; sleep 1 ;;
     esac
   done
