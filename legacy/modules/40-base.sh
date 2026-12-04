@@ -232,74 +232,16 @@ systemctl restart "$STUNNEL_SERVICE" || { echo "ERROR: no se pudo reiniciar Stun
 
 loc=/etc/socksproxy; mkdir -p $loc; apt-get install -y nodejs
 
-# proxy.js y nexora-auth.js: mismos textos que el menú (protect_setup).
-# Sin clave HMAC configurada, todo va al sshd principal como siempre.
-cat <<'EOF_NEXORA_AUTH' > $loc/nexora-auth.js
-'use strict';
-// Firma de la app Nexora Tunnel VPN (cabecera X-Nexora-Auth).
-const fs = require('fs');
-const crypto = require('crypto');
-const KEY = '/etc/nexora-tunnel/protect/hmac.key';
-const DB = '/etc/nexora-tunnel/protect/accounts.tsv';
-let stamp = null;
-let tokens = new Set();
-function load() {
-  let s = '';
-  try {
-    const a = fs.statSync(KEY), b = fs.statSync(DB);
-    s = [a.mtimeMs, a.size, b.mtimeMs, b.size].join(':');
-  } catch (e) { stamp = null; tokens = new Set(); return tokens; }
-  if (s === stamp) return tokens;
-  const t = new Set();
-  try {
-    const key = fs.readFileSync(KEY, 'utf8').trim();
-    if (key.length >= 32) {
-      for (const line of fs.readFileSync(DB, 'utf8').split('\n')) {
-        const f = line.split('\t');
-        if (f.length >= 3 && f[2].trim() !== '') {
-          t.add('v1.' + crypto.createHmac('sha256', key).update('nexora-v1:' + f[2].trim()).digest('hex'));
-        }
-      }
-    }
-  } catch (e) { /* sin clave legible: nada pasa como protegido */ }
-  stamp = s; tokens = t;
-  return t;
-}
-function headerToken(head) {
-  const m = /\r?\nx-nexora-auth:[ \t]*([^\r\n]*)/i.exec(head);
-  return m ? m[1].trim() : '';
-}
-function valid(head) {
-  const tok = headerToken(head);
-  return tok !== '' && load().has(tok);
-}
-module.exports = { valid, headerToken, load };
-EOF_NEXORA_AUTH
-cat <<'EOF_WS_PROXY' > $loc/proxy.js
+cat <<EOF > $loc/proxy.js
 const net = require('net');
-const auth = require('./nexora-auth.js');
 process.on('uncaughtException', (err) => { console.error('Unhandled Exception:', err); });
-const TARGET_HOST = '127.0.0.1'; const TARGET_PORT = __SSH_PORT__; const PROTECTED_PORT = 10022;
+const TARGET_HOST = '127.0.0.1'; const TARGET_PORT = $SSH_Port1;
 const LISTEN_PORT = parseInt(process.argv[2]);
 if (!LISTEN_PORT) { process.exit(1); }
 const handleConnection = (clientSocket) => {
     clientSocket.once('data', (data) => {
-        // Con firma válida de la app se entra al sshd de cuentas protegidas.
-        // En ese caso (y solo en ese) lo que venga tras la cabecera en el
-        // mismo bloque es SSH y se reenvía: así funciona también el modo SSL
-        // (firma justo después del TLS). Sin firma, el primer bloque se
-        // descarta entero, como siempre (payloads de inyectores).
-        let port = TARGET_PORT; let rest = null;
-        try {
-            if (auth.valid(data.toString('latin1'))) {
-                port = PROTECTED_PORT;
-                const end = data.indexOf('\r\n\r\n');
-                if (end >= 0 && end + 4 < data.length) rest = data.subarray(end + 4);
-            }
-        } catch (e) { port = TARGET_PORT; rest = null; }
-        const targetSocket = net.connect(port, TARGET_HOST, () => {
+        const targetSocket = net.connect(TARGET_PORT, TARGET_HOST, () => {
             clientSocket.write('HTTP/1.1 101 <font color="yellow">Nexora Tunnel</font>\r\n\r\n');
-            if (rest) targetSocket.write(rest);
             clientSocket.pipe(targetSocket); targetSocket.pipe(clientSocket);
         });
         targetSocket.on('error', () => clientSocket.destroy());
@@ -308,10 +250,8 @@ const handleConnection = (clientSocket) => {
     clientSocket.on('error', () => {}); clientSocket.on('close', () => {});
 };
 const server = net.createServer(handleConnection);
-server.listen(LISTEN_PORT, '0.0.0.0', () => { console.log(`WS Proxy active on isolated port ${LISTEN_PORT}`); });
-EOF_WS_PROXY
-sed -i "s/__SSH_PORT__/$SSH_Port1/" $loc/proxy.js
-chmod 644 $loc/proxy.js $loc/nexora-auth.js
+server.listen(LISTEN_PORT, '0.0.0.0', () => { console.log(\`WS Proxy active on isolated port \${LISTEN_PORT}\`); });
+EOF
 
 cat <<'service' > /etc/systemd/system/ws-proxy@.service
 [Unit]

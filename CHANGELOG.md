@@ -17,19 +17,12 @@
 - Enlaces compartibles con token en la consulta: `/sub?t=<token>` (suscripción) y `/dl?t=<token>` (perfil OpenVPN). Con Let's Encrypt van por HTTPS en el 443, porque Xray reenvía `/sub` y `/dl` a nginx; con autofirmado se usa `http://<dominio>:85`. nginx solo acepta tokens de 32 hexadecimales y no lista directorios.
 - OpenVPN genera un enlace de descarga del `.ovpn` (TCP y UDP) al crear la cuenta y desde la opción 6 de sus cuentas. Usa el dominio de la instalación si resuelve a la IP del servidor; si no, la IP pública. El enlace caduca en 24 h. `ovpn-make-client` usa la misma regla para la línea `remote`. Prueba nueva: `tests/unit/test-share-links.sh`.
 - Conexiones SSH activas por cuenta en la ficha del cliente, en la lista de clientes y en la de cuentas protegidas. El conteo y los limitadores (menú, framework y `ssh_limit_checker`) cuentan los procesos `sshd` y `sshd-session` (OpenSSH ≥ 9.8, Ubuntu 26.04) del UID del usuario. Antes se buscaba `usuario@` en el título, que no existe en las sesiones de las apps VPN (solo reenvío de puertos), y `ps user=` truncaba los nombres largos. Se corrige además la doble pausa al listar cuentas SSH. Prueba nueva: `tests/unit/test-ssh-online.sh`.
-- Protección de cuentas para la app Nexora Tunnel VPN (Configuración → 10). Las cuentas protegidas (SSH, VLESS, VMess, Trojan) solo conectan con la firma `X-Nexora-Auth` (HMAC-SHA256 con la clave del producto):
-  - SSH solo por SSH-WebSocket, hacia un `sshd` local exclusivo; el principal las rechaza con `DenyGroups`.
-  - Xray solo por WS y HTTPUpgrade en rutas `/nx-*`, detrás de la compuerta `nexora-gate`.
-  - La clave se escribe oculta, se guarda `0640` y nunca se muestra; es la única lectura silenciosa del panel, por pedido expreso.
-  - Quitar la protección restaura la cuenta tal como estaba.
-  - Contrato para la app: `docs/PROTECCION-CUENTAS.md`. Prueba nueva: `tests/unit/test-protect.sh`, con pruebas de red reales de la compuerta y del proxy.
+- Protección de cuentas con firma HMAC para la app Nexora Tunnel VPN (SSH por WebSocket y SSL; VLESS, VMess y Trojan por WS y HTTPUpgrade), **en pausa**: el código y sus pruebas (`tests/unit/test-protect.sh`) quedan en `menu.sh`, pero sin opción en el menú y sin cambios en el instalador, hasta definir la integración con la app. Diseño en `docs/PROTECCION-CUENTAS.md`.
 - Reality: las cuentas creadas por el panel no llevaban `flow` y el enlace pedía `xtls-rprx-vision`, así que Xray las rechazaba (`account … is not able to use the flow`). Las cuentas nuevas lo llevan y las existentes se corrigen al crear la siguiente.
 - VLESS + XHTTP + Reality en TCP 2053 (ruta `/xr`, mismas claves y destino que el 8443). Cada cuenta Reality está en ambos inbounds y su ficha muestra los dos enlaces. Los servidores ya instalados lo reciben al crear la siguiente cuenta Reality (un reinicio avisado).
 - Hysteria 2 con port hopping: UDP 52000-56000 → 36713 por DNAT (`nexora-hy2-hop.service`). Está activo en instalaciones nuevas y se activa o desactiva en Cuentas Hysteria 2 → 6. El enlace lleva `mport=52000-56000` solo si está activo. El rango no se solapa con ZiVPN (6000-19999), Hysteria 1 (20000-50000) ni WireGuard (51820).
 - WireGuard: enlace `wireguard://` (el formato que importa la app) al crear el peer y al mostrarlo.
 - El firewall ya no abre TCP 10000 (Webmin no se instala). En servidores ya instalados se cierra con `iptables -D INPUT -p tcp --dport 10000 -j ACCEPT && netfilter-persistent save`. Prueba nueva: `tests/unit/test-pending-protocols.sh`.
-- Las cuentas SSH protegidas también conectan por SSL (443). La app envía la firma en un preámbulo HTTP justo después del TLS; sslh lo lleva al proxy WebSocket, que la valida y pasa al `sshd` protegido. Con firma válida, lo que llegue tras la cabecera en el mismo envío se reenvía al `sshd`. Sin firma, el proxy descarta el primer bloque como siempre, así que los payloads de inyectores no cambian.
-- El instalador escribe `proxy.js` con el módulo de firma `nexora-auth.js` (sin clave configurada se comporta como antes). Al activar la protección se conserva el mensaje de status personalizado.
 
 ## 1.2.0 — 2026-12-02
 

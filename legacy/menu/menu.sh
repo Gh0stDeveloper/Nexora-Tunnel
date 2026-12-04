@@ -5499,6 +5499,9 @@ change_banner() {
 
 # --- Advanced / Danger Zone ---
 # --- Protección de cuentas (firma HMAC de la app Nexora Tunnel VPN) ---
+# EN PAUSA: sin entrada en el menú hasta definir la integración con la
+# app. Nada de esta sección se ejecuta mientras protect_menu no se llame
+# (sin clave ni cuentas protegidas, las comprobaciones devuelven vacío).
 # Una cuenta protegida solo conecta desde la app que envía la cabecera
 #   X-Nexora-Auth: v1.<hex HMAC-SHA256(clave, "nexora-v1:" + credencial)>
 # (credencial = usuario SSH, UUID VLESS/VMess o contraseña Trojan). La
@@ -6107,7 +6110,6 @@ advanced_menu() {
     echo -e "  [${BLUE}07${NC}] Editar Banner (SSH / Stunnel)"
     echo -e "  [${BLUE}08${NC}] SlipStream (Instalar / Cambiar Dominio)"
     echo -e "  [${BLUE}09${NC}] Reiniciar UDP Core (SlowDNS/Hysteria/Hysteria 2/TUIC/ZiVPN/UDP-Custom)"
-    echo -e "  [${BLUE}10${NC}] Protección de cuentas (solo app Nexora, firma HMAC)"
     echo -e "  [${BLUE}00${NC}] Atrás\n"
     read -rp "  Selecciona una opción: " opt
     case "$opt" in
@@ -6138,7 +6140,6 @@ advanced_menu() {
       7|07) change_banner ;;
       9|09) restart_service "server-sldns hysteria-server hysteria2-server tuic-server badvpn udp-custom zivpn" "UDP Core Services"; pause_return ;;
       5|05) remove_script ;;
-      10) protect_menu ;;
       0|00) break ;;
     *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;;
     esac

@@ -1,6 +1,9 @@
 # Protección de cuentas (solo app Nexora Tunnel VPN)
 
-Menú → `07` Configuración → `10` Protección de cuentas.
+> **En pausa.** Esta función no está en el menú ni la activa el
+> instalador. El código (`protect_*` en `legacy/menu/menu.sh`) y sus
+> pruebas se conservan para retomarla cuando se defina la integración
+> con la app. Este documento describe el diseño propuesto.
 
 Una cuenta **protegida** solo se conecta desde una app que envía la firma
 del producto. Cualquier otra app (HTTP Injector, v2rayNG, NetMod, etc.) es
