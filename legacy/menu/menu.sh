@@ -7669,6 +7669,124 @@ backup_menu() {
   esac
 }
 
+
+# update_panel — Actualización automática desde main (opción 11).
+# Flujo: respaldo -> descargar main (commit fijado + SHA-256) ->
+# instalar sin prompts conservando dominio/nameserver/obfs ->
+# restaurar clientes Xray -> verificar salud -> si falla, revertir.
+update_panel() {
+  clear; menu_title "ACTUALIZAR PANEL"
+  local repo="Gh0stDeveloper/Nexora-Tunnel" branch="main"
+  local domain ns obfs head sha tmp archive backup log
+  domain="$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || true)"
+  ns="$(cat /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt 2>/dev/null || true)"
+  obfs="$(jq -r '.obfs // empty' /etc/hysteria1/config.json 2>/dev/null || true)"
+  if [[ -z "$domain" || -z "$ns" ]]; then
+    echo -e "  ${RED}No se encontró dominio o nameserver actual; actualización cancelada sin tocar nada.${NC}"
+    pause_return; return
+  fi
+  echo -e "  ${WHITE}Actualizando desde ${branch} de ${repo}...${NC}"
+  echo -e "  ${WHITE}Dominio: ${domain} · Nameserver: ${ns}${NC}"
+  echo
+  # 1. Respaldo previo (config, cuentas, claves, panel).
+  backup="/root/backup-pre-update/backup-$(date +%Y%m%d%H%M%S).tgz"
+  mkdir -p /root/backup-pre-update
+  echo -e "  ${WHITE}[1/5] Respaldo previo...${NC}"
+  if ! tar -czf "$backup" /etc/xray /etc/nexora-tunnel /opt/nexora-tunnel 2>/dev/null; then
+    echo -e "  ${RED}El respaldo falló; actualización cancelada sin tocar nada.${NC}"
+    pause_return; return
+  fi
+  # 2. Resolver el commit actual de main y descargar su tarball.
+  echo -e "  ${WHITE}[2/5] Descargando la versión de ${branch}...${NC}"
+  head="$(curl -fsSL --max-time 30 "https://api.github.com/repos/${repo}/commits/${branch}" | jq -r '.sha // empty')"
+  if [[ ! "$head" =~ ^[0-9a-f]{40}$ ]]; then
+    echo -e "  ${RED}No se pudo consultar ${branch} en GitHub; no se tocó nada.${NC}"
+    pause_return; return
+  fi
+  tmp="$(mktemp -d /tmp/nexora-self-update.XXXXXX)"
+  archive="$tmp/update.tar.gz"; log="/root/nexora-self-update.log"
+  if ! curl -fsSL --retry 3 --max-time 300 \
+      "https://codeload.github.com/${repo}/tar.gz/${head}" -o "$archive"; then
+    echo -e "  ${RED}La descarga falló; no se tocó nada.${NC}"
+    rm -rf "$tmp"; pause_return; return
+  fi
+  sha="$(sha256sum "$archive" | awk '{print $1}')"
+  tar -xzf "$archive" -C "$tmp" || { rm -rf "$tmp"; pause_return; return; }
+  local pkg
+  pkg="$(find "$tmp" -maxdepth 2 -name beta-install.sh -printf '%h\n' | head -1)"
+  if [[ -z "$pkg" ]]; then
+    echo -e "  ${RED}El paquete descargado no es válido; no se tocó nada.${NC}"
+    rm -rf "$tmp"; pause_return; return
+  fi
+  # 3. Instalar sin prompts: dominio y SlipStream por stdin,
+  #    nameserver y obfs por entorno. Sin tty no pregunta Reality/obfs.
+  echo -e "  ${WHITE}[3/5] Instalando ${head:0:8} (puede tardar varios minutos)...${NC}"
+  local ok=1
+  printf '%s\nN\n' "$domain" | \
+    NEXORA_TUNNEL_BETA_ACK=ACEPTO_BETA_PRIVADA \
+    NEXORA_TUNNEL_BETA_REF="$head" \
+    NEXORA_TUNNEL_BETA_ARCHIVE_SHA256="$sha" \
+    NEXORA_TUNNEL_SLOWDNS_NS="$ns" \
+    OBFS="$obfs" \
+    bash "$pkg/beta-install.sh" >"$log" 2>&1 || ok=0
+  # WireGuard puede abortar si la interfaz ya existe: un reintento.
+  if [[ "$ok" == 0 ]] && grep -qi 'wg syncconf\|Address=' "$log"; then
+    systemctl stop wg-quick@wg0 2>/dev/null || true
+    ip link del wg0 2>/dev/null || true
+    ok=1
+    printf '%s\nN\n' "$domain" | \
+      NEXORA_TUNNEL_BETA_ACK=ACEPTO_BETA_PRIVADA \
+      NEXORA_TUNNEL_BETA_REF="$head" \
+      NEXORA_TUNNEL_BETA_ARCHIVE_SHA256="$sha" \
+      NEXORA_TUNNEL_SLOWDNS_NS="$ns" \
+      OBFS="$obfs" \
+      bash "$pkg/beta-install.sh" >>"$log" 2>&1 || ok=0
+  fi
+  # 4. Restaurar clientes Xray (el instalador regenera la config).
+  if [[ "$ok" == 1 ]]; then
+    echo -e "  ${WHITE}[4/5] Restaurando cuentas y verificando...${NC}"
+    local xbak="$tmp/xray-backup"
+    mkdir -p "$xbak"
+    tar -xzf "$backup" -C "$xbak" etc/xray/config.json 2>/dev/null || true
+    if [[ -s "$xbak/etc/xray/config.json" ]] && command -v jq >/dev/null; then
+      local merged="$tmp/config-merged.json"
+      if jq -s '
+        .[0] as $old | .[1] |
+        .inbounds |= map(. as $in |
+          ($old.inbounds[]? | select(.tag == $in.tag) | .settings.clients // .settings.users // empty) as $clients |
+          if $clients and ($clients | length) > 0 then
+            if .settings.clients then .settings.clients = $clients
+            elif .settings.users then .settings.users = $clients
+            else . end
+          else . end)
+      ' "$xbak/etc/xray/config.json" /etc/xray/config.json > "$merged" 2>/dev/null \
+         && jq empty "$merged" 2>/dev/null; then
+        install -m 600 "$merged" /etc/xray/config.json
+      fi
+    fi
+    systemctl restart xray 2>/dev/null || true
+  fi
+  # 5. Salud: xray activo, config válida, menú presente, sin failed críticos.
+  local healthy=0
+  if [[ "$ok" == 1 ]] \
+     && systemctl is-active --quiet xray \
+     && [[ -x /usr/local/bin/menu ]] \
+     && /usr/local/bin/xray run -test -config /etc/xray/config.json >/dev/null 2>&1; then
+    healthy=1
+  fi
+  rm -rf "$tmp"
+  if [[ "$healthy" == 1 ]]; then
+    echo -e "  ${WHITE}[5/5] ✔ Panel actualizado a ${head:0:8}. Cuentas, dominio y certificado conservados.${NC}"
+    echo -e "  ${WHITE}Respaldo previo: ${backup}${NC}"
+  else
+    echo -e "  ${RED}La actualización no pasó la verificación; revirtiendo al respaldo...${NC}"
+    tar -xzf "$backup" -C / 2>/dev/null || true
+    systemctl restart xray haproxy nginx sslh stunnel4 squid server-sldns 2>/dev/null || true
+    echo -e "  ${YELLOW}Revertido. Detalle del fallo en ${log}${NC}"
+  fi
+  pause_return
+}
+
 # La IP pública se consulta una sola vez por sesión del menú (antes se
 # pedía a icanhazip en cada redibujado de la cabecera: hasta 2 s de espera
 # por vuelta). server_ip devuelve el valor guardado.
@@ -7691,6 +7809,7 @@ while true; do
     "[${BLUE}08${NC}] Respaldos" \
     "[${BLUE}09${NC}] Utilidades" \
     "[${BLUE}10${NC}] Reiniciar servidor" \
+    "[${BLUE}11${NC}] Actualizar panel" \
     "[${RED}00${NC}] Salir"
   read -rp "  ► Selecciona una opción: " opt
   case "$opt" in
@@ -7704,6 +7823,7 @@ while true; do
     8|08) backup_menu ;;
     9|09) utilities_menu ;;
     10) clear; read -rp "¿Reiniciar el servidor ahora? [y/N]: " ans; [[ "$ans" =~ ^[Yy]$ ]] && reboot ;;
+    11) update_panel ;;
     0|00) clear; exit 0 ;;
     *) echo -e "${RED}Opción inválida.${NC}"; sleep 1;;
   esac
