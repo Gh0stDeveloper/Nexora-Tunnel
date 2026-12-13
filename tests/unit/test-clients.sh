@@ -128,5 +128,15 @@ check "baja: suscripción retirada" bash -c "[[ ! -e '$T/home/vps/public_html/su
 check "baja: registro limpio" hasnt 'ana' "$T/etc/nexora-tunnel/clients.db"
 check "baja: carla intacta" grep -q '^carla ' "$T/etc/xray/vless.txt"
 
+# 10) Alta SSH por "Cuentas por protocolo" (create_user): la contraseña
+# queda guardada en el registro y la ficha la muestra (antes decía
+# «no guardada» aunque se hubiera creado desde el panel).
+out="$(run_menu 'dario\nclave456\nclave456\n30\n1\n\n' 'create_user')"
+check "ssh-protocolo: contraseña guardada en el registro" grep -qx 'dario clave456 -' "$T/etc/nexora-tunnel/clients.db"
+check "ssh-protocolo: la creación muestra la contraseña" grep -qF 'clave456' <<< "$out"
+out="$(run_menu '0\n' 'client_card dario')"
+check "ssh-protocolo: la ficha muestra la contraseña" grep -qF 'clave456' <<< "$out"
+check "ssh-protocolo: la ficha no dice «no guardada»" bash -c "! grep -qF 'no guardada' <<< '$out'"
+
 printf 'clients: %d/%d checks ok\n' "$((CHECKS - FAILURES))" "$CHECKS"
 [[ "$FAILURES" -eq 0 ]]

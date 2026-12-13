@@ -3087,13 +3087,22 @@ create_user() {
   }
   ssh_registry_add "$user"
   ssh_limit_set "$user" "$conn_limit"
+  # Guardar la contraseña en el registro de clientes (conservando el
+  # token de suscripción si ya existía) para que la ficha en [02]
+  # Clientes la muestre; sin esto decía «no guardada» aunque la cuenta
+  # se hubiera creado desde el panel.
+  client_db_put "$user" "$pass" "$(client_db_field "$user" 3)" \
+    || echo -e "${YELLOW}Advertencia: no se pudo guardar la contraseña en el registro de clientes (no se podrá volver a mostrar en Clientes).${NC}"
   IP=$(server_ip 2>/dev/null || true)
   # Nameserver de SlowDNS (no el resolvedor de /etc/resolv.conf).
   CURRENT_NS=$(cat /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt 2>/dev/null || true)
   echo -e "\n${BLUE}✔ Cuenta SSH creada.${NC}"
   echo -e "  Usuario: ${YELLOW}$user${NC} | Expira: $exp | Límite: $conn_limit"
+  echo -e "  Contraseña: ${YELLOW}$pass${NC}"
   [[ -n "$IP" ]] && echo -e "  Servidor: $IP"
   [[ -n "$CURRENT_NS" ]] && echo -e "  Nameserver: $CURRENT_NS"
+  local _dns_pub; _dns_pub=$(cat /etc/slowdns/server.pub 2>/dev/null || true)
+  [[ -n "$_dns_pub" ]] && echo -e "  Clave DNS: $_dns_pub"
   echo -e "  Payload ejemplo: GET / HTTP/1.1[crlf]Host: ${DOMAIN}[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
   echo -e "  Payload ejemplo 2: PATCH / HTTP/1.1[crlf]Host: bug.com[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
   pause_return
