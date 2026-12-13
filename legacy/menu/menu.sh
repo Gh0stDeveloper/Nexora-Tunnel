@@ -18,8 +18,9 @@ RED='\033[1;31m'
 YELLOW='\033[1;33m'
 BLUE='\033[1;34m'
 WHITE='\033[1;37m'
-NC='\033[0m' # No Color
-BOLD='\033[1m'
+NC='\033[0;37m' # Blanco: texto principal legible (no el verde del terminal)
+BOLD='\033[1;37m'
+GRAY='\033[0;90m'
 
 DOMAIN=$(cat /etc/nexora-tunnel/deekayvpn/domain.txt 2>/dev/null || curl -4 -s --max-time 2 https://ipv4.icanhazip.com)
 SLIPSTREAM_DOMAIN=$(cat /etc/nexora-tunnel/deekayvpn/slipstream_domain.txt 2>/dev/null || echo "No configurado")
@@ -3302,10 +3303,10 @@ service_control_menu() {
       "[${BLUE}03${NC}] Reiniciar Proxies WebSocket de Node" \
       "[${BLUE}04${NC}] Reiniciar Stunnel y Xray Core" \
       "[${BLUE}05${NC}] Reiniciar Squid Proxy y Nginx" \
-      "[${BLUE}06${NC}] Reiniciar Núcleo UDP (SlowDNS / Hysteria / BadVPN)" \
-      "[${BLUE}07${NC}] Reiniciar Multiplexor (dnsdist / Slipstream / Dante)" \
-      "[${BLUE}08${NC}] Reiniciar VPN Clásicas (WireGuard / OpenVPN / IKEv2 / OpenConnect)" \
-      "[${BLUE}09${NC}] Reiniciar Protocolos Nicho (MTProto / NaïveProxy / Snell / Brook)" \
+      "[${BLUE}06${NC}] Reiniciar UDP (SlowDNS/Hysteria)" \
+      "[${BLUE}07${NC}] Reiniciar Multiplexor DNS" \
+      "[${BLUE}08${NC}] Reiniciar VPN clásicas" \
+      "[${BLUE}09${NC}] Reiniciar protocolos nicho" \
       "[${BLUE}00${NC}] Atrás"
     read -rp "  Selecciona una opción: " opt
     case "$opt" in
@@ -7202,15 +7203,14 @@ client_header_summary() {
 
 NEXORA_PANEL_VERSION="$(awk 'NR <= 3 && /^# nexora-tunnel-version:/ { print $3; exit }' "${BASH_SOURCE[0]:-$0}" 2>/dev/null)"
 
-# Ancho adaptable al terminal real (antes fijo en 62: se veía chico y
-# apretado). Mínimo 64 para que quepan dos columnas legibles y máximo
-# 110 para que las líneas no se pierdan en terminales muy anchas.
+# Ancho adaptable al terminal real. Sin mínimo forzado: en el teléfono
+# (~60 columnas) forzar 64 hacía envolver las líneas. Máximo 100.
 term_width() {
   local w="${COLUMNS:-}"
   [[ "$w" =~ ^[0-9]+$ ]] || w="$(tput cols 2>/dev/null)"
   [[ "$w" =~ ^[0-9]+$ ]] || w=80
-  (( w < 64 )) && w=64
-  (( w > 110 )) && w=110
+  (( w < 40 )) && w=40
+  (( w > 100 )) && w=100
   printf '%s' "$w"
 }
 rule_line() {
@@ -7223,39 +7223,47 @@ rule_line() {
 # visible_len <texto con colores> — largo visible sin secuencias ANSI.
 visible_len() {
   local LC_ALL=C.UTF-8 plain
-  plain="$(printf '%s' "$1" | sed 's/\x1b\[[0-9;]*m//g')"
+  plain="$(printf '%s' "$1" | sed 's/\\033\[[0-9;]*m//g; s/\x1b\[[0-9;]*m//g')"
   printf '%s' "${#plain}"
 }
 
-# menu_options <opción>... — doble columna obligatoria (pedido de Pedro:
-# sí o sí doble lista para que se lea bien); solo cae a una columna si
-# el terminal es realmente muy angosto (< 70) y no caben dos legibles.
-# Cada opción llega ya formateada con sus colores, p. ej.
-# "[${BLUE}01${NC}] Nuevo cliente".
+# menu_options <opción>... — sin truncados nunca. Doble columna solo
+# si todas las etiquetas caben completas en su columna; en terminal
+# angosta de teléfono, una columna ordenada y legible en blanco.
 menu_options() {
-  local w col i left right llen
-  w="$(term_width)"
-  if (( w < 70 )); then
-    for i in "$@"; do echo -e "  $i"; echo; done
-    return
-  fi
-  col=$(( (w - 6) / 2 ))
+  local w col i llen max=0
   local -a items=("$@")
-  for (( i = 0; i < ${#items[@]}; i += 2 )); do
-    left="${items[i]}"; right="${items[i+1]:-}"
-    llen="$(visible_len "$left")"
-    if (( llen > col )); then
-      # Recorta el texto visible conservando los colores del número.
-      left="$(printf '%s' "$left" | cut -c1-$(( col + 18 )))…${NC}"
-      llen="$(visible_len "$left")"
-    fi
-    if [[ -n "$right" ]]; then
-      printf '  %b%*s  %b\n' "$left" $(( col - llen )) '' "$right"
-    else
-      printf '  %b\n' "$left"
-    fi
-    echo
+  w="$(term_width)"
+  col=$(( (w - 6) / 2 ))
+  for i in "${items[@]}"; do
+    llen="$(visible_len "$i")"
+    (( llen > max )) && max=$llen
   done
+  if (( w >= 64 && max <= col )); then
+    for (( i = 0; i < ${#items[@]}; i += 2 )); do
+      if [[ -n "${items[i+1]:-}" ]]; then
+        llen="$(visible_len "${items[i]}")"
+        printf '  %b%*s  %b\n' "${items[i]}" $(( col - llen )) '' "${items[i+1]}"
+      else
+        printf '  %b\n' "${items[i]}"
+      fi
+    done
+  else
+    for i in "${items[@]}"; do printf '  %b\n' "$i"; done
+  fi
+}
+
+# wrap_item <texto plano> — imprime con sangría y envuelve por palabras
+# sin partir datos a mitad (para Puertos Abiertos en terminal angosta).
+wrap_item() {
+  local w line="" word
+  w=$(( $(term_width) - 4 ))
+  for word in $1; do
+    if [[ -z "$line" ]]; then line="$word"
+    elif (( ${#line} + 1 + ${#word} <= w )); then line+=" $word"
+    else printf '    %s\n' "$line"; line="$word"; fi
+  done
+  [[ -n "$line" ]] && printf '    %s\n' "$line"
 }
 
 # pad_right <texto> <ancho> — rellena por caracteres, no por bytes
@@ -7287,29 +7295,52 @@ draw_header() {
   echo -e "  ${BOLD}${BLUE}█▄ █ █▀▀ ▀▄▀ █▀█ █▀█ ▄▀█   ▀█▀ █ █ █▄ █ █▄ █ █▀▀ █${NC}"
   echo -e "  ${BOLD}${BLUE}█ ▀█ ██▄ █ █ █▄█ █▀▄ █▀█    █  █▄█ █ ▀█ █ ▀█ ██▄ █▄▄${NC}"
   title="NEXORA TUNNEL  v${NEXORA_PANEL_VERSION:-?}"
-  pad=$(( $(term_width) - 2 - ${#title} - ${#right} )); (( pad < 1 )) && pad=1
-  printf '  %b%*s%b\n' "${BOLD}${WHITE}NEXORA TUNNEL${NC}  ${YELLOW}v${NEXORA_PANEL_VERSION:-?}${NC}" "$pad" '' "${WHITE}${right}${NC}"
+  pad=$(( $(term_width) - 2 - ${#title} - ${#right} ))
+  if (( pad >= 1 )); then
+    printf '  %b%*s%b\n' "${BOLD}NEXORA TUNNEL${NC}  ${YELLOW}v${NEXORA_PANEL_VERSION:-?}${NC}" "$pad" '' "${GRAY}${right}${NC}"
+  else
+    printf '  %b  %b\n  %b\n' "${BOLD}NEXORA TUNNEL${NC}" "${YELLOW}v${NEXORA_PANEL_VERSION:-?}${NC}" "${GRAY}${right}${NC}"
+  fi
   echo -e "${BLUE}$(rule_line)${NC}"
   if [[ -n "$DOMAIN" && "$DOMAIN" != "$ip" ]]; then
-    printf '  %b%-10s%b %b\n' "$WHITE" "Servidor" "$NC" "${YELLOW}${ip}${NC} · ${DOMAIN}"
+    printf '  %b%-10s%b %b\n' "$BLUE" "Servidor" "$NC" "${WHITE}${ip} · ${DOMAIN}${NC}"
   else
-    printf '  %b%-10s%b %b\n' "$WHITE" "Servidor" "$NC" "${YELLOW}${ip}${NC}"
+    printf '  %b%-10s%b %b\n' "$BLUE" "Servidor" "$NC" "${WHITE}${ip}${NC}"
   fi
-  printf '  %b%-10s%b %s\n' "$WHITE" "Sistema" "$NC" "${os} · ${arch} · ${cores} núcleos · ${time}"
-  printf '  %b%-10s%b %s\n' "$WHITE" "Recursos" "$NC" "CPU ${cpu} · RAM ${ram} · Búfer ${buf}"
-  printf '  %b%-10s%b %b\n' "$WHITE" "Servicios" "$NC" "$(service_summary_line)"
-  printf '  %b%-10s%b %b\n' "$WHITE" "Clientes" "$NC" "$clients_line"
+  if (( $(term_width) >= 70 )); then
+    printf '  %b%-10s%b %b\n' "$BLUE" "Sistema" "$NC" "${WHITE}${os} · ${arch} · ${cores} núcleos · ${time}${NC}"
+  else
+    printf '  %b%-10s%b %b\n' "$BLUE" "Sistema" "$NC" "${WHITE}${os} · ${cores} núcleos · ${time}${NC}"
+  fi
+  printf '  %b%-10s%b %b\n' "$BLUE" "Recursos" "$NC" "${WHITE}CPU ${cpu} · RAM ${ram} · Búfer ${buf}${NC}"
+  printf '  %b%-10s%b %b\n' "$BLUE" "Servicios" "$NC" "$(service_summary_line)"
+  printf '  %b%-10s%b %b\n' "$BLUE" "Clientes" "$NC" "$clients_line"
   echo -e "${BLUE}$(rule_line)${NC}"
-  echo -e "  ${BOLD}Puertos Abiertos${NC}"
+  echo -e "  ${BOLD}${BLUE}PUERTOS ABIERTOS${NC}"
   local -a port_items=()
   local pidx pst plabel punits pports
   while read -r pidx pst; do
     [[ "$pst" == activo ]] || continue
     IFS='|' read -r plabel punits pports <<< "${NEXORA_SERVICE_CATALOG[$pidx]}"
-    port_items+=("${BLUE}●${NC} ${plabel}: ${pports}")
+    port_items+=("${plabel}: ${pports}")
   done < <(service_catalog_states)
   if (( ${#port_items[@]} > 0 )); then
-    menu_options "${port_items[@]}"
+    local pmax=0 pit
+    for pit in "${port_items[@]}"; do (( ${#pit} + 2 > pmax )) && pmax=$(( ${#pit} + 2 )); done
+    if (( $(term_width) >= 80 && pmax <= ( $(term_width) - 6 ) / 2 )); then
+      local -a pdots=()
+      for pit in "${port_items[@]}"; do pdots+=("${BLUE}●${NC} ${WHITE}${pit}${NC}"); done
+      menu_options "${pdots[@]}"
+    else
+      for pit in "${port_items[@]}"; do
+        if (( ${#pit} + 4 <= $(term_width) )); then
+          printf '  %b●%b %b%s%b\n' "$BLUE" "$NC" "$WHITE" "$pit" "$NC"
+        else
+          printf '  %b●%b %b%s:%b\n' "$BLUE" "$NC" "$WHITE" "${pit%%:*}" "$NC"
+          wrap_item "${pit#*: }"
+        fi
+      done
+    fi
   else
     echo -e "  ${YELLOW}Sin servicios activos.${NC}"
   fi
@@ -7319,7 +7350,7 @@ draw_header() {
 # menu_title <título> — barra de título común de los submenús.
 menu_title() {
   echo -e "${BLUE}$(rule_line)${NC}"
-  echo -e "  ${BOLD}$1${NC}"
+  echo -e "  ${BOLD}${BLUE}$1${NC}"
   echo -e "${BLUE}$(rule_line)${NC}"
 }
 
@@ -7548,9 +7579,9 @@ openconnect_accounts_menu() {
 proto_menu_item() {
   local n="$1" key="$2" label="$3"
   if proto_is_installed "$key"; then
-    printf '  [%b%s%b] %b●%b %s\n' "$BLUE" "$n" "$NC" "$BLUE" "$NC" "$label"
+    printf '[%b%s%b] %b●%b %b%s%b' "$BLUE" "$n" "$NC" "$BLUE" "$NC" "$WHITE" "$label" "$NC"
   else
-    printf '  [%b%s%b] ○ %s %b(no instalado)%b\n' "$BLUE" "$n" "$NC" "$label" "$YELLOW" "$NC"
+    printf '[%b%s%b] ○ %b%s%b %b(no instalado)%b' "$BLUE" "$n" "$NC" "$WHITE" "$label" "$NC" "$YELLOW" "$NC"
   fi
 }
 accounts_menu() {
@@ -7558,7 +7589,7 @@ accounts_menu() {
     clear; menu_title "CUENTAS POR PROTOCOLO"
     local -a acc_items=(
       "$(proto_menu_item 01 ssh "SSH (WS, SSL, SlowDNS, BadVPN)")"
-      "$(proto_menu_item 02 xray "Xray (VLESS, VMess, Trojan, Reality, Shadowsocks)")"
+      "$(proto_menu_item 02 xray "Xray (VLESS · VMess · Trojan)")"
       "$(proto_menu_item 03 hysteria "Hysteria")"
       "$(proto_menu_item 04 hysteria2 "Hysteria 2")"
       "$(proto_menu_item 05 zivpn "ZiVPN")"
@@ -7567,7 +7598,7 @@ accounts_menu() {
       "$(proto_menu_item 08 openvpn "OpenVPN")"
       "$(proto_menu_item 09 ikev2 "IKEv2")"
       "$(proto_menu_item 10 openconnect "OpenConnect")"
-      "[${BLUE}11${NC}]   MTProto · NaïveProxy · Snell · Brook"
+      "[${BLUE}11${NC}] MTProto · NaïveProxy · Snell · Brook"
       "[${BLUE}00${NC}] Volver"
     )
     menu_options "${acc_items[@]}"
@@ -7609,19 +7640,19 @@ NEXORA_PUBLIC_IP="$(server_ip)"
 
 while true; do
   clear; draw_header; echo
-  echo -e "  ${BOLD}CLIENTES${NC}"
+  echo -e "  ${BOLD}${BLUE}CLIENTES${NC}"
   menu_options \
-    "[${BLUE}01${NC}] Nuevo cliente (varios protocolos a la vez)" \
-    "[${BLUE}02${NC}] Clientes: ver, exportar, renovar, eliminar" \
+    "[${BLUE}01${NC}] Nuevo cliente" \
+    "[${BLUE}02${NC}] Clientes" \
     "[${BLUE}03${NC}] Cuentas por protocolo" \
     "[${BLUE}04${NC}] Conexiones activas"
-  echo -e "  ${BOLD}SERVIDOR${NC}"
+  echo -e "  ${BOLD}${BLUE}SERVIDOR${NC}"
   menu_options \
-    "[${BLUE}05${NC}] Servicios: estado, puertos y reinicio" \
+    "[${BLUE}05${NC}] Servicios" \
     "[${BLUE}06${NC}] Instalar protocolos" \
-    "[${BLUE}07${NC}] Configuración: dominio, DNS, banners y registros" \
+    "[${BLUE}07${NC}] Configuración" \
     "[${BLUE}08${NC}] Respaldos" \
-    "[${BLUE}09${NC}] Utilidades: BBR y streaming" \
+    "[${BLUE}09${NC}] Utilidades" \
     "[${BLUE}10${NC}] Reiniciar servidor" \
     "[${RED}00${NC}] Salir"
   read -rp "  ► Selecciona una opción: " opt
