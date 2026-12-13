@@ -18,7 +18,7 @@ RED='\033[1;31m'
 YELLOW='\033[1;33m'
 BLUE='\033[1;34m'
 WHITE='\033[1;37m'
-NC='\033[0;37m' # Blanco: texto principal legible (no el verde del terminal)
+NC='\033[1;37m' # Blanco en negrita: texto principal más legible (no el verde del terminal)
 BOLD='\033[1;37m'
 GRAY='\033[0;90m'
 
@@ -7354,22 +7354,29 @@ draw_header() {
     port_items+=("${plabel}: ${pports}")
   done < <(service_catalog_states)
   if (( ${#port_items[@]} > 0 )); then
-    local pmax=0 pit
-    for pit in "${port_items[@]}"; do (( ${#pit} + 2 > pmax )) && pmax=$(( ${#pit} + 2 )); done
-    if (( $(term_width) >= 80 && pmax <= ( $(term_width) - 6 ) / 2 )); then
-      local -a pdots=()
-      for pit in "${port_items[@]}"; do pdots+=("${BLUE}●${NC} ${WHITE}${pit}${NC}"); done
-      menu_options "${pdots[@]}"
-    else
-      for pit in "${port_items[@]}"; do
-        if (( ${#pit} + 4 <= $(term_width) )); then
-          printf '  %b●%b %b%s%b\n' "$BLUE" "$NC" "$WHITE" "$pit" "$NC"
-        else
-          printf '  %b●%b %b%s:%b\n' "$BLUE" "$NC" "$WHITE" "${pit%%:*}" "$NC"
-          wrap_item "${pit#*: }"
-        fi
-      done
-    fi
+    # Doble columna para ahorrar espacio: se emparejan las entradas
+    # cortas que caben completas en media columna; una entrada larga
+    # (WebSocket, Xray) va en línea completa. Sin truncados nunca.
+    local LC_ALL=C.UTF-8
+    local pw pcol pi=0 pit pnext
+    pw="$(term_width)"; pcol=$(( (pw - 6) / 2 ))
+    while (( pi < ${#port_items[@]} )); do
+      pit="${port_items[$pi]}"; pnext="${port_items[$((pi + 1))]:-}"
+      if (( pw >= 60 )) && [[ -n "$pnext" ]] \
+        && (( ${#pit} + 2 <= pcol && ${#pnext} + 2 <= pcol )); then
+        printf '  %b●%b %b%s%b%*s  %b●%b %b%s%b\n' \
+          "$BLUE" "$NC" "$WHITE" "$pit" "$NC" $(( pcol - ${#pit} - 2 )) '' \
+          "$BLUE" "$NC" "$WHITE" "$pnext" "$NC"
+        pi=$((pi + 2))
+      elif (( ${#pit} + 4 <= pw )); then
+        printf '  %b●%b %b%s%b\n' "$BLUE" "$NC" "$WHITE" "$pit" "$NC"
+        pi=$((pi + 1))
+      else
+        printf '  %b●%b %b%s:%b\n' "$BLUE" "$NC" "$WHITE" "${pit%%:*}" "$NC"
+        wrap_item "${pit#*: }"
+        pi=$((pi + 1))
+      fi
+    done
   else
     echo -e "  ${YELLOW}Sin servicios activos.${NC}"
   fi
@@ -7675,6 +7682,7 @@ while true; do
     "[${BLUE}02${NC}] Clientes" \
     "[${BLUE}03${NC}] Cuentas por protocolo" \
     "[${BLUE}04${NC}] Conexiones activas"
+  echo
   echo -e "  ${BOLD}${BLUE}SERVIDOR${NC}"
   menu_options \
     "[${BLUE}05${NC}] Servicios" \
