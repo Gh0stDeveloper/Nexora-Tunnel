@@ -879,8 +879,8 @@ fi
 if [[ -z "${REALITY_PRIVATE_KEY:-}" || -z "${REALITY_PUBLIC_KEY:-}" ]]; then
   echo "Generando par de claves Reality (X25519)..."
   _reality_keys="$(/usr/local/bin/xray x25519 2>/dev/null)" || { echo "No se pudo generar el par de claves Reality." >&2; exit 1; }
-  REALITY_PRIVATE_KEY="$(printf '%s' "$_reality_keys" | awk '/^Private key:/{print $3; exit}')"
-  REALITY_PUBLIC_KEY="$(printf '%s' "$_reality_keys" | awk '/^Public key:/{print $3; exit}')"
+  REALITY_PRIVATE_KEY="$(printf '%s' "$_reality_keys" | awk '/^Private key:/{print $3; exit} /^PrivateKey:/{print $2; exit}')"
+  REALITY_PUBLIC_KEY="$(printf '%s' "$_reality_keys" | awk '/^Public key:/{print $3; exit} /^Password \(PublicKey\):/{print $3; exit}')"
   unset _reality_keys
   if [[ -z "$REALITY_PRIVATE_KEY" || -z "$REALITY_PUBLIC_KEY" ]]; then
     echo "No se pudo generar el par de claves Reality (salida de 'xray x25519' inesperada)." >&2
@@ -914,6 +914,13 @@ REALITY_DEST_HOST="${REALITY_DEST%%:*}"
 chmod 600 "$XRAY_REALITY_ENV"
 echo "Reality: destino ${REALITY_DEST}, clave pública ${REALITY_PUBLIC_KEY}."
 
+# Xray rechaza inbounds Shadowsocks sin usuarios ni settings.password:
+# se siembra un placeholder con clave aleatoria (solo vive en
+# config.json 600). No afecta cuentas V2Ray/VMess ni las Shadowsocks
+# reales que el menú añade después. La clave 2022 debe ser base64 de
+# 32 bytes; la legacy acepta cualquier contraseña.
+SS_SEED_KEY="$(openssl rand -base64 32)"
+SS_SEED_PASS="$(openssl rand -hex 16)"
 if [[ -s /etc/xray/config.json ]]; then cp -a /etc/xray/config.json "/etc/xray/config.json.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
 cat <<EOF > /etc/xray/config.json
 {
@@ -1167,7 +1174,8 @@ cat <<EOF > /etc/xray/config.json
       "protocol": "shadowsocks",
       "settings": {
         "method": "2022-blake3-aes-256-gcm",
-        "users": [],
+        "password": "$SS_SEED_KEY",
+        "users": [{ "email": "placeholder-seed", "password": "$SS_SEED_KEY" }],
         "network": "tcp,udp"
       }
     },
@@ -1177,7 +1185,8 @@ cat <<EOF > /etc/xray/config.json
       "protocol": "shadowsocks",
       "settings": {
         "method": "aes-256-gcm",
-        "users": [],
+        "password": "$SS_SEED_PASS",
+        "users": [{ "email": "placeholder-seed", "password": "$SS_SEED_PASS", "method": "aes-256-gcm" }],
         "network": "tcp,udp"
       }
     }
@@ -1739,6 +1748,11 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 END
+# dnsmasq (si vino como dependencia) también quiere el puerto 53 y
+# queda failed contra SlowDNS/dnsdist: el 53 es del panel.
+if systemctl list-unit-files dnsmasq.service >/dev/null 2>&1; then
+  systemctl disable --now dnsmasq.service 2>/dev/null || true
+fi
 systemctl daemon-reload
 systemctl enable server-sldns || { echo "ERROR: no se pudo habilitar SlowDNS." >&2; exit 1; }
 systemctl restart server-sldns || { echo "ERROR: no se pudo reiniciar SlowDNS." >&2; exit 1; }
@@ -2164,7 +2178,18 @@ ExecStart=/usr/bin/badvpn-udpgw --loglevel none --listen-addr 127.0.0.1:7300 --m
 [Install]
 WantedBy=multi-user.target
 deekayb
-systemctl enable badvpn; systemctl start badvpn
+# Si el componente bloqueado lo dejó en libexec, se copia a la ruta
+# del servicio; si el binario no existe o quedó vacío, el servicio
+# NO se habilita (antes quedaba failed 203/EXEC).
+if [[ ! -s /usr/bin/badvpn-udpgw && -x /usr/local/libexec/nexora-tunnel-badvpn-udpgw ]]; then
+  install -m 755 /usr/local/libexec/nexora-tunnel-badvpn-udpgw /usr/bin/badvpn-udpgw
+fi
+if [[ -s /usr/bin/badvpn-udpgw && -x /usr/bin/badvpn-udpgw ]]; then
+  systemctl daemon-reload; systemctl enable badvpn; systemctl start badvpn
+else
+  systemctl disable badvpn 2>/dev/null || true
+  echo "BadVPN omitido: falta /usr/bin/badvpn-udpgw." >&2
+fi
 clear
 # === UDP CUSTOM (Port 36717) ===
 echo "Instalando UDP Custom..."
@@ -3084,6 +3109,7 @@ listen-host = 0.0.0.0
 run-as-user = nobody
 run-as-group = nogroup
 socket-file = /run/ocserv.sock
+device = vpns
 server-cert = /etc/ocserv/server.crt
 server-key = /etc/ocserv/server.key
 ca-cert = /etc/xray/xray.crt

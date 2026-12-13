@@ -3370,12 +3370,11 @@ utilities_menu() {
     case "$subopt" in 
       1) 
          echo -e "\nActivando BBR Nativo del Kernel..."
-         sed -i '/net.core.default_qdisc/d' /etc/sysctl.conf
-         sed -i '/net.ipv4.tcp_congestion_control/d' /etc/sysctl.conf
-         echo "net.core.default_qdisc=fq" >> /etc/sysctl.conf
-         echo "net.ipv4.tcp_congestion_control=bbr" >> /etc/sysctl.conf
-         sysctl -p >/dev/null 2>&1
-         if [[ "$(sysctl net.ipv4.tcp_congestion_control 2>/dev/null)" == *"bbr"* ]]; then echo -e "${BLUE}✔ ¡BBR Activado Exitosamente!${NC}"
+         # Ubuntu 26.04 ya no trae /etc/sysctl.conf: se usa un drop-in.
+         mkdir -p /etc/sysctl.d
+         printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' > /etc/sysctl.d/99-nexora-bbr.conf
+         sysctl -p /etc/sysctl.d/99-nexora-bbr.conf >/dev/null 2>&1
+         if [[ "$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)" == "bbr" && "$(sysctl -n net.core.default_qdisc 2>/dev/null)" == "fq" ]]; then echo -e "${BLUE}✔ ¡BBR Activado Exitosamente!${NC}"
          else echo -e "${RED}✖ Fallo al activar BBR (puede que el kernel no lo soporte).${NC}"; fi
          pause_return
          ;; 
@@ -5198,8 +5197,8 @@ install_xray_reality() {
   if [[ -z "${REALITY_PRIVATE_KEY:-}" || -z "${REALITY_PUBLIC_KEY:-}" ]]; then
     echo "Generando par de claves Reality (X25519)..."
     _keys="$(/usr/local/bin/xray x25519 2>/dev/null)" || { echo -e "${RED}Error: no se pudo generar el par de claves Reality.${NC}"; return 1; }
-    REALITY_PRIVATE_KEY="$(printf '%s' "$_keys" | awk '/^Private key:/{print $3; exit}')"
-    REALITY_PUBLIC_KEY="$(printf '%s' "$_keys" | awk '/^Public key:/{print $3; exit}')"
+    REALITY_PRIVATE_KEY="$(printf '%s' "$_keys" | awk '/^Private key:/{print $3; exit} /^PrivateKey:/{print $2; exit}')"
+    REALITY_PUBLIC_KEY="$(printf '%s' "$_keys" | awk '/^Public key:/{print $3; exit} /^Password \(PublicKey\):/{print $3; exit}')"
     unset _keys
     if [[ -z "$REALITY_PRIVATE_KEY" || -z "$REALITY_PUBLIC_KEY" ]]; then
       echo -e "${RED}Error: no se pudo generar el par de claves Reality (salida de 'xray x25519' inesperada).${NC}"

@@ -46,6 +46,7 @@ listen-host = 0.0.0.0
 run-as-user = nobody
 run-as-group = nogroup
 socket-file = /run/ocserv.sock
+device = vpns
 server-cert = /etc/ocserv/server.crt
 server-key = /etc/ocserv/server.key
 ca-cert = /etc/xray/xray.crt

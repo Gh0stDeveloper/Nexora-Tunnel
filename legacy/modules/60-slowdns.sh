@@ -43,6 +43,11 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 END
+# dnsmasq (si vino como dependencia) también quiere el puerto 53 y
+# queda failed contra SlowDNS/dnsdist: el 53 es del panel.
+if systemctl list-unit-files dnsmasq.service >/dev/null 2>&1; then
+  systemctl disable --now dnsmasq.service 2>/dev/null || true
+fi
 systemctl daemon-reload
 systemctl enable server-sldns || { echo "ERROR: no se pudo habilitar SlowDNS." >&2; exit 1; }
 systemctl restart server-sldns || { echo "ERROR: no se pudo reiniciar SlowDNS." >&2; exit 1; }

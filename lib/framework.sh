@@ -123,8 +123,8 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
-ReadOnlyPaths=/opt/nexora-tunnel /etc/nexora-tunnel
-ReadWritePaths=/var/log/nexora-tunnel /var/lib/nexora-tunnel
+ReadOnlyPaths=/opt/nexora-tunnel
+ReadWritePaths=/etc/nexora-tunnel /var/log/nexora-tunnel /var/lib/nexora-tunnel
 EOF
   install_systemd_unit nexora-tunnel-health.timer 644 <<'EOF'
 [Unit]

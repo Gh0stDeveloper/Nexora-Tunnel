@@ -73,8 +73,8 @@ fi
 if [[ -z "${REALITY_PRIVATE_KEY:-}" || -z "${REALITY_PUBLIC_KEY:-}" ]]; then
   echo "Generando par de claves Reality (X25519)..."
   _reality_keys="$(/usr/local/bin/xray x25519 2>/dev/null)" || { echo "No se pudo generar el par de claves Reality." >&2; exit 1; }
-  REALITY_PRIVATE_KEY="$(printf '%s' "$_reality_keys" | awk '/^Private key:/{print $3; exit}')"
-  REALITY_PUBLIC_KEY="$(printf '%s' "$_reality_keys" | awk '/^Public key:/{print $3; exit}')"
+  REALITY_PRIVATE_KEY="$(printf '%s' "$_reality_keys" | awk '/^Private key:/{print $3; exit} /^PrivateKey:/{print $2; exit}')"
+  REALITY_PUBLIC_KEY="$(printf '%s' "$_reality_keys" | awk '/^Public key:/{print $3; exit} /^Password \(PublicKey\):/{print $3; exit}')"
   unset _reality_keys
   if [[ -z "$REALITY_PRIVATE_KEY" || -z "$REALITY_PUBLIC_KEY" ]]; then
     echo "No se pudo generar el par de claves Reality (salida de 'xray x25519' inesperada)." >&2
@@ -108,6 +108,13 @@ REALITY_DEST_HOST="${REALITY_DEST%%:*}"
 chmod 600 "$XRAY_REALITY_ENV"
 echo "Reality: destino ${REALITY_DEST}, clave pública ${REALITY_PUBLIC_KEY}."
 
+# Xray rechaza inbounds Shadowsocks sin usuarios ni settings.password:
+# se siembra un placeholder con clave aleatoria (solo vive en
+# config.json 600). No afecta cuentas V2Ray/VMess ni las Shadowsocks
+# reales que el menú añade después. La clave 2022 debe ser base64 de
+# 32 bytes; la legacy acepta cualquier contraseña.
+SS_SEED_KEY="$(openssl rand -base64 32)"
+SS_SEED_PASS="$(openssl rand -hex 16)"
 if [[ -s /etc/xray/config.json ]]; then cp -a /etc/xray/config.json "/etc/xray/config.json.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
 cat <<EOF > /etc/xray/config.json
 {
@@ -361,7 +368,8 @@ cat <<EOF > /etc/xray/config.json
       "protocol": "shadowsocks",
       "settings": {
         "method": "2022-blake3-aes-256-gcm",
-        "users": [],
+        "password": "$SS_SEED_KEY",
+        "users": [{ "email": "placeholder-seed", "password": "$SS_SEED_KEY" }],
         "network": "tcp,udp"
       }
     },
@@ -371,7 +379,8 @@ cat <<EOF > /etc/xray/config.json
       "protocol": "shadowsocks",
       "settings": {
         "method": "aes-256-gcm",
-        "users": [],
+        "password": "$SS_SEED_PASS",
+        "users": [{ "email": "placeholder-seed", "password": "$SS_SEED_PASS", "method": "aes-256-gcm" }],
         "network": "tcp,udp"
       }
     }

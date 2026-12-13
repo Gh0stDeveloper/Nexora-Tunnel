@@ -52,7 +52,18 @@ ExecStart=/usr/bin/badvpn-udpgw --loglevel none --listen-addr 127.0.0.1:7300 --m
 [Install]
 WantedBy=multi-user.target
 deekayb
-systemctl enable badvpn; systemctl start badvpn
+# Si el componente bloqueado lo dejó en libexec, se copia a la ruta
+# del servicio; si el binario no existe o quedó vacío, el servicio
+# NO se habilita (antes quedaba failed 203/EXEC).
+if [[ ! -s /usr/bin/badvpn-udpgw && -x /usr/local/libexec/nexora-tunnel-badvpn-udpgw ]]; then
+  install -m 755 /usr/local/libexec/nexora-tunnel-badvpn-udpgw /usr/bin/badvpn-udpgw
+fi
+if [[ -s /usr/bin/badvpn-udpgw && -x /usr/bin/badvpn-udpgw ]]; then
+  systemctl daemon-reload; systemctl enable badvpn; systemctl start badvpn
+else
+  systemctl disable badvpn 2>/dev/null || true
+  echo "BadVPN omitido: falta /usr/bin/badvpn-udpgw." >&2
+fi
 clear
 # === UDP CUSTOM (Port 36717) ===
 echo "Instalando UDP Custom..."
