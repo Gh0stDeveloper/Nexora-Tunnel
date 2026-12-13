@@ -230,7 +230,7 @@ sed -i "s|MainPort|$MainPort|g" /etc/stunnel/stunnel.conf
 systemctl enable "$STUNNEL_SERVICE" || { echo "ERROR: no se pudo habilitar Stunnel." >&2; exit 1; }
 systemctl restart "$STUNNEL_SERVICE" || { echo "ERROR: no se pudo reiniciar Stunnel." >&2; exit 1; }
 
-loc=/etc/socksproxy; mkdir -p $loc; apt-get install -y nodejs
+loc=/etc/socksproxy; mkdir -p $loc; chmod 755 $loc; apt-get install -y nodejs
 
 cat <<EOF > $loc/proxy.js
 const net = require('net');
@@ -252,6 +252,10 @@ const handleConnection = (clientSocket) => {
 const server = net.createServer(handleConnection);
 server.listen(LISTEN_PORT, '0.0.0.0', () => { console.log(\`WS Proxy active on isolated port \${LISTEN_PORT}\`); });
 EOF
+# ws-proxy corre como nobody: sin esto, el umask 077 global deja
+# el directorio 700 y proxy.js 600 y la unidad muere con 200/CHDIR.
+chmod 755 $loc
+chmod 644 $loc/proxy.js
 
 cat <<'service' > /etc/systemd/system/ws-proxy@.service
 [Unit]

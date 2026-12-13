@@ -71,6 +71,47 @@ touch "$SSH_LIMIT_DB" 2>/dev/null || true
 valid_username() { [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_.-]{2,31}$ ]]; }
 valid_days() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 > 0 )); }
 valid_domain() { [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && [[ "$1" != *..* ]]; }
+
+# --- Resumen de cuenta creada (formato aprobado por Pedro) ---
+fmt_exp_us() { date -d "$1" +%m/%d/%Y 2>/dev/null || printf '%s' "$1"; }
+limit_text_en() {
+  case "${1:-}" in
+    ""|0) echo "Unlimited" ;;
+    1) echo "1 device" ;;
+    *) echo "$1 devices" ;;
+  esac
+}
+# account_ready <usuario> <etiqueta-credencial> <credencial> <expira> <limite> [protocolo]
+account_ready() {
+  local _ip; _ip=$(server_ip 2>/dev/null || true)
+  echo -e "\n🔐 ${BOLD}Your account is ready${NC}"
+  [[ -n "${6:-}" ]] && echo -e "🧩 ${BOLD}Protocol:${NC} $6"
+  echo -e "👤 ${BOLD}Username:${NC} $1"
+  [[ -n "${3:-}" ]] && echo -e "🔑 ${BOLD}$2:${NC} $3"
+  echo -e "📅 ${BOLD}Expires:${NC} $(fmt_exp_us "$4")"
+  echo -e "📱 ${BOLD}Limit:${NC} $(limit_text_en "${5:-}")"
+  echo -e "🌐 ${BOLD}Server:${NC} ${DOMAIN}"
+  [[ -n "$_ip" ]] && echo -e "🖥️ ${BOLD}IP:${NC} $_ip"
+}
+# Resumen SSH completo (WS/SSL/Squid/BadVPN + SlowDNS + payload)
+ssh_account_summary() {
+  local _ns _pub
+  account_ready "$1" "Password" "$2" "$3" "$4" "SSH"
+  echo -e "${BOLD}Ports:${NC}"
+  echo -e "• WS: 80, 8080, 8880"
+  echo -e "• SSL: 443"
+  echo -e "• Squid: 3128, 8000"
+  echo -e "• BadVPN: 7300"
+  _ns=$(cat /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt 2>/dev/null || true)
+  _pub=$(cat /etc/slowdns/server.pub 2>/dev/null || true)
+  if [[ -n "$_ns" || -n "$_pub" ]]; then
+    echo -e "🐌 ${BOLD}SlowDNS:${NC}"
+    [[ -n "$_ns" ]] && echo -e "• Nameserver: $_ns"
+    [[ -n "$_pub" ]] && echo -e "• DNS Key: $_pub"
+  fi
+  echo -e "📦 ${BOLD}Payload:${NC}"
+  echo -e "GET / HTTP/1.1[crlf]Host: ${DOMAIN}[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
+}
 SSH_LIMIT_TSV="/etc/nexora-tunnel/ssh-limits.tsv"
 SSH_REGISTRY="/etc/nexora-tunnel/deekayvpn/ssh_accounts.txt"
 is_protected_user() {
@@ -675,7 +716,8 @@ add_zivpn() {
     if atomic_append_db "$ZIVPN_USER_DB" "$new_pass $new_pass $exp_date"; then
       zivpn_limit_set "$new_pass" "$_limit"
       systemctl restart zivpn.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar zivpn; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
-      echo -e "\n${BLUE}✔ Usuario ZiVPN agregado. Expira: $exp_date${NC}"
+      account_ready "$new_pass" "Password" "$new_pass" "$exp_date" "${_limit:-}" "ZiVPN"
+      echo -e "• Port: 6000-19999 UDP"
     else
       cp -p "$ZIVPN_CONFIG.backup" "$ZIVPN_CONFIG" 2>/dev/null || true
       echo -e "${RED}Error: no se pudo actualizar la base de usuarios de ZiVPN; se restauró la configuración anterior.${NC}"
@@ -802,7 +844,8 @@ EOF_WG_CLIENT
     chmod 600 "$WG_CLIENTS_DIR/$new_user.conf"
     wireguard_limit_set "$new_user" "$_limit"
     if /usr/local/bin/wg-rebuild 2>/dev/null; then
-      echo -e "\n${BLUE}✔ Peer WireGuard agregado. Expira: $exp_date${NC}"
+      account_ready "$new_user" "Private Key" "${_priv:-}" "$exp_date" "${_limit:-}" "WireGuard"
+      echo -e "• Port: 51820 UDP"
       echo -e "${BLUE}--- Configuración del cliente (copiar tal cual) ---${NC}"
       cat "$WG_CLIENTS_DIR/$new_user.conf"
       echo -e "\n${BLUE}--- Enlace wireguard:// (importar en la app Nexora) ---${NC}"
@@ -940,7 +983,8 @@ add_openvpn() {
   if /usr/local/bin/ovpn-make-client "$new_user" 2>/dev/null; then
     if atomic_append_db "$OVPN_USER_DB" "$new_user $new_user $exp_date"; then
       openvpn_limit_set "$new_user" "$_limit"
-      echo -e "\n${BLUE}✔ Cuenta OpenVPN agregada. Expira: $exp_date${NC}"
+      account_ready "$new_user" "Password" "" "$exp_date" "${_limit:-}" "OpenVPN"
+      echo -e "• Port: 1194 TCP/UDP"
       echo -e "${YELLOW}Archivos del cliente: $OVPN_CLIENTS_DIR/$new_user-tcp.ovpn y $new_user-udp.ovpn${NC}\n"
       ovpn_publish "$new_user" || echo -e "Puedes generar el enlace luego con: Enlace de descarga (.ovpn)."
     else
@@ -1078,7 +1122,7 @@ add_ikev2() {
   if atomic_append_db "$IKEV2_USER_DB" "$new_user $new_pass $exp_date"; then
     ikev2_limit_set "$new_user" "$_limit"
     /usr/local/bin/ikev2-sync 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar ikev2-sync; la cuenta quedó guardada pero strongSwan no la ha cargado.${NC}"
-    echo -e "\n${BLUE}✔ Cuenta IKEv2 agregada. Expira: $exp_date${NC}"
+    account_ready "$new_user" "Password" "$new_pass" "$exp_date" "${_limit:-}" "IKEv2"
     echo -e "${BLUE}--- Configuración en el teléfono (VPN nativa, sin app) ---${NC}"
     echo -e " Tipo: IKEv2\n Servidor: $DOMAIN\n Usuario: $new_user\n Contraseña: $new_pass"
   else
@@ -1191,7 +1235,7 @@ add_openconnect() {
   if atomic_append_db "$OCSERV_USER_DB" "$new_user $new_pass $exp_date"; then
     openconnect_limit_set "$new_user" "$_limit"
     /usr/local/bin/ocserv-sync 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo aplicar ocserv-sync; la cuenta quedó guardada pero ocserv no la ha cargado.${NC}"
-    echo -e "\n${BLUE}✔ Cuenta OpenConnect agregada. Expira: $exp_date${NC}"
+    account_ready "$new_user" "Password" "$new_pass" "$exp_date" "${_limit:-}" "OpenConnect"
     echo -e "${BLUE}--- Configuración del cliente (OpenConnect / AnyConnect) ---${NC}"
     echo -e " Servidor: $DOMAIN:8447\n Usuario: $new_user\n Contraseña: $new_pass"
   else
@@ -1303,7 +1347,7 @@ add_hysteria() {
     if atomic_append_db "$HYST_USER_DB" "$new_pass $new_pass $exp_date"; then
       hysteria_limit_set "$new_pass" "$_limit"
       systemctl restart hysteria-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar hysteria; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
-      echo -e "\n${BLUE}✔ Usuario Hysteria agregado. Expira: $exp_date${NC}"
+      account_ready "$new_pass" "Password" "$new_pass" "$exp_date" "${_limit:-}" "Hysteria"
     else
       cp -p "$HYST_CONFIG.backup" "$HYST_CONFIG" 2>/dev/null || true
       echo -e "${RED}Error: no se pudo actualizar la base de usuarios de Hysteria; se restauró la configuración anterior.${NC}"
@@ -1558,7 +1602,8 @@ add_hysteria2() {
         echo -e "\n${RED}Error: no se pudo guardar la cuenta Hysteria 2.${NC}"; pause_return; return
     fi
     hysteria2_limit_set "$user" "$_h2_limit"
-    echo -e "\n${BLUE}✔ Cuenta Hysteria 2 creada.${NC}\nUsuario: $user\nToken: $token\nExpira: $exp\n"
+    account_ready "$user" "Token" "$token" "$exp" "${_h2_limit:-}" "Hysteria 2"
+    echo -e "• Port: ${HYST2_PORT} UDP\n"
     print_hysteria2_link "$user" "$token"
     pause_return
 }
@@ -1704,7 +1749,9 @@ add_tuic() {
         echo -e "\n${RED}Error: no se pudo actualizar la configuración de TUIC; la cuenta no se guardó.${NC}"; pause_return; return
     fi
     systemctl restart tuic-server 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar tuic-server; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
-    echo -e "\n${BLUE}✔ Cuenta TUIC creada.${NC}\nUsuario: $user\nUUID: $uuid\nContraseña: $password\nExpira: $exp\n"
+    account_ready "$user" "Password" "$password" "$exp" "${_tuic_limit:-}" "TUIC"
+    echo -e "🆔 ${BOLD}UUID:${NC} $uuid"
+    echo -e "• Port: ${TUIC_PORT} UDP\n"
     print_tuic_link "$user" "$uuid" "$password"
     pause_return
 }
@@ -1912,7 +1959,8 @@ add_naiveproxy() {
     # naiveproxy-exp deshabilita el servicio si expiran todas las cuentas.
     systemctl enable naiveproxy.service >/dev/null 2>&1 || true
     systemctl restart naiveproxy.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar naiveproxy; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
-    echo -e "\n${BLUE}✔ Cuenta NaïveProxy agregada. Expira: $exp_date${NC}"
+    account_ready "$new_user" "Password" "$new_pass" "$exp_date" "" "NaïveProxy"
+    echo -e "• Port: ${NAIVE_PORT} TCP"
     echo -e " Usuario: ${YELLOW}${new_user}${NC}\n Contraseña (visible): ${YELLOW}${new_pass}${NC}"
     echo " URL de proxy: https://${new_user}:${new_pass}@${DOMAIN}:${NAIVE_PORT}"
   else
@@ -2117,7 +2165,8 @@ add_brook() {
     # brook-exp y del_brook deshabilitan el servicio al quedar sin cuenta.
     systemctl enable brook-server.service >/dev/null 2>&1 || true
     systemctl restart brook-server.service 2>/dev/null || echo -e "${YELLOW}Advertencia: no se pudo reiniciar brook-server; la cuenta quedó guardada pero el servicio no la ha cargado.${NC}"
-    echo -e "\n${BLUE}✔ Cuenta Brook agregada. Expira: $exp_date${NC}"
+    account_ready "$new_user" "Password" "$new_pass" "$exp_date" "" "Brook"
+    echo -e "• Port: ${BROOK_PORT} TCP"
     echo -e " Usuario: ${YELLOW}${new_user}${NC}\n Contraseña (visible): ${YELLOW}${new_pass}${NC}"
     echo
     print_brook_link "$new_user" "$new_pass"
@@ -2373,10 +2422,7 @@ add_xray() {
     fi
     
     clear
-    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "                   ${BOLD}CUENTA VLESS CREADA${NC}"
-    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "Usuario  : $user\nExpira   : $exp"
+    account_ready "$user" "UUID" "$uuid" "$exp" "${_xray_limit:-}" "VLESS"
   echo -e "\n${BLUE}[ VLESS TLS / SHARED PORT 443 ]${NC}\n"
   echo -e "TCP HTTP:  vless://${uuid}@${DOMAIN}:443?type=tcp&headerType=http&security=tls&encryption=none&host=${DOMAIN}&path=%2Fvless-tcp&sni=${DOMAIN}${INSECURE_PARAM}#${user}-VLESS-TCP\n"
   echo -e "WS:        vless://${uuid}@${DOMAIN}:443?type=ws&security=tls&encryption=none&path=%2Fvless&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}-VLESS-WS\n"
@@ -2407,10 +2453,7 @@ add_xray() {
     fi
     
     clear
-    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "                   ${BOLD}CUENTA VMESS CREADA${NC}"
-    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "Usuario: $user\nExpira: $exp"
+    account_ready "$user" "UUID" "$uuid" "$exp" "${_xray_limit:-}" "VMess"
       echo -e "\n${BLUE}[ VMESS TLS / PORT 443 ]${NC}"
 VMESS_TCP_JSON="{\"v\":\"2\",\"ps\":\"${user}-TLS-TCP\",\"add\":\"${DOMAIN}\",\"port\":\"443\",\"id\":\"${uuid}\",\"aid\":\"0\",\"net\":\"tcp\",\"type\":\"http\",\"host\":\"${DOMAIN}\",\"path\":\"/vmess-tcp\",\"tls\":\"tls\",\"sni\":\"${DOMAIN}\"}"
 echo -e "TCP:        vmess://$(echo -n "$VMESS_TCP_JSON" | base64 -w 0)"
@@ -2448,10 +2491,7 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
     fi
     
     clear
-    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "                   ${BOLD}CUENTA TROJAN CREADA${NC}"
-    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "Usuario: $user\nContraseña: $pass\nExpira: $exp"
+    account_ready "$user" "Password" "$pass" "$exp" "${_xray_limit:-}" "Trojan"
     echo -e "\n${BLUE}TLS (443):${NC}\ntrojan://${pass}@${DOMAIN}:443?type=ws&security=tls&path=%2Ftrojan&host=${DOMAIN}&sni=${DOMAIN}${INSECURE_PARAM}#${user}"
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
 
@@ -2478,10 +2518,7 @@ echo -e "HTTPUp:     vmess://$(echo -n "$VMESS_NHUP_JSON" | base64 -w 0)"
     fi
 
     clear
-    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "               ${BOLD}CUENTA TODO-EN-UNO CREADA${NC}"
-    echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "Usuario: $user\nExpira:   $exp"
+    account_ready "$user" "UUID" "$uuid" "$exp" "${_xray_limit:-}" "VLESS + VMess + Trojan"
     echo -e "${BLUE}--------------------------------------------------------------${NC}"
     
       echo -e "\n${BLUE}[ VLESS TLS / SHARED PORT 443 ]${NC}\n"
@@ -2822,10 +2859,8 @@ add_xray_reality() {
     echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"; return 1
   fi
   clear
-  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "                   ${BOLD}CUENTA VLESS + REALITY CREADA${NC}"
-  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "Usuario  : $user\nExpira   : $exp\nDestino  : $REALITY_DEST"
+  account_ready "$user" "UUID" "$uuid" "$exp" "${_xray_limit:-}" "VLESS + Reality"
+  echo -e "• Destination: $REALITY_DEST"
   echo -e "\n${BLUE}[ VLESS + REALITY (8443) ]${NC}\n$(xray_reality_link "$uuid" "$user")"
   _xr_link=$(xray_reality_xhttp_link "$uuid" "$user") && echo -e "\n${BLUE}[ VLESS + XHTTP + REALITY (${XRAY_XHTTP_REALITY_PORT}) ]${NC}\n${_xr_link}"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
@@ -2895,10 +2930,9 @@ add_xray_shadowsocks() {
     echo -e "${RED}Error: no se pudo actualizar /etc/xray/config.json (se conserva la anterior).${NC}"; return 1
   fi
   clear
-  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "                   ${BOLD}CUENTA SHADOWSOCKS CREADA${NC}"
-  echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-  echo -e "Usuario  : $user\nMétodo   : ${_ss_method}\nPuerto   : ${_ss_port}\nClave    : ${_ss_key}\nExpira   : $exp"
+  account_ready "$user" "Password" "${_ss_key}" "$exp" "${_xray_limit:-}" "Shadowsocks"
+  echo -e "• Method: ${_ss_method}"
+  echo -e "• Port: ${_ss_port} TCP"
   echo -e "\n${BLUE}[ SHADOWSOCKS (${_ss_port}) ]${NC}\n$(xray_ss_link "$_ss_method" "$_ss_key" "$_ss_port" "${user}-${_ss_label}")"
   echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
   if (( _xray_changed == 1 )); then
@@ -3094,18 +3128,7 @@ create_user() {
   # se hubiera creado desde el panel.
   client_db_put "$user" "$pass" "$(client_db_field "$user" 3)" \
     || echo -e "${YELLOW}Advertencia: no se pudo guardar la contraseña en el registro de clientes (no se podrá volver a mostrar en Clientes).${NC}"
-  IP=$(server_ip 2>/dev/null || true)
-  # Nameserver de SlowDNS (no el resolvedor de /etc/resolv.conf).
-  CURRENT_NS=$(cat /etc/nexora-tunnel/deekayvpn/slowdns_ns.txt 2>/dev/null || true)
-  echo -e "\n${BLUE}✔ Cuenta SSH creada.${NC}"
-  echo -e "  Usuario: ${YELLOW}$user${NC} | Expira: $exp | Límite: $conn_limit"
-  echo -e "  Contraseña: ${YELLOW}$pass${NC}"
-  [[ -n "$IP" ]] && echo -e "  Servidor: $IP"
-  [[ -n "$CURRENT_NS" ]] && echo -e "  Nameserver: $CURRENT_NS"
-  local _dns_pub; _dns_pub=$(cat /etc/slowdns/server.pub 2>/dev/null || true)
-  [[ -n "$_dns_pub" ]] && echo -e "  Clave DNS: $_dns_pub"
-  echo -e "  Payload ejemplo: GET / HTTP/1.1[crlf]Host: ${DOMAIN}[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
-  echo -e "  Payload ejemplo 2: PATCH / HTTP/1.1[crlf]Host: bug.com[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
+  ssh_account_summary "$user" "$pass" "$exp" "$conn_limit"
   pause_return
 }
 
@@ -6954,6 +6977,12 @@ client_create() {
   tok="-"
   client_db_put "$name" "$pw" "$tok" || echo -e "${YELLOW}Advertencia: no se pudo guardar el registro del cliente (la contraseña SSH no se podrá volver a mostrar).${NC}"
   echo -e "\n${BLUE}✔ Cliente '$name' creado. Respaldo previo: $snap${NC}"
+  if [[ " ${chosen[*]} " == *" ssh "* ]]; then
+    ssh_account_summary "$name" "$pw" "$exp" "$lim"
+  else
+    account_ready "$name" "Password" "$pass" "$exp" "$lim" "$(for p in "${chosen[@]}"; do printf '%s ' "$(client_label "$p")"; done)"
+    echo -e "🆔 ${BOLD}UUID:${NC} $uuid"
+  fi
   sleep 1
   client_card "$name"
 }
