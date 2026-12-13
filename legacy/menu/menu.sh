@@ -2255,25 +2255,29 @@ niche_menu() {
     echo -e "                   ${BOLD}PROTOCOLOS NICHO${NC}"
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "  MTProto (Telegram, secreto único, TCP 8444):"
-    echo -e "  [${BLUE}1${NC}] Mostrar enlace y secreto MTProto"
-    echo -e "  [${BLUE}2${NC}] Regenerar secreto MTProto"
+    menu_options \
+      "[${BLUE}1${NC}] Mostrar enlace y secreto MTProto" \
+      "[${BLUE}2${NC}] Regenerar secreto MTProto"
     echo -e "  NaïveProxy (usuario/contraseña, TCP 8445):"
-    echo -e "  [${BLUE}3${NC}] Agregar cuenta NaïveProxy"
-    echo -e "  [${BLUE}4${NC}] Eliminar cuenta NaïveProxy"
-    echo -e "  [${BLUE}5${NC}] Renovar cuenta NaïveProxy"
-    echo -e "  [${BLUE}6${NC}] Listar cuentas NaïveProxy"
-    echo -e "  [${BLUE}7${NC}] Mostrar datos de cuenta NaïveProxy"
+    menu_options \
+      "[${BLUE}3${NC}] Agregar cuenta NaïveProxy" \
+      "[${BLUE}4${NC}] Eliminar cuenta NaïveProxy" \
+      "[${BLUE}5${NC}] Renovar cuenta NaïveProxy" \
+      "[${BLUE}6${NC}] Listar cuentas NaïveProxy" \
+      "[${BLUE}7${NC}] Mostrar datos de cuenta NaïveProxy"
     echo -e "  Snell v4 (PSK única, TCP 8446):"
-    echo -e "  [${BLUE}8${NC}] Mostrar PSK y línea Snell"
-    echo -e "  [${BLUE}9${NC}] Regenerar PSK de Snell"
+    menu_options \
+      "[${BLUE}8${NC}] Mostrar PSK y línea Snell" \
+      "[${BLUE}9${NC}] Regenerar PSK de Snell"
     echo -e "  Brook (una contraseña compartida, TCP 9999):"
-    echo -e "  [${BLUE}10${NC}] Agregar cuenta Brook"
-    echo -e "  [${BLUE}11${NC}] Eliminar cuenta Brook"
-    echo -e "  [${BLUE}12${NC}] Renovar cuenta Brook"
-    echo -e "  [${BLUE}13${NC}] Listar cuentas Brook"
-    echo -e "  [${BLUE}14${NC}] Mostrar enlace Brook"
-    echo -e "  [${BLUE}15${NC}] Regenerar contraseña Brook"
-    echo -e "  [${BLUE}0${NC}] Atrás\n"
+    menu_options \
+      "[${BLUE}10${NC}] Agregar cuenta Brook" \
+      "[${BLUE}11${NC}] Eliminar cuenta Brook" \
+      "[${BLUE}12${NC}] Renovar cuenta Brook" \
+      "[${BLUE}13${NC}] Listar cuentas Brook" \
+      "[${BLUE}14${NC}] Mostrar enlace Brook" \
+      "[${BLUE}15${NC}] Regenerar contraseña Brook" \
+      "[${BLUE}0${NC}] Atrás"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) show_mtproto ;;
@@ -3283,16 +3287,17 @@ service_control_menu() {
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
     echo -e "                   ${BOLD}CONTROL DE SERVICIOS${NC}"
     echo -e "${BLUE}══════════════════════════════════════════════════════════════${NC}"
-    echo -e "  [${BLUE}01${NC}] Reiniciar Todos Los Servicios"
-    echo -e "  [${BLUE}02${NC}] Reiniciar SSH"
-    echo -e "  [${BLUE}03${NC}] Reiniciar Proxies WebSocket de Node"
-    echo -e "  [${BLUE}04${NC}] Reiniciar Stunnel y Xray Core"
-    echo -e "  [${BLUE}05${NC}] Reiniciar Squid Proxy y Nginx"
-    echo -e "  [${BLUE}06${NC}] Reiniciar Núcleo UDP (SlowDNS / Hysteria / BadVPN)"
-    echo -e "  [${BLUE}07${NC}] Reiniciar Multiplexor (dnsdist / Slipstream / Dante)"
-  echo -e "  [${BLUE}08${NC}] Reiniciar VPN Clásicas (WireGuard / OpenVPN / IKEv2 / OpenConnect)"
-    echo -e "  [${BLUE}09${NC}] Reiniciar Protocolos Nicho (MTProto / NaïveProxy / Snell / Brook)"
-    echo -e "  [${BLUE}00${NC}] Atrás\n"
+    menu_options \
+      "[${BLUE}01${NC}] Reiniciar Todos Los Servicios" \
+      "[${BLUE}02${NC}] Reiniciar SSH" \
+      "[${BLUE}03${NC}] Reiniciar Proxies WebSocket de Node" \
+      "[${BLUE}04${NC}] Reiniciar Stunnel y Xray Core" \
+      "[${BLUE}05${NC}] Reiniciar Squid Proxy y Nginx" \
+      "[${BLUE}06${NC}] Reiniciar Núcleo UDP (SlowDNS / Hysteria / BadVPN)" \
+      "[${BLUE}07${NC}] Reiniciar Multiplexor (dnsdist / Slipstream / Dante)" \
+      "[${BLUE}08${NC}] Reiniciar VPN Clásicas (WireGuard / OpenVPN / IKEv2 / OpenConnect)" \
+      "[${BLUE}09${NC}] Reiniciar Protocolos Nicho (MTProto / NaïveProxy / Snell / Brook)" \
+      "[${BLUE}00${NC}] Atrás"
     read -rp "  Selecciona una opción: " opt
     case "$opt" in
       1|01) restart_service "ssh stunnel4 sslh squid nginx server-sldns hysteria-server hysteria2-server tuic-server badvpn ws-proxy@10080 ws-proxy@25 ws-proxy@2082 ws-proxy@2086 xray slipstream danted dnsdist wg-quick@wg0 openvpn-server@server-tcp openvpn-server@server-udp strongswan-starter ocserv mtproto naiveproxy snell-server brook-server" "All Services"; pause_return ;;
@@ -7187,8 +7192,62 @@ client_header_summary() {
 }
 
 NEXORA_PANEL_VERSION="$(awk 'NR <= 3 && /^# nexora-tunnel-version:/ { print $3; exit }' "${BASH_SOURCE[0]:-$0}" 2>/dev/null)"
-NEXORA_RULE='══════════════════════════════════════════════════════════════'
-NEXORA_WIDTH=62
+
+# Ancho adaptable al terminal real (antes fijo en 62: se veía chico y
+# apretado). Mínimo 64 para que quepan dos columnas legibles y máximo
+# 110 para que las líneas no se pierdan en terminales muy anchas.
+term_width() {
+  local w="${COLUMNS:-}"
+  [[ "$w" =~ ^[0-9]+$ ]] || w="$(tput cols 2>/dev/null)"
+  [[ "$w" =~ ^[0-9]+$ ]] || w=80
+  (( w < 64 )) && w=64
+  (( w > 110 )) && w=110
+  printf '%s' "$w"
+}
+rule_line() {
+  local w i out=""
+  w="$(term_width)"
+  for (( i = 0; i < w; i++ )); do out+="═"; done
+  printf '%s' "$out"
+}
+
+# visible_len <texto con colores> — largo visible sin secuencias ANSI.
+visible_len() {
+  local LC_ALL=C.UTF-8 plain
+  plain="$(printf '%s' "$1" | sed 's/\x1b\[[0-9;]*m//g')"
+  printf '%s' "${#plain}"
+}
+
+# menu_options <opción>... — doble columna obligatoria (pedido de Pedro:
+# sí o sí doble lista para que se lea bien); solo cae a una columna si
+# el terminal es realmente muy angosto (< 70) y no caben dos legibles.
+# Cada opción llega ya formateada con sus colores, p. ej.
+# "[${BLUE}01${NC}] Nuevo cliente".
+menu_options() {
+  local w col i left right llen
+  w="$(term_width)"
+  if (( w < 70 )); then
+    for i in "$@"; do echo -e "  $i"; echo; done
+    return
+  fi
+  col=$(( (w - 6) / 2 ))
+  local -a items=("$@")
+  for (( i = 0; i < ${#items[@]}; i += 2 )); do
+    left="${items[i]}"; right="${items[i+1]:-}"
+    llen="$(visible_len "$left")"
+    if (( llen > col )); then
+      # Recorta el texto visible conservando los colores del número.
+      left="$(printf '%s' "$left" | cut -c1-$(( col + 18 )))…${NC}"
+      llen="$(visible_len "$left")"
+    fi
+    if [[ -n "$right" ]]; then
+      printf '  %b%*s  %b\n' "$left" $(( col - llen )) '' "$right"
+    else
+      printf '  %b\n' "$left"
+    fi
+    echo
+  done
+}
 
 # pad_right <texto> <ancho> — rellena por caracteres, no por bytes
 # (printf %-Ns cuenta bytes y desalinea nombres como «NaïveProxy»).
@@ -7213,12 +7272,15 @@ draw_header() {
   (( ${expired:-0} == 1 )) && clients_line+=" · ${RED}1 vencido${NC}"
   (( ${expired:-0} > 1 )) && clients_line+=" · ${RED}${expired} vencidos${NC}"
 
-  title="NEXORA TUNNEL  v${NEXORA_PANEL_VERSION:-?}"
   right="Desarrollado @Gh0stDeveloper"
-  pad=$(( NEXORA_WIDTH - 2 - ${#title} - ${#right} )); (( pad < 1 )) && pad=1
-  echo -e "${BLUE}${NEXORA_RULE}${NC}"
+  # Banner compacto (diseño anterior, más pequeño: dos líneas).
+  echo -e "${BLUE}$(rule_line)${NC}"
+  echo -e "  ${BOLD}${BLUE}█▄ █ █▀▀ ▀▄▀ █▀█ █▀█ ▄▀█   ▀█▀ █ █ █▄ █ █▄ █ █▀▀ █${NC}"
+  echo -e "  ${BOLD}${BLUE}█ ▀█ ██▄ █ █ █▄█ █▀▄ █▀█    █  █▄█ █ ▀█ █ ▀█ ██▄ █▄▄${NC}"
+  title="NEXORA TUNNEL  v${NEXORA_PANEL_VERSION:-?}"
+  pad=$(( $(term_width) - 2 - ${#title} - ${#right} )); (( pad < 1 )) && pad=1
   printf '  %b%*s%b\n' "${BOLD}${WHITE}NEXORA TUNNEL${NC}  ${YELLOW}v${NEXORA_PANEL_VERSION:-?}${NC}" "$pad" '' "${WHITE}${right}${NC}"
-  echo -e "${BLUE}${NEXORA_RULE}${NC}"
+  echo -e "${BLUE}$(rule_line)${NC}"
   if [[ -n "$DOMAIN" && "$DOMAIN" != "$ip" ]]; then
     printf '  %b%-10s%b %b\n' "$WHITE" "Servidor" "$NC" "${YELLOW}${ip}${NC} · ${DOMAIN}"
   else
@@ -7228,14 +7290,28 @@ draw_header() {
   printf '  %b%-10s%b %s\n' "$WHITE" "Recursos" "$NC" "CPU ${cpu} · RAM ${ram} · Búfer ${buf}"
   printf '  %b%-10s%b %b\n' "$WHITE" "Servicios" "$NC" "$(service_summary_line)"
   printf '  %b%-10s%b %b\n' "$WHITE" "Clientes" "$NC" "$clients_line"
-  echo -e "${BLUE}${NEXORA_RULE}${NC}"
+  echo -e "${BLUE}$(rule_line)${NC}"
+  echo -e "  ${BOLD}Puertos Abiertos${NC}"
+  local -a port_items=()
+  local pidx pst plabel punits pports
+  while read -r pidx pst; do
+    [[ "$pst" == activo ]] || continue
+    IFS='|' read -r plabel punits pports <<< "${NEXORA_SERVICE_CATALOG[$pidx]}"
+    port_items+=("${BLUE}●${NC} ${plabel}: ${pports}")
+  done < <(service_catalog_states)
+  if (( ${#port_items[@]} > 0 )); then
+    menu_options "${port_items[@]}"
+  else
+    echo -e "  ${YELLOW}Sin servicios activos.${NC}"
+  fi
+  echo -e "${BLUE}$(rule_line)${NC}"
 }
 
 # menu_title <título> — barra de título común de los submenús.
 menu_title() {
-  echo -e "${BLUE}${NEXORA_RULE}${NC}"
+  echo -e "${BLUE}$(rule_line)${NC}"
   echo -e "  ${BOLD}$1${NC}"
-  echo -e "${BLUE}${NEXORA_RULE}${NC}"
+  echo -e "${BLUE}$(rule_line)${NC}"
 }
 
 # services_menu — Servicios: tabla de estado y puertos + reinicios.
@@ -7259,8 +7335,9 @@ services_menu() {
     clear; menu_title "SERVICIOS"
     services_status_table
     echo
-    echo -e "  [${BLUE}1${NC}] Reiniciar servicios"
-    echo -e "  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Reiniciar servicios" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) service_control_menu ;;
@@ -7280,7 +7357,12 @@ proto_menu_header() {
 ssh_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS SSH"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Crear cuenta" \
+      "[${BLUE}2${NC}] Renovar" \
+      "[${BLUE}3${NC}] Eliminar" \
+      "[${BLUE}4${NC}] Listar" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) create_user ;; 2) extend_user ;; 3) delete_user ;; 4) list_ssh_users ;;
@@ -7291,9 +7373,18 @@ ssh_accounts_menu() {
 xray_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS XRAY (VLESS · VMESS · TROJAN · REALITY · SHADOWSOCKS)"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar enlaces"
-    echo -e "  [${BLUE}6${NC}] Crear cuenta VLESS + Reality (8443)\n  [${BLUE}7${NC}] Crear cuenta Shadowsocks (8388/8389)\n  [${BLUE}8${NC}] Enlace por combinación (WS/gRPC/XHTTP/Trojan)"
-    echo -e "  [${BLUE}9${NC}] Eliminar ya las cuentas expiradas\n  [${BLUE}10${NC}] Actualizar Xray Core\n  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Crear cuenta" \
+      "[${BLUE}2${NC}] Renovar" \
+      "[${BLUE}3${NC}] Eliminar" \
+      "[${BLUE}4${NC}] Listar" \
+      "[${BLUE}5${NC}] Mostrar enlaces" \
+      "[${BLUE}6${NC}] Crear cuenta VLESS + Reality (8443)" \
+      "[${BLUE}7${NC}] Crear cuenta Shadowsocks (8388/8389)" \
+      "[${BLUE}8${NC}] Enlace por combinación (WS/gRPC/XHTTP/Trojan)" \
+      "[${BLUE}9${NC}] Eliminar ya las cuentas expiradas" \
+      "[${BLUE}10${NC}] Actualizar Xray Core" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) add_xray ;; 2) renew_xray ;; 3) del_xray ;; 4) list_xray; pause_return ;; 5) show_xray ;;
@@ -7307,7 +7398,14 @@ xray_accounts_menu() {
 hysteria_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS HYSTERIA"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Velocidades de subida/bajada\n  [${BLUE}6${NC}] Cambiar obfs\n  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Crear cuenta" \
+      "[${BLUE}2${NC}] Renovar" \
+      "[${BLUE}3${NC}] Eliminar" \
+      "[${BLUE}4${NC}] Listar" \
+      "[${BLUE}5${NC}] Velocidades de subida/bajada" \
+      "[${BLUE}6${NC}] Cambiar obfs" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) add_hysteria ;; 2) extend_hysteria ;; 3) del_hysteria ;; 4) list_hysteria ;; 5) speed_hysteria ;; 6) change_obfs_hysteria ;;
@@ -7318,7 +7416,14 @@ hysteria_accounts_menu() {
 hysteria2_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS HYSTERIA 2"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar enlace\n  [${BLUE}6${NC}] Port hopping (UDP ${HY2_HOP_RANGE})\n  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Crear cuenta" \
+      "[${BLUE}2${NC}] Renovar" \
+      "[${BLUE}3${NC}] Eliminar" \
+      "[${BLUE}4${NC}] Listar" \
+      "[${BLUE}5${NC}] Mostrar enlace" \
+      "[${BLUE}6${NC}] Port hopping (UDP ${HY2_HOP_RANGE})" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) add_hysteria2 ;; 2) extend_hysteria2 ;; 3) del_hysteria2 ;; 4) list_hysteria2 ;; 5) show_hysteria2 ;; 6) hy2_hop_toggle ;;
@@ -7329,7 +7434,12 @@ hysteria2_accounts_menu() {
 zivpn_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS ZIVPN"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Crear cuenta" \
+      "[${BLUE}2${NC}] Renovar" \
+      "[${BLUE}3${NC}] Eliminar" \
+      "[${BLUE}4${NC}] Listar" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) add_zivpn ;; 2) extend_zivpn ;; 3) del_zivpn ;; 4) list_zivpn ;;
@@ -7340,7 +7450,13 @@ zivpn_accounts_menu() {
 tuic_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS TUIC"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar enlace\n  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Crear cuenta" \
+      "[${BLUE}2${NC}] Renovar" \
+      "[${BLUE}3${NC}] Eliminar" \
+      "[${BLUE}4${NC}] Listar" \
+      "[${BLUE}5${NC}] Mostrar enlace" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) add_tuic ;; 2) extend_tuic ;; 3) del_tuic ;; 4) list_tuic ;; 5) show_tuic ;;
@@ -7351,7 +7467,13 @@ tuic_accounts_menu() {
 wireguard_accounts_menu() {
   while true; do
     proto_menu_header "PEERS WIREGUARD"
-    echo -e "  [${BLUE}1${NC}] Crear peer\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar configuración del cliente\n  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Crear peer" \
+      "[${BLUE}2${NC}] Renovar" \
+      "[${BLUE}3${NC}] Eliminar" \
+      "[${BLUE}4${NC}] Listar" \
+      "[${BLUE}5${NC}] Mostrar configuración del cliente" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) add_wireguard ;; 2) extend_wireguard ;; 3) del_wireguard ;; 4) list_wireguard ;; 5) show_wireguard ;;
@@ -7362,7 +7484,14 @@ wireguard_accounts_menu() {
 openvpn_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS OPENVPN"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar archivo .ovpn\n  [${BLUE}6${NC}] Enlace de descarga (.ovpn)\n  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Crear cuenta" \
+      "[${BLUE}2${NC}] Renovar" \
+      "[${BLUE}3${NC}] Eliminar" \
+      "[${BLUE}4${NC}] Listar" \
+      "[${BLUE}5${NC}] Mostrar archivo .ovpn" \
+      "[${BLUE}6${NC}] Enlace de descarga (.ovpn)" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) add_openvpn ;; 2) extend_openvpn ;; 3) del_openvpn ;; 4) list_openvpn ;; 5) show_openvpn ;; 6) link_openvpn ;;
@@ -7373,7 +7502,13 @@ openvpn_accounts_menu() {
 ikev2_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS IKEv2"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar datos de conexión\n  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Crear cuenta" \
+      "[${BLUE}2${NC}] Renovar" \
+      "[${BLUE}3${NC}] Eliminar" \
+      "[${BLUE}4${NC}] Listar" \
+      "[${BLUE}5${NC}] Mostrar datos de conexión" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) add_ikev2 ;; 2) extend_ikev2 ;; 3) del_ikev2 ;; 4) list_ikev2 ;; 5) show_ikev2 ;;
@@ -7384,7 +7519,13 @@ ikev2_accounts_menu() {
 openconnect_accounts_menu() {
   while true; do
     proto_menu_header "CUENTAS OPENCONNECT"
-    echo -e "  [${BLUE}1${NC}] Crear cuenta\n  [${BLUE}2${NC}] Renovar\n  [${BLUE}3${NC}] Eliminar\n  [${BLUE}4${NC}] Listar\n  [${BLUE}5${NC}] Mostrar datos de conexión\n  [${BLUE}0${NC}] Volver\n"
+    menu_options \
+      "[${BLUE}1${NC}] Crear cuenta" \
+      "[${BLUE}2${NC}] Renovar" \
+      "[${BLUE}3${NC}] Eliminar" \
+      "[${BLUE}4${NC}] Listar" \
+      "[${BLUE}5${NC}] Mostrar datos de conexión" \
+      "[${BLUE}0${NC}] Volver"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1) add_openconnect ;; 2) extend_openconnect ;; 3) del_openconnect ;; 4) list_openconnect ;; 5) show_openconnect ;;
@@ -7406,18 +7547,21 @@ proto_menu_item() {
 accounts_menu() {
   while true; do
     clear; menu_title "CUENTAS POR PROTOCOLO"
-    proto_menu_item 01 ssh "SSH (WS, SSL, SlowDNS, BadVPN)"
-    proto_menu_item 02 xray "Xray (VLESS, VMess, Trojan, Reality, Shadowsocks)"
-    proto_menu_item 03 hysteria "Hysteria"
-    proto_menu_item 04 hysteria2 "Hysteria 2"
-    proto_menu_item 05 zivpn "ZiVPN"
-    proto_menu_item 06 tuic "TUIC"
-    proto_menu_item 07 wireguard "WireGuard"
-    proto_menu_item 08 openvpn "OpenVPN"
-    proto_menu_item 09 ikev2 "IKEv2"
-    proto_menu_item 10 openconnect "OpenConnect"
-    echo -e "  [${BLUE}11${NC}]   MTProto · NaïveProxy · Snell · Brook"
-    echo -e "  [${BLUE}00${NC}] Volver\n"
+    local -a acc_items=(
+      "$(proto_menu_item 01 ssh "SSH (WS, SSL, SlowDNS, BadVPN)")"
+      "$(proto_menu_item 02 xray "Xray (VLESS, VMess, Trojan, Reality, Shadowsocks)")"
+      "$(proto_menu_item 03 hysteria "Hysteria")"
+      "$(proto_menu_item 04 hysteria2 "Hysteria 2")"
+      "$(proto_menu_item 05 zivpn "ZiVPN")"
+      "$(proto_menu_item 06 tuic "TUIC")"
+      "$(proto_menu_item 07 wireguard "WireGuard")"
+      "$(proto_menu_item 08 openvpn "OpenVPN")"
+      "$(proto_menu_item 09 ikev2 "IKEv2")"
+      "$(proto_menu_item 10 openconnect "OpenConnect")"
+      "[${BLUE}11${NC}]   MTProto · NaïveProxy · Snell · Brook"
+      "[${BLUE}00${NC}] Volver"
+    )
+    menu_options "${acc_items[@]}"
     read -rp "  ► Opción: " sub
     case "$sub" in
       1|01) ssh_accounts_menu ;;
@@ -7438,7 +7582,10 @@ accounts_menu() {
 }
 backup_menu() {
   clear; menu_title "RESPALDOS"
-  echo -e "  [${BLUE}1${NC}] Crear respaldo de la configuración\n  [${BLUE}2${NC}] Restaurar un respaldo\n  [${BLUE}0${NC}] Volver\n"
+  menu_options \
+    "[${BLUE}1${NC}] Crear respaldo de la configuración" \
+    "[${BLUE}2${NC}] Restaurar un respaldo" \
+    "[${BLUE}0${NC}] Volver"
   read -rp "  ► Opción: " sub
   case "$sub" in
     1) backup_snapshot ;; 2) restore_snapshot ;; 0|00) ;;
@@ -7454,18 +7601,20 @@ NEXORA_PUBLIC_IP="$(server_ip)"
 while true; do
   clear; draw_header; echo
   echo -e "  ${BOLD}CLIENTES${NC}"
-  echo -e "  [${BLUE}01${NC}] Nuevo cliente (varios protocolos a la vez)"
-  echo -e "  [${BLUE}02${NC}] Clientes: ver, exportar, renovar, eliminar"
-  echo -e "  [${BLUE}03${NC}] Cuentas por protocolo"
-  echo -e "\n  ${BOLD}SERVIDOR${NC}"
-  echo -e "  [${BLUE}04${NC}] Conexiones activas"
-  echo -e "  [${BLUE}05${NC}] Servicios: estado, puertos y reinicio"
-  echo -e "  [${BLUE}06${NC}] Instalar protocolos"
-  echo -e "  [${BLUE}07${NC}] Configuración: dominio, DNS, banners y registros"
-  echo -e "  [${BLUE}08${NC}] Respaldos"
-  echo -e "  [${BLUE}09${NC}] Utilidades: BBR y streaming"
-  echo -e "  [${BLUE}10${NC}] Reiniciar servidor"
-  echo -e "  [${RED}00${NC}] Salir\n"
+  menu_options \
+    "[${BLUE}01${NC}] Nuevo cliente (varios protocolos a la vez)" \
+    "[${BLUE}02${NC}] Clientes: ver, exportar, renovar, eliminar" \
+    "[${BLUE}03${NC}] Cuentas por protocolo" \
+    "[${BLUE}04${NC}] Conexiones activas"
+  echo -e "  ${BOLD}SERVIDOR${NC}"
+  menu_options \
+    "[${BLUE}05${NC}] Servicios: estado, puertos y reinicio" \
+    "[${BLUE}06${NC}] Instalar protocolos" \
+    "[${BLUE}07${NC}] Configuración: dominio, DNS, banners y registros" \
+    "[${BLUE}08${NC}] Respaldos" \
+    "[${BLUE}09${NC}] Utilidades: BBR y streaming" \
+    "[${BLUE}10${NC}] Reiniciar servidor" \
+    "[${RED}00${NC}] Salir"
   read -rp "  ► Selecciona una opción: " opt
   case "$opt" in
     1|01) client_create ;;
