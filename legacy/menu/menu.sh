@@ -3372,7 +3372,7 @@ utilities_menu() {
          echo -e "\nActivando BBR Nativo del Kernel..."
          # Ubuntu 26.04 ya no trae /etc/sysctl.conf: se usa un drop-in.
          mkdir -p /etc/sysctl.d
-         printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' > /etc/sysctl.d/99-nexora-bbr.conf
+         printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\nnet.core.rmem_max=16777216\nnet.core.wmem_max=16777216\nnet.ipv4.tcp_rmem=4096 87380 16777216\nnet.ipv4.tcp_wmem=4096 65536 16777216\n' > /etc/sysctl.d/99-nexora-bbr.conf
          sysctl -p /etc/sysctl.d/99-nexora-bbr.conf >/dev/null 2>&1
          if [[ "$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)" == "bbr" && "$(sysctl -n net.core.default_qdisc 2>/dev/null)" == "fq" ]]; then echo -e "${BLUE}✔ ¡BBR Activado Exitosamente!${NC}"
          else echo -e "${RED}✖ Fallo al activar BBR (puede que el kernel no lo soporte).${NC}"; fi
