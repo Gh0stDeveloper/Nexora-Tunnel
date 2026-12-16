@@ -138,6 +138,8 @@ cat <<EOF > /etc/xray/config.json
           { "path": "/trojan", "dest": 10013, "xver": 2 },
           { "path": "/vless", "dest": 10003, "xver": 2 },
           { "path": "/vmess", "dest": 10009, "xver": 2 },
+          { "path": "/xhttp", "dest": 10004, "xver": 2 },
+          { "path": "/vmess-xhttp", "dest": 10010, "xver": 2 },
           { "alpn": "h2", "dest": 10444, "xver": 2 },
           { "dest": 666 }
         ]
@@ -227,6 +229,8 @@ cat <<EOF > /etc/xray/config.json
           { "path": "/vless", "dest": 10003, "xver": 2 },
           { "path": "/vmess", "dest": 10009, "xver": 2 },
           { "path": "/httpupgrade", "dest": 10005, "xver": 2 },
+          { "path": "/xhttp", "dest": 10004, "xver": 2 },
+          { "path": "/vmess-xhttp", "dest": 10010, "xver": 2 },
           { "dest": 10080 }
         ]
       },

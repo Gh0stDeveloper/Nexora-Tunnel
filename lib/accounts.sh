@@ -367,7 +367,7 @@ account_runtime_exists() {
 
 xray_protocol_tags() {
   case "$1" in
-    vless) printf '%s' '["vless-tls-dispatcher","vless-tcp-http","vless-plain-public","vless-ws","vless-xhttp","vless-httpupgrade","vless-grpc"]' ;;
+    vless) printf '%s' '["vless-tls-dispatcher","vless-reality","vless-xhttp-reality","vless-tcp-http","vless-plain-public","vless-ws","vless-xhttp","vless-httpupgrade","vless-grpc"]' ;;
     vmess) printf '%s' '["vmess-tcp-http","vmess-ws","vmess-xhttp","vmess-httpupgrade","vmess-grpc"]' ;;
     trojan) printf '%s' '["trojan-ws"]' ;;
     *) return 1 ;;
